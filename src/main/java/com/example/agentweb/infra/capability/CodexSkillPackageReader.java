@@ -106,13 +106,16 @@ final class CodexSkillPackageReader {
         String description = frontmatter.requiredString("description");
         String packageHash = CapabilityCatalogFiles.packageHash(files);
         Set<String> resourcePaths = resourcePaths(files);
+        // SKILL.md 包是运行时无关的提示词捆绑；交付由各方言 writer 落地，
+        // 故兼容运行时同时声明 CODEX 与 CLAUDE（模式解析按 agentType 校验）。
+        Set<String> compatibleRuntimes = new LinkedHashSet<>(java.util.Arrays.asList("CODEX", "CLAUDE"));
         SkillManifest manifest = new SkillManifest(
                 identifier, derivedVersion(packageHash), description,
                 Collections.singleton("WORKBENCH_STAGE"),
                 Collections.<String>emptySet(), Collections.singleton(identifier),
                 ENTRY_FILE, resourcePaths,
                 Collections.emptyList(), Collections.<String>emptySet(),
-                Collections.singleton("CODEX"), trustSource,
+                compatibleRuntimes, trustSource,
                 Collections.emptyList());
         return new SkillPackage(
                 manifest, packageHash,

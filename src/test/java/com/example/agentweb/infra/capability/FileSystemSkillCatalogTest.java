@@ -247,6 +247,20 @@ class FileSystemSkillCatalogTest {
     }
 
     @Test
+    void shouldTreatCodexStyleSkillAsCompatibleWithBothCliRuntimes() throws IOException {
+        // Given: 用户级 SKILL.md 包是运行时无关的提示词捆绑，交付由各方言 writer 落地
+        writeCodexSkill(tempDir, "fast-test",
+                "快速运行 Java 单元测试", "references/usage.md");
+
+        SkillPackage skill = new FileSystemSkillCatalog(
+                tempDir, SkillTrustSource.APPROVED_USER).discover().get(0);
+
+        // Then: 模式解析按 agentType(CLAUDE/CODEX) 校验，清单必须同时声明两种 CLI 运行时
+        assertTrue(skill.getManifest().getCompatibleRuntimes().contains("CLAUDE"));
+        assertTrue(skill.getManifest().getCompatibleRuntimes().contains("CODEX"));
+    }
+
+    @Test
     void should_DiscoverCodexSkills_When_SkillDirectoryIsSymbolicLink() throws IOException {
         // Given: 管理员配置根下的 skill 目录以符号链接组织(如 ~/.agents/skills/<name> → 真实目录)
         Path realSkill = tempDir.resolve("real-skills/java-tdd");
