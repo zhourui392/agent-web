@@ -2,6 +2,8 @@ package com.example.agentweb.interfaces.workbench.admin.dto;
 
 import com.example.agentweb.domain.workbench.RunMode;
 import com.example.agentweb.domain.workbench.stage.StageCommandSelection;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerSelection;
 import com.example.agentweb.domain.workbench.stage.StageSkillSelection;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageDraftContent;
@@ -31,6 +33,8 @@ public final class StageDefinitionDraftRequest {
     private List<CommandSelectionRequest> commandReferences;
     private List<SkillSelectionRequest> skillReferences;
     private List<McpServerSelectionRequest> mcpServerReferences;
+    private ExecutionDefaultsRequest executionDefaults;
+    private DeliveryContractRequest deliveryContract;
 
     public WorkbenchStageDraftContent toDraftContent() {
         if (sequenceNumber == null || commandReferences == null
@@ -41,7 +45,24 @@ public final class StageDefinitionDraftRequest {
         return WorkbenchStageDraftContent.create(
                 sequenceNumber.intValue(), displayName, description, stageRules,
                 allowedRunModes, commandSelections(), skillSelections(),
-                mcpServerSelections());
+                mcpServerSelections(), toExecutionDefaults(), toDeliveryContract());
+    }
+
+    private StageExecutionDefaults toExecutionDefaults() {
+        if (executionDefaults == null) {
+            return null;
+        }
+        return StageExecutionDefaults.of(
+                executionDefaults.getRunMode(), executionDefaults.getProfileId(),
+                executionDefaults.getModel(), executionDefaults.getReasoningEffort());
+    }
+
+    private StageDeliveryContract toDeliveryContract() {
+        if (deliveryContract == null) {
+            return null;
+        }
+        return StageDeliveryContract.of(
+                deliveryContract.getInputKind(), deliveryContract.getOutputKind());
     }
 
     private List<StageCommandSelection> commandSelections() {
@@ -84,6 +105,34 @@ public final class StageDefinitionDraftRequest {
                     request.getIdentifier(), request.getVersion(), request.isRequired()));
         }
         return selections;
+    }
+
+    /**
+     * Stage 可选运行默认值请求。
+     *
+     * @author alex
+     * @since 2026-09-08
+     */
+    @Getter
+    @Setter
+    public static final class ExecutionDefaultsRequest {
+        private RunMode runMode;
+        private String profileId;
+        private String model;
+        private String reasoningEffort;
+    }
+
+    /**
+     * Stage 可选交付契约请求。
+     *
+     * @author alex
+     * @since 2026-09-08
+     */
+    @Getter
+    @Setter
+    public static final class DeliveryContractRequest {
+        private String inputKind;
+        private String outputKind;
     }
 
     /**

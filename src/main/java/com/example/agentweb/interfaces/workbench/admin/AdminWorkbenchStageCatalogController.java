@@ -6,6 +6,8 @@ import com.example.agentweb.domain.auth.UserContext;
 import com.example.agentweb.domain.workbench.stage.StageCatalogEditor;
 import com.example.agentweb.domain.workbench.stage.StageCommandReference;
 import com.example.agentweb.domain.workbench.stage.StageCommandSelection;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerReference;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerSelection;
 import com.example.agentweb.domain.workbench.stage.StageSkillReference;
@@ -178,6 +180,10 @@ public final class AdminWorkbenchStageCatalogController {
         response.put("skillReferences", skillSelections(content.getSkillSelections()));
         response.put("mcpServerReferences", mcpSelections(
                 content.getMcpServerSelections()));
+        response.put("executionDefaults",
+                executionDefaultsResponse(content.getExecutionDefaults()));
+        response.put("deliveryContract",
+                deliveryContractResponse(content.getDeliveryContract()));
         return response;
     }
 
@@ -196,10 +202,38 @@ public final class AdminWorkbenchStageCatalogController {
         response.put("skillReferences", skillReferences(published.getSkillReferences()));
         response.put("mcpServerReferences", mcpReferences(
                 published.getMcpServerReferences()));
+        response.put("executionDefaults",
+                executionDefaultsResponse(published.getExecutionDefaults()));
+        response.put("deliveryContract",
+                deliveryContractResponse(published.getDeliveryContract()));
         response.put("definitionHash", published.getDefinitionHash());
         response.put("createdBy", editorResponse(published.getCreatedBy()));
         response.put("createdAt", published.getCreatedAt());
         response.put("publishedAt", published.getPublishedAt());
+        return response;
+    }
+
+    private Map<String, Object> executionDefaultsResponse(
+            StageExecutionDefaults defaults) {
+        if (defaults == null) {
+            return null;
+        }
+        Map<String, Object> response = new LinkedHashMap<String, Object>(4);
+        response.put("runMode", defaults.getRunMode());
+        response.put("profileId", defaults.getProfileId());
+        response.put("model", defaults.getModel());
+        response.put("reasoningEffort", defaults.getReasoningEffort());
+        return response;
+    }
+
+    private Map<String, Object> deliveryContractResponse(
+            StageDeliveryContract contract) {
+        if (contract == null) {
+            return null;
+        }
+        Map<String, Object> response = new LinkedHashMap<String, Object>(2);
+        response.put("inputKind", contract.getInputKind());
+        response.put("outputKind", contract.getOutputKind());
         return response;
     }
 

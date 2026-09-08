@@ -125,7 +125,7 @@ public class WorkbenchExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleWorkbenchDomain(
             WorkbenchDomainException exception) {
         return error(WORKBENCH_STATUS_BY_CODE.get(exception.getCode()),
-                "WORKBENCH_" + exception.getCode().name(), exception.getMessage());
+                apiCode(exception.getCode()), exception.getMessage());
     }
 
     @ExceptionHandler(UploadedAttachmentStorageException.class)
@@ -241,7 +241,40 @@ public class WorkbenchExceptionHandler {
                 HttpStatus.CONFLICT);
         statuses.put(WorkbenchErrorCode.ATTACHMENT_UNAVAILABLE,
                 HttpStatus.GONE);
+        statuses.put(WorkbenchErrorCode.DELIVERY_CONTRACT_INVALID,
+                HttpStatus.BAD_REQUEST);
+        statuses.put(WorkbenchErrorCode.DELIVERY_TOO_LARGE,
+                HttpStatus.PAYLOAD_TOO_LARGE);
+        statuses.put(WorkbenchErrorCode.WORKBENCH_DELIVERY_NOT_FOUND,
+                HttpStatus.NOT_FOUND);
+        statuses.put(WorkbenchErrorCode.REQUIREMENTS_NOT_READY,
+                HttpStatus.CONFLICT);
+        statuses.put(WorkbenchErrorCode.WORKBENCH_HANDOFF_VERSION_CONFLICT,
+                HttpStatus.CONFLICT);
+        statuses.put(WorkbenchErrorCode.WORKBENCH_HANDOFF_IDEMPOTENCY_CONFLICT,
+                HttpStatus.CONFLICT);
+        statuses.put(WorkbenchErrorCode.STAGE_INPUT_REQUIRED,
+                HttpStatus.CONFLICT);
+        statuses.put(WorkbenchErrorCode.STAGE_HANDOFF_ALREADY_BOUND,
+                HttpStatus.CONFLICT);
+        statuses.put(WorkbenchErrorCode.DELIVERY_DISABLED,
+                HttpStatus.METHOD_NOT_ALLOWED);
         return Collections.unmodifiableMap(statuses);
+    }
+
+    private static String apiCode(WorkbenchErrorCode code) {
+        if (code == WorkbenchErrorCode.STAGE_INPUT_REQUIRED
+                || code == WorkbenchErrorCode.STAGE_HANDOFF_ALREADY_BOUND
+                || code == WorkbenchErrorCode.REQUIREMENTS_NOT_READY
+                || code == WorkbenchErrorCode.DELIVERY_CONTRACT_INVALID
+                || code == WorkbenchErrorCode.DELIVERY_TOO_LARGE
+                || code == WorkbenchErrorCode.WORKBENCH_DELIVERY_NOT_FOUND
+                || code == WorkbenchErrorCode.WORKBENCH_HANDOFF_VERSION_CONFLICT
+                || code == WorkbenchErrorCode.WORKBENCH_HANDOFF_IDEMPOTENCY_CONFLICT
+                || code == WorkbenchErrorCode.DELIVERY_DISABLED) {
+            return code.name();
+        }
+        return "WORKBENCH_" + code.name();
     }
 
     private static Map<DocumentFailureCode, HttpStatus> documentStatusByCode() {

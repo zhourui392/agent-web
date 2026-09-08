@@ -10,6 +10,9 @@ import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.capability.CapabilityAccess;
+import com.example.agentweb.domain.capability.CapabilityArtifactIntegrityException;
+import com.example.agentweb.domain.capability.CapabilityArtifactRegistry;
+import com.example.agentweb.domain.capability.CommandDefinition;
 import com.example.agentweb.domain.capability.McpCapability;
 import com.example.agentweb.domain.capability.McpCapabilityType;
 import com.example.agentweb.domain.capability.McpSecretReference;
@@ -71,7 +74,8 @@ class RuntimeCapabilityMaterializerTest {
                         reference -> {
                             assertEquals("REPOSITORY_QUERY_TOKEN", reference);
                             return "top-secret-value".toCharArray();
-                        });
+                        },
+                        unusedArtifactRegistry());
 
         RuntimeCapabilityMaterialization actual =
                 materializer.materialize(plan, workspace);
@@ -138,7 +142,8 @@ class RuntimeCapabilityMaterializerTest {
                 new RuntimeCapabilityMaterializer(
                         () -> Collections.singletonList(changed),
                         Collections::emptyList,
-                        reference -> new char[0]);
+                        reference -> new char[0],
+                        unusedArtifactRegistry());
 
         assertThrows(IllegalStateException.class,
                 () -> materializer.materialize(plan, workspace));
@@ -163,7 +168,8 @@ class RuntimeCapabilityMaterializerTest {
                         reference -> {
                             secretResolutions[0]++;
                             return "must-not-resolve".toCharArray();
-                        });
+                        },
+                        unusedArtifactRegistry());
 
         assertThrows(IllegalStateException.class,
                 () -> materializer.materialize(plan, workspace));
@@ -202,7 +208,8 @@ class RuntimeCapabilityMaterializerTest {
                 () -> new RuntimeCapabilityMaterializer(
                         Collections::emptyList,
                         () -> Collections.singletonList(writeOnly),
-                        reference -> new char[0]).materialize(plan, workspace));
+                        reference -> new char[0],
+                        unusedArtifactRegistry()).materialize(plan, workspace));
     }
 
     @Test
@@ -237,7 +244,8 @@ class RuntimeCapabilityMaterializerTest {
                 new RuntimeCapabilityMaterializer(
                         Collections::emptyList,
                         () -> Collections.singletonList(remote),
-                        reference -> "remote-secret".toCharArray())
+                        reference -> "remote-secret".toCharArray(),
+                        unusedArtifactRegistry())
                         .materialize(plan, workspace);
         List<String> command = new RuntimeCommandFactory("codex")
                 .create(plan, workspace, materialized);
@@ -258,6 +266,67 @@ class RuntimeCapabilityMaterializerTest {
     void neverExposesResolvedSecretStorageThroughPublicGetter() {
         assertFalse(Arrays.stream(RuntimeCapabilityMaterialization.class.getMethods())
                 .anyMatch(method -> "getSecrets".equals(method.getName())));
+    }
+
+    @Test
+    void materializesArchivedWorkbenchBindingsFromArtifactRegistryWithoutCatalog()
+            throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-archived"));
+        SkillPackage skill = skillPackage("java-tdd", "skill-package-v1");
+        McpServerDefinition mcp = mcpDefinition("repository-query", "mcp-v1");
+        AgentExecutionPlan plan = plan(primary, archivedBinding(skill, mcp));
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-archived"))
+                        .materialize(plan);
+        int[] skillDiscoveries = new int[]{0};
+        int[] mcpDiscoveries = new int[]{0};
+        RuntimeCapabilityMaterializer materializer =
+                new RuntimeCapabilityMaterializer(
+                        () -> {
+                            skillDiscoveries[0]++;
+                            return Collections.emptyList();
+                        },
+                        () -> {
+                            mcpDiscoveries[0]++;
+                            return Collections.emptyList();
+                        },
+                        reference -> "top-secret-value".toCharArray(),
+                        artifactRegistry(skill, mcp));
+
+        RuntimeCapabilityMaterialization actual =
+                materializer.materialize(plan, workspace);
+
+        assertEquals(1, actual.getSkills().size());
+        assertEquals(1, actual.getMcpServers().size());
+        assertEquals(0, skillDiscoveries[0]);
+        assertEquals(0, mcpDiscoveries[0]);
+        actual.close();
+    }
+
+    @Test
+    void failsClosedWhenArchivedSkillMissingWithoutCatalogFallback_T2()
+            throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-missing-archive"));
+        SkillPackage skill = skillPackage("java-tdd", "skill-package-v1");
+        AgentExecutionPlan plan = plan(primary, archivedBinding(skill, null));
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(
+                        tempDir.resolve("runtime-missing-archive")).materialize(plan);
+        int[] skillDiscoveries = new int[]{0};
+        RuntimeCapabilityMaterializer materializer =
+                new RuntimeCapabilityMaterializer(
+                        () -> {
+                            skillDiscoveries[0]++;
+                            return Collections.singletonList(skill);
+                        },
+                        Collections::emptyList,
+                        reference -> new char[0],
+                        missingArtifactRegistry());
+
+        assertThrows(IllegalStateException.class,
+                () -> materializer.materialize(plan, workspace));
+        assertEquals(0, skillDiscoveries[0]);
+        assertFalse(Files.exists(workspace.getExecutionRoot().resolve("capabilities")));
     }
 
     private AgentExecutionPlan plan(Path primary, ResolvedCapabilityBinding binding) {
@@ -292,6 +361,121 @@ class RuntimeCapabilityMaterializerTest {
                 CanonicalHashing.sha256("profile"),
                 Collections.emptyList(), skills, servers,
                 Collections.emptyList(), "CODEX");
+    }
+
+    private ResolvedCapabilityBinding archivedBinding(
+            SkillPackage skill, McpServerDefinition mcp) {
+        List<ResolvedSkillBinding> skills = skill == null
+                ? Collections.<ResolvedSkillBinding>emptyList()
+                : Collections.singletonList(new ResolvedSkillBinding(
+                        skill.getManifest().getId(), skill.getManifest().getVersion(),
+                        "WORKBENCH_STAGE_ARTIFACT", skill.getPackageHash(),
+                        skill.getManifest().getTrustSource().name()));
+        List<ResolvedMcpServerBinding> servers = mcp == null
+                ? Collections.<ResolvedMcpServerBinding>emptyList()
+                : Collections.singletonList(new ResolvedMcpServerBinding(
+                        mcp.getId(), mcp.getVersion(), mcp.getConfigurationHash(),
+                        CapabilityAccess.READ, "STDIO"));
+        return ResolvedCapabilityBinding.resolve(
+                "workbench-stage-policy@1", "workbench-stage/analysis", "1.0.0",
+                CanonicalHashing.sha256("profile"),
+                Collections.emptyList(), skills, servers,
+                Collections.emptyList(), "CODEX");
+    }
+
+    private CapabilityArtifactRegistry unusedArtifactRegistry() {
+        return artifactRegistry(null, null);
+    }
+
+    private CapabilityArtifactRegistry artifactRegistry(
+            SkillPackage skill, McpServerDefinition mcp) {
+        return new CapabilityArtifactRegistry() {
+            @Override
+            public void archiveCommand(CommandDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveSkill(SkillPackage skillPackage) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveMcpServer(McpServerDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public CommandDefinition requireCommand(
+                    String identifier, String version, String expectedContentHash) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public SkillPackage requireSkill(
+                    String identifier, String version, String expectedPackageHash) {
+                if (skill == null
+                        || !skill.getManifest().getId().equals(identifier)
+                        || !skill.getManifest().getVersion().equals(version)
+                        || !skill.getPackageHash().equals(expectedPackageHash)) {
+                    throw new CapabilityArtifactIntegrityException(
+                            "ARTIFACT_MISSING", "skill missing");
+                }
+                return skill;
+            }
+
+            @Override
+            public McpServerDefinition requireMcpServer(
+                    String identifier, String version, String expectedDefinitionHash) {
+                if (mcp == null
+                        || !mcp.getId().equals(identifier)
+                        || !mcp.getVersion().equals(version)
+                        || !mcp.getConfigurationHash().equals(expectedDefinitionHash)) {
+                    throw new CapabilityArtifactIntegrityException(
+                            "ARTIFACT_MISSING", "mcp missing");
+                }
+                return mcp;
+            }
+        };
+    }
+
+    private CapabilityArtifactRegistry missingArtifactRegistry() {
+        return new CapabilityArtifactRegistry() {
+            @Override
+            public void archiveCommand(CommandDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveSkill(SkillPackage skillPackage) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveMcpServer(McpServerDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public CommandDefinition requireCommand(
+                    String identifier, String version, String expectedContentHash) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public SkillPackage requireSkill(
+                    String identifier, String version, String expectedPackageHash) {
+                throw new CapabilityArtifactIntegrityException(
+                        "ARTIFACT_MISSING", "skill missing");
+            }
+
+            @Override
+            public McpServerDefinition requireMcpServer(
+                    String identifier, String version, String expectedDefinitionHash) {
+                throw new CapabilityArtifactIntegrityException(
+                        "ARTIFACT_MISSING", "mcp missing");
+            }
+        };
     }
 
     private SkillPackage skillPackage(String id, String contentSeed) {

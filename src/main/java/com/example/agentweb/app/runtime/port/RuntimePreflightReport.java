@@ -21,12 +21,13 @@ public final class RuntimePreflightReport {
     private final int writableRootCount;
     private final boolean multiRepository;
     private final String capabilityBindingHash;
+    private final String selectionFingerprint;
 
     public RuntimePreflightReport(
             AgentType agentType, String runtimeVersion,
             String compatibilityMatrixId, SandboxMode sandboxMode,
             int readableRootCount, int writableRootCount,
-            String capabilityBindingHash) {
+            String capabilityBindingHash, String selectionFingerprint) {
         if (agentType == null || sandboxMode == null) {
             throw new IllegalArgumentException(
                     "runtime preflight identity and sandbox are required");
@@ -52,5 +53,7 @@ public final class RuntimePreflightReport {
         this.multiRepository = readableRootCount > 1;
         this.capabilityBindingHash = DomainText.requireSha256(
                 capabilityBindingHash, "runtime capability binding hash");
+        this.selectionFingerprint = DomainText.requireSha256(
+                selectionFingerprint, "runtime selection fingerprint");
     }
 }

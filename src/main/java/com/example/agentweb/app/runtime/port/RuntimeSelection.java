@@ -1,6 +1,7 @@
 package com.example.agentweb.app.runtime.port;
 
 import com.example.agentweb.domain.shared.AgentType;
+import com.example.agentweb.domain.workbench.RuntimeSelectionCanonical;
 import lombok.Getter;
 
 import java.util.Objects;
@@ -46,5 +47,34 @@ public final class RuntimeSelection {
                 || runtimeEnvironment.trim().isEmpty() ? null : runtimeEnvironment.trim();
         this.runtimeVersionPolicy = Objects.requireNonNull(
                 runtimeVersionPolicy, "runtimeVersionPolicy");
+    }
+
+    /**
+     * 仅收紧版本策略为 exact，其他非秘密字段保持不变。
+     */
+    public RuntimeSelection withExactVersion(String runtimeVersion) {
+        return new RuntimeSelection(
+                profileId, agentType, endpoint, model, reasoningEffort,
+                runtimeEnvironment, RuntimeVersionPolicy.exact(runtimeVersion));
+    }
+
+    /**
+     * 预检用选择指纹；缺省字段按空串参与规范编码。
+     */
+    public String selectionFingerprint() {
+        return RuntimeSelectionCanonical.fingerprint(
+                profileId, agentType.name(), endpoint, model,
+                reasoningEffort, runtimeEnvironment);
+    }
+
+    /**
+     * 最终不可变选择的规范 Hash（含版本策略）。
+     */
+    public String canonicalSelectionHash() {
+        return RuntimeSelectionCanonical.hash(
+                profileId, agentType.name(), endpoint, model,
+                reasoningEffort, runtimeEnvironment,
+                runtimeVersionPolicy.getMode().name(),
+                runtimeVersionPolicy.getExactVersion());
     }
 }

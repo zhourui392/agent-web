@@ -99,9 +99,52 @@ public final class AgentProcessKernel implements AutoCloseable {
         this(commandFactory, workspaceMaterializer,
                 new RuntimeCapabilityMaterializer(
                         Collections::emptyList, Collections::emptyList,
-                        reference -> new char[0]),
+                        reference -> new char[0], unusedArtifactRegistry()),
                 eventDecoder, processRegistry,
                 cleanup, monitorExecutor);
+    }
+
+    private static com.example.agentweb.domain.capability.CapabilityArtifactRegistry
+            unusedArtifactRegistry() {
+        return new com.example.agentweb.domain.capability.CapabilityArtifactRegistry() {
+            @Override
+            public void archiveCommand(
+                    com.example.agentweb.domain.capability.CommandDefinition definition) {
+                throw new UnsupportedOperationException("artifact archive");
+            }
+
+            @Override
+            public void archiveSkill(
+                    com.example.agentweb.domain.capability.SkillPackage skillPackage) {
+                throw new UnsupportedOperationException("artifact archive");
+            }
+
+            @Override
+            public void archiveMcpServer(
+                    com.example.agentweb.domain.capability.McpServerDefinition definition) {
+                throw new UnsupportedOperationException("artifact archive");
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.CommandDefinition requireCommand(
+                    String identifier, String version, String expectedContentHash) {
+                throw new UnsupportedOperationException("artifact require");
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.SkillPackage requireSkill(
+                    String identifier, String version, String expectedPackageHash) {
+                throw new UnsupportedOperationException("artifact require");
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.McpServerDefinition
+                    requireMcpServer(
+                            String identifier, String version,
+                            String expectedDefinitionHash) {
+                throw new UnsupportedOperationException("artifact require");
+            }
+        };
     }
 
     public AgentProcessKernel(RuntimeCommandFactory commandFactory,

@@ -11,6 +11,8 @@ import com.example.agentweb.app.workbench.run.SubmitWorkbenchStageRunCommand;
 import com.example.agentweb.app.workbench.run.TransactionalWorkbenchRunSubmissionExecutor;
 import com.example.agentweb.app.workbench.run.WorkbenchStageRunSubmissionCommitter;
 import com.example.agentweb.app.workbench.run.WorkbenchStageRunSubmissionResult;
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.domain.auth.CurrentUserProvider;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.chat.ChatSession;
@@ -291,6 +293,8 @@ class WorkbenchStageRunSubmissionTransactionTest {
                         Collections.emptyList(), Collections.emptyList(),
                         Collections.emptyList(), Collections.emptyList(),
                         "m0-2026-07-22");
+        RuntimeSelection runtimeSelection = new RuntimeSelection(
+                AgentType.CODEX, RuntimeVersionPolicy.exact("0.42.0"));
         WorkbenchStageRunSnapshot snapshot =
                 WorkbenchStageRunSnapshot.create(
                         runIdentifier, WORKBENCH_ID,
@@ -306,16 +310,20 @@ class WorkbenchStageRunSubmissionTransactionTest {
                                 WorkbenchPersistenceFixtures.HASH_B,
                                 command.getMessage().length())),
                         prompt.getPromptHash(),
-                        RuntimeEnforcementSnapshot.readOnly(
+                        RuntimeEnforcementSnapshot.forRun(
                                 "CODEX", "0.42.0",
                                 workspace.scope().getScopeHash(),
                                 workspace.scope().getPrimaryRepositoryKey(),
-                                1800L, 8_388_608L),
+                                RunMode.DISCUSS_READ_ONLY,
+                                Collections.emptyList(),
+                                1800L, 8_388_608L,
+                                runtimeSelection.canonicalSelectionHash()),
                         Collections.emptyList(), Collections.emptyList(),
                         snapshotTime);
         return PreparedWorkbenchStageRun.of(
                 command, snapshot, runStartSnapshot, prompt,
-                VerifiedWorkbenchStageRunAttachmentSet.empty());
+                VerifiedWorkbenchStageRunAttachmentSet.empty(),
+                runtimeSelection);
     }
 
     private WorkbenchStageRunPromptPayloadRepository

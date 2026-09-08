@@ -3,9 +3,12 @@ package com.example.agentweb.infra.workbench;
 import com.example.agentweb.domain.capability.CapabilityAccess;
 import com.example.agentweb.domain.workbench.RunMode;
 import com.example.agentweb.domain.workbench.stage.StageCommandReference;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerReference;
 import com.example.agentweb.domain.workbench.stage.StageSkillReference;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageSnapshot;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -21,8 +24,6 @@ import java.util.Set;
  * @since 2026-08-05
  */
 public final class WorkbenchStageSnapshotJsonMapper {
-
-    private static final String SCHEMA = "workbench-stage-snapshot@1";
 
     private final ObjectMapper objectMapper;
 
@@ -50,22 +51,69 @@ public final class WorkbenchStageSnapshotJsonMapper {
         try {
             SnapshotDocument document = objectMapper.readValue(
                     json, SnapshotDocument.class);
-            if (!SCHEMA.equals(document.schema())) {
+            if (document.schema() == null || document.schema().isBlank()) {
                 throw new IllegalStateException(
                         "persisted Workbench Stage Snapshot schema is unsupported");
             }
-            return WorkbenchStageSnapshot.restore(
-                    document.definitionIdentifier(), document.definitionRevision(),
-                    document.definitionHash(), document.sequenceNumber(),
-                    document.displayName(), document.description(),
-                    document.stageRules(), runModes(document.allowedRunModes()),
-                    commands(document.commandReferences()),
-                    skills(document.skillReferences()),
-                    mcpServers(document.mcpServerReferences()), expectedSnapshotHash);
+            if (WorkbenchStageSnapshot.HASH_SCHEMA_V1.equals(document.schema())) {
+                if (document.definitionSchema() != null
+                        || document.executionDefaults() != null
+                        || document.deliveryContract() != null) {
+                    throw new IllegalStateException(
+                            "workbench-stage-snapshot@1 must not carry new fields");
+                }
+                return WorkbenchStageSnapshot.restore(
+                        WorkbenchStageSnapshot.HASH_SCHEMA_V1,
+                        document.definitionIdentifier(), document.definitionRevision(),
+                        null, document.definitionHash(), document.sequenceNumber(),
+                        document.displayName(), document.description(),
+                        document.stageRules(), runModes(document.allowedRunModes()),
+                        commands(document.commandReferences()),
+                        skills(document.skillReferences()),
+                        mcpServers(document.mcpServerReferences()),
+                        null, null, expectedSnapshotHash);
+            }
+            if (WorkbenchStageSnapshot.HASH_SCHEMA_V2.equals(document.schema())) {
+                return WorkbenchStageSnapshot.restore(
+                        WorkbenchStageSnapshot.HASH_SCHEMA_V2,
+                        document.definitionIdentifier(), document.definitionRevision(),
+                        document.definitionSchema(), document.definitionHash(),
+                        document.sequenceNumber(), document.displayName(),
+                        document.description(), document.stageRules(),
+                        runModes(document.allowedRunModes()),
+                        commands(document.commandReferences()),
+                        skills(document.skillReferences()),
+                        mcpServers(document.mcpServerReferences()),
+                        executionDefaults(document.executionDefaults()),
+                        deliveryContract(document.deliveryContract()),
+                        expectedSnapshotHash);
+            }
+            throw new IllegalStateException(
+                    "persisted Workbench Stage Snapshot schema is unsupported");
         } catch (JsonProcessingException | IllegalArgumentException exception) {
             throw new IllegalStateException(
                     "persisted Workbench Stage Snapshot JSON is invalid", exception);
         }
+    }
+
+    private StageExecutionDefaults executionDefaults(
+            ExecutionDefaultsDocument document) {
+        if (document == null) {
+            return null;
+        }
+        RunMode runMode = document.runMode() == null || document.runMode().isBlank()
+                ? null : RunMode.valueOf(document.runMode());
+        return StageExecutionDefaults.of(
+                runMode, document.profileId(), document.model(),
+                document.reasoningEffort());
+    }
+
+    private StageDeliveryContract deliveryContract(
+            DeliveryContractDocument document) {
+        if (document == null) {
+            return null;
+        }
+        return StageDeliveryContract.of(document.inputKind(), document.outputKind());
     }
 
     private Set<RunMode> runModes(List<String> names) {
@@ -129,10 +177,12 @@ public final class WorkbenchStageSnapshotJsonMapper {
         return references;
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     private record SnapshotDocument(
             String schema,
             String definitionIdentifier,
             long definitionRevision,
+            String definitionSchema,
             String definitionHash,
             int sequenceNumber,
             String displayName,
@@ -141,12 +191,18 @@ public final class WorkbenchStageSnapshotJsonMapper {
             List<String> allowedRunModes,
             List<CommandReferenceDocument> commandReferences,
             List<SkillReferenceDocument> skillReferences,
-            List<McpServerReferenceDocument> mcpServerReferences) {
+            List<McpServerReferenceDocument> mcpServerReferences,
+            ExecutionDefaultsDocument executionDefaults,
+            DeliveryContractDocument deliveryContract) {
 
         private static SnapshotDocument from(WorkbenchStageSnapshot snapshot) {
+            boolean v2 = WorkbenchStageSnapshot.HASH_SCHEMA_V2.equals(
+                    snapshot.getHashSchema());
             return new SnapshotDocument(
-                    SCHEMA, snapshot.getDefinitionIdentifier(),
-                    snapshot.getDefinitionRevision(), snapshot.getDefinitionHash(),
+                    snapshot.getHashSchema(), snapshot.getDefinitionIdentifier(),
+                    snapshot.getDefinitionRevision(),
+                    v2 ? snapshot.getDefinitionSchema() : null,
+                    snapshot.getDefinitionHash(),
                     snapshot.getSequenceNumber(), snapshot.getDisplayName(),
                     snapshot.getDescription(), snapshot.getStageRules(),
                     snapshot.getAllowedRunModes().stream().map(Enum::name).toList(),
@@ -155,7 +211,36 @@ public final class WorkbenchStageSnapshotJsonMapper {
                     snapshot.getSkillReferences().stream()
                             .map(SkillReferenceDocument::from).toList(),
                     snapshot.getMcpServerReferences().stream()
-                            .map(McpServerReferenceDocument::from).toList());
+                            .map(McpServerReferenceDocument::from).toList(),
+                    v2 ? ExecutionDefaultsDocument.from(
+                            snapshot.getExecutionDefaults()) : null,
+                    v2 ? DeliveryContractDocument.from(
+                            snapshot.getDeliveryContract()) : null);
+        }
+    }
+
+    private record ExecutionDefaultsDocument(
+            String runMode, String profileId, String model, String reasoningEffort) {
+
+        private static ExecutionDefaultsDocument from(StageExecutionDefaults defaults) {
+            if (defaults == null) {
+                return null;
+            }
+            return new ExecutionDefaultsDocument(
+                    defaults.getRunMode() == null ? null : defaults.getRunMode().name(),
+                    defaults.getProfileId(), defaults.getModel(),
+                    defaults.getReasoningEffort());
+        }
+    }
+
+    private record DeliveryContractDocument(String inputKind, String outputKind) {
+
+        private static DeliveryContractDocument from(StageDeliveryContract contract) {
+            if (contract == null) {
+                return null;
+            }
+            return new DeliveryContractDocument(
+                    contract.getInputKind(), contract.getOutputKind());
         }
     }
 

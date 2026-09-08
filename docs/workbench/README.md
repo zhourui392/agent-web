@@ -19,6 +19,16 @@ Workbench 没有历史数据，因此直接切换，不实现：
 
 固定工作单元、相邻交接、专属评审确认、能力覆盖和类型化高影响操作不属于当前在线模型。
 
+### 1.1 契约成果交接的拟议修订
+
+2026-09-08 补充，待评审、尚未实施。详见[阶段 Agent 基线与开发流程方案](../designs/workbench-agent-baselines-and-development-flow.md)及 TD-11 ADR-005、ADR-015、第 13 节。
+
+当前 composer 会注入各阶段 `.workbench/handoff/<definition>/` 路径并要求写当前目录；WorkbenchStageHandoff 只是生成这段提示的摘要 VO，文件存在也不代表已发布成果或交接成功。普通 ChatMode 的文件交接属于另一入口。
+
+拟议方案使用 WorkbenchDeliveryHandoff 保存源成果版本、目标阶段／会话代次及 Run，首期由用户确认需求稿后启动技术设计。有 deliveryContract 的阶段停用平台仓库 handoff 路径与写入提示，改用最终 JSON 契约和托管成果说明；管理端同步切换占位文案。旧无契约阶段保留现有路径提示及原权限边界。
+
+WorkbenchContext 目录区分 REPOSITORY_FILE 和 MANAGED_ARTIFACT：文件确认时重读受控路径，托管确认时重读库内契约候选。ContextVersion 只记录目录变更；技术设计的固定需求输入独立绑定到会话代次，目录中的新版本不能替换它。文件 Global Context 可在托管交付之外独立完成。
+
 ## 2. 目标架构
 
 ```text
@@ -237,3 +247,4 @@ Run 指标不使用旧工作单元标签，也不使用高基数 Stage Instance 
 ## 13. 专题索引
 
 - [TD-11 Dynamic Stage 与 Global Context](td-11-dynamic-stages-global-context.md)
+- [阶段 Agent 基线与开发流程方案（待评审）](../designs/workbench-agent-baselines-and-development-flow.md)

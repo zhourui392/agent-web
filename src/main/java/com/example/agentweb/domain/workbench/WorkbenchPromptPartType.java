@@ -18,6 +18,7 @@ public enum WorkbenchPromptPartType {
     ORIGINAL_GOAL(true),
     ATTACHMENTS(false),
     STAGE_HISTORY(false),
+    BOUND_STAGE_INPUT(false),
     USER_INPUT(true),
     OUTPUT_INSTRUCTION(true);
 

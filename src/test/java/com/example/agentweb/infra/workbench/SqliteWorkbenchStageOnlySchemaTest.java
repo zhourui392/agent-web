@@ -37,7 +37,13 @@ class SqliteWorkbenchStageOnlySchemaTest {
                 "workbench_stage_run_snapshot",
                 "workbench_stage_run_prompt_payload",
                 "workbench_stage_uploaded_attachment",
-                "workbench_stage_conversation_restart_receipt");
+                "workbench_stage_conversation_restart_receipt",
+                "workbench_context",
+                "workbench_context_candidate",
+                "workbench_context_revision",
+                "workbench_stage_handoff",
+                "workbench_stage_run_input",
+                "workbench_delivery_collection");
         List<String> forbiddenTables = Arrays.asList(
                 "workbench_phase", "workbench_phase_conversation",
                 "workbench_phase_handoff",
@@ -66,6 +72,41 @@ class SqliteWorkbenchStageOnlySchemaTest {
                 String.class);
         assertTrue(chatSessionDefinition.contains("WORKBENCH_STAGE"));
         assertFalse(chatSessionDefinition.contains("WORKBENCH_PHASE"));
+    }
+
+    @Test
+    void should_AddDeliveryTablesOnExistingStageDatabase_T16() throws Exception {
+        JdbcTemplate jdbc = WorkbenchPersistenceFixtures.initializedJdbc(
+                tempDirectory.resolve("stage-db-before-delivery.db"));
+        for (String table : Arrays.asList(
+                "workbench_delivery_revision_receipt",
+                "workbench_delivery_collection_cursor",
+                "workbench_delivery_collection",
+                "workbench_stage_run_input",
+                "workbench_stage_handoff",
+                "workbench_context_revision",
+                "workbench_context_candidate",
+                "workbench_context")) {
+            jdbc.execute("DROP TABLE IF EXISTS " + table);
+        }
+        assertEquals(0, tableCount(jdbc, "workbench_context_candidate"));
+        assertEquals(0, tableCount(jdbc, "workbench_stage_handoff"));
+        assertEquals(0, tableCount(jdbc, "workbench_stage_run_input"));
+        assertEquals(1, tableCount(jdbc, "workbench"));
+        assertEquals(1, tableCount(jdbc, "workbench_stage_run_snapshot"));
+
+        new SqliteInitializer(jdbc).init();
+
+        assertEquals(1, tableCount(jdbc, "workbench"));
+        assertEquals(1, tableCount(jdbc, "workbench_stage_run_snapshot"));
+        assertEquals(1, tableCount(jdbc, "workbench_context"));
+        assertEquals(1, tableCount(jdbc, "workbench_context_candidate"));
+        assertEquals(1, tableCount(jdbc, "workbench_context_revision"));
+        assertEquals(1, tableCount(jdbc, "workbench_stage_handoff"));
+        assertEquals(1, tableCount(jdbc, "workbench_stage_run_input"));
+        assertEquals(1, tableCount(jdbc, "workbench_delivery_collection"));
+        new SqliteInitializer(jdbc).init();
+        assertEquals(1, tableCount(jdbc, "workbench_stage_handoff"));
     }
 
     @Test

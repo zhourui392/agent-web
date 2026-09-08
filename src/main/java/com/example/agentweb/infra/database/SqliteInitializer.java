@@ -168,6 +168,49 @@ public class SqliteInitializer {
         createToolInvocationStatisticsIndexes();
         migrateWorkbenchWorktree();
         migrateChatModeUnification();
+        migrateWorkbenchStageRevisionContractColumns();
+        migrateWorkbenchDeliveryIndexes();
+    }
+
+    /**
+     * 托管交付表由 schema.sql CREATE IF NOT EXISTS 兜底；此处只补存量库索引。
+     */
+    private void migrateWorkbenchDeliveryIndexes() {
+        for (String statement : new String[]{
+                "CREATE INDEX IF NOT EXISTS idx_workbench_context_candidate_stage "
+                        + "ON workbench_context_candidate("
+                        + "workbench_id, source_stage_instance_identifier, "
+                        + "created_at DESC)",
+                "CREATE INDEX IF NOT EXISTS idx_workbench_stage_run_input_generation "
+                        + "ON workbench_stage_run_input("
+                        + "workbench_id, target_stage_instance_identifier, "
+                        + "target_conversation_generation)",
+                "CREATE INDEX IF NOT EXISTS idx_workbench_delivery_collection_retry "
+                        + "ON workbench_delivery_collection("
+                        + "status, next_retry_at, run_id)"}) {
+            try {
+                jdbc.execute(statement);
+            } catch (Exception ignored) {
+                // index already exists or table not yet present on broken DB
+            }
+        }
+    }
+
+    /**
+     * Stage 发布表增量：hash_schema 默认 @1，新字段 SQL NULL 表示旧行。
+     */
+    private void migrateWorkbenchStageRevisionContractColumns() {
+        for (String column : new String[]{
+                "hash_schema TEXT NOT NULL DEFAULT 'workbench-stage-revision@1'",
+                "execution_defaults_json TEXT",
+                "delivery_contract_json TEXT"}) {
+            try {
+                jdbc.execute("ALTER TABLE workbench_stage_definition_revision "
+                        + "ADD COLUMN " + column);
+            } catch (Exception ignored) {
+                // column already exists
+            }
+        }
     }
 
     /**

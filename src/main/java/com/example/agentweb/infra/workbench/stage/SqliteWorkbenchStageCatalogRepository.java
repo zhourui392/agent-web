@@ -1,11 +1,14 @@
 package com.example.agentweb.infra.workbench.stage;
 
 import com.example.agentweb.domain.capability.CapabilityAccess;
+import com.example.agentweb.domain.workbench.RunMode;
 import com.example.agentweb.domain.workbench.stage.ResolvedStageCapabilities;
 import com.example.agentweb.domain.workbench.stage.StageCatalogEditor;
 import com.example.agentweb.domain.workbench.stage.StageCatalogException;
 import com.example.agentweb.domain.workbench.stage.StageCommandReference;
 import com.example.agentweb.domain.workbench.stage.StageCommandSelection;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerReference;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerSelection;
 import com.example.agentweb.domain.workbench.stage.StageSkillReference;
@@ -25,6 +28,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Workbench Stage Catalog 的 SQLite 聚合仓储。
@@ -140,6 +144,7 @@ public class SqliteWorkbenchStageCatalogRepository
         return jdbcTemplate.query(
                 "SELECT revision_number, sequence_number, display_name, description, "
                         + "stage_rules, allowed_run_modes_json, definition_hash, "
+                        + "hash_schema, execution_defaults_json, delivery_contract_json, "
                         + "created_by_id, created_by_name, published_at "
                         + "FROM workbench_stage_definition_revision "
                         + "WHERE definition_identifier = ? ORDER BY revision_number",
@@ -147,25 +152,55 @@ public class SqliteWorkbenchStageCatalogRepository
                     long revisionNumber = resultSet.getLong("revision_number");
                     ResolvedStageCapabilities capabilities = capabilities(
                             identifier, revisionNumber);
-                    WorkbenchStageDraftContent content =
-                            WorkbenchStageDraftContent.create(
-                                    resultSet.getInt("sequence_number"),
-                                    resultSet.getString("display_name"),
-                                    resultSet.getString("description"),
-                                    resultSet.getString("stage_rules"),
-                                    jsonMapper.runModes(resultSet.getString(
-                                            "allowed_run_modes_json")),
-                                    commandSelections(capabilities),
-                                    skillSelections(capabilities),
-                                    mcpSelections(capabilities));
+                    String hashSchema = resultSet.getString("hash_schema");
+                    if (hashSchema == null || hashSchema.isBlank()) {
+                        hashSchema = WorkbenchStageDefinitionRevision.HASH_SCHEMA_V1;
+                    }
+                    StageExecutionDefaults executionDefaults =
+                            jsonMapper.executionDefaults(resultSet.getString(
+                                    "execution_defaults_json"));
+                    StageDeliveryContract deliveryContract =
+                            jsonMapper.deliveryContract(resultSet.getString(
+                                    "delivery_contract_json"));
+                    WorkbenchStageDraftContent content = revisionDraftContent(
+                            hashSchema,
+                            resultSet.getInt("sequence_number"),
+                            resultSet.getString("display_name"),
+                            resultSet.getString("description"),
+                            resultSet.getString("stage_rules"),
+                            jsonMapper.runModes(resultSet.getString(
+                                    "allowed_run_modes_json")),
+                            capabilities, executionDefaults, deliveryContract);
                     return WorkbenchStageDefinitionRevision.restore(
-                            identifier, revisionNumber, content, capabilities,
-                            resultSet.getString("definition_hash"),
+                            hashSchema, identifier, revisionNumber, content,
+                            capabilities, resultSet.getString("definition_hash"),
                             StageCatalogEditor.create(
                                     resultSet.getString("created_by_id"),
                                     resultSet.getString("created_by_name")),
                             Instant.ofEpochMilli(resultSet.getLong("published_at")));
                 }, identifier);
+    }
+
+    private WorkbenchStageDraftContent revisionDraftContent(
+            String hashSchema, int sequenceNumber, String displayName,
+            String description, String stageRules, Set<RunMode> runModes,
+            ResolvedStageCapabilities capabilities,
+            StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
+        if (WorkbenchStageDefinitionRevision.HASH_SCHEMA_V1.equals(hashSchema)) {
+            if (executionDefaults != null || deliveryContract != null) {
+                throw new IllegalStateException(
+                        "workbench-stage-revision@1 must not carry new fields");
+            }
+            return WorkbenchStageDraftContent.create(
+                    sequenceNumber, displayName, description, stageRules, runModes,
+                    commandSelections(capabilities), skillSelections(capabilities),
+                    mcpSelections(capabilities));
+        }
+        return WorkbenchStageDraftContent.create(
+                sequenceNumber, displayName, description, stageRules, runModes,
+                commandSelections(capabilities), skillSelections(capabilities),
+                mcpSelections(capabilities), executionDefaults, deliveryContract);
     }
 
     private ResolvedStageCapabilities capabilities(
@@ -353,13 +388,18 @@ public class SqliteWorkbenchStageCatalogRepository
                     "INSERT OR IGNORE INTO workbench_stage_definition_revision "
                             + "(definition_identifier, revision_number, sequence_number, "
                             + "display_name, description, stage_rules, allowed_run_modes_json, "
-                            + "definition_hash, created_by_id, created_by_name, created_at, "
-                            + "published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "definition_hash, hash_schema, execution_defaults_json, "
+                            + "delivery_contract_json, created_by_id, created_by_name, "
+                            + "created_at, published_at) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     definition.getDefinitionIdentifier(), revision.getRevisionNumber(),
                     revision.getSequenceNumber(), revision.getDisplayName(),
                     revision.getDescription(), revision.getStageRules(),
                     jsonMapper.runModes(revision.getAllowedRunModes()),
-                    revision.getDefinitionHash(), revision.getCreatedBy().getActorId(),
+                    revision.getDefinitionHash(), revision.getHashSchema(),
+                    jsonMapper.executionDefaults(revision.getExecutionDefaults()),
+                    jsonMapper.deliveryContract(revision.getDeliveryContract()),
+                    revision.getCreatedBy().getActorId(),
                     revision.getCreatedBy().getActorName(),
                     revision.getCreatedAt().toEpochMilli(),
                     revision.getPublishedAt().toEpochMilli());

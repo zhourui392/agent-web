@@ -11,3 +11,5 @@ agent:
     enabled: true
     create-enabled: true
     write-run-enabled: true
+    # WorkbenchWriteGate：统一入口后写路径默认下线；E2E/进程恢复仍需创建/Run 写路径。
+    write-enabled: true

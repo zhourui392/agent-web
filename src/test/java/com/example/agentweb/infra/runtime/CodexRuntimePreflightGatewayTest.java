@@ -61,6 +61,8 @@ class CodexRuntimePreflightGatewayTest {
         assertTrue(report.isMultiRepository());
         assertEquals(request.getCapabilityBinding().getBindingHash(),
                 report.getCapabilityBindingHash());
+        assertEquals(request.getRuntimeSelection().selectionFingerprint(),
+                report.getSelectionFingerprint());
         assertFalse(report.toString().contains(tempDir.toAbsolutePath().toString()));
     }
 

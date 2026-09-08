@@ -2,11 +2,14 @@ package com.example.agentweb.infra.runtime;
 
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.domain.capability.CapabilityAccess;
+import com.example.agentweb.domain.capability.CapabilityArtifactIntegrityException;
+import com.example.agentweb.domain.capability.CapabilityArtifactRegistry;
 import com.example.agentweb.domain.capability.McpSecretReference;
 import com.example.agentweb.domain.capability.McpServerCatalog;
 import com.example.agentweb.domain.capability.McpServerDefinition;
 import com.example.agentweb.domain.capability.McpToolAuthorization;
 import com.example.agentweb.domain.capability.McpTransport;
+import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.capability.ResolvedMcpServerBinding;
 import com.example.agentweb.domain.capability.ResolvedSkillBinding;
 import com.example.agentweb.domain.capability.SkillCatalog;
@@ -30,7 +33,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * 将 Snapshot 中选中的 Skill/MCP 与可信 Catalog exact 重验后物化到单次 Runtime。
+ * 将 Snapshot 中选中的 Skill/MCP exact 重验后物化到单次 Runtime。
+ * 归档绑定经 CapabilityArtifactRegistry 解析，缺失时不回退当前目录 Catalog。
  *
  * @author alex
  * @since 2026-08-01
@@ -45,18 +49,28 @@ public final class RuntimeCapabilityMaterializer {
             PosixFilePermissions.fromString("rwx------");
     private static final Set<PosixFilePermission> FILE_PERMISSIONS =
             PosixFilePermissions.fromString("rw-------");
+    private static final String WORKBENCH_STAGE_ARTIFACT =
+            "WORKBENCH_STAGE_ARTIFACT";
+    private static final String CHAT_MODE_SNAPSHOT = "CHAT_MODE_SNAPSHOT";
+    private static final String WORKBENCH_STAGE_POLICY =
+            "workbench-stage-policy@1";
+    private static final String CHAT_MODE_POLICY = "chat-mode-policy@1";
 
     private final SkillCatalog skillCatalog;
     private final McpServerCatalog mcpServerCatalog;
     private final RuntimeSecretResolver secretResolver;
+    private final CapabilityArtifactRegistry artifactRegistry;
 
     public RuntimeCapabilityMaterializer(
             SkillCatalog skillCatalog, McpServerCatalog mcpServerCatalog,
-            RuntimeSecretResolver secretResolver) {
+            RuntimeSecretResolver secretResolver,
+            CapabilityArtifactRegistry artifactRegistry) {
         this.skillCatalog = Objects.requireNonNull(skillCatalog, "skillCatalog");
         this.mcpServerCatalog = Objects.requireNonNull(
                 mcpServerCatalog, "mcpServerCatalog");
         this.secretResolver = Objects.requireNonNull(secretResolver, "secretResolver");
+        this.artifactRegistry = Objects.requireNonNull(
+                artifactRegistry, "artifactRegistry");
     }
 
     public RuntimeCapabilityMaterialization materialize(
@@ -91,13 +105,24 @@ public final class RuntimeCapabilityMaterializer {
     }
 
     private List<SelectedSkill> selectSkills(AgentExecutionPlan plan) {
-        Map<String, SkillPackage> discovered = indexSkills(skillCatalog.discover());
+        Map<String, SkillPackage> discovered = null;
         List<SelectedSkill> selected = new ArrayList<SelectedSkill>();
         String runtime = plan.getRuntimeSelection().getAgentType().name();
         for (ResolvedSkillBinding binding : plan.getCapabilityBinding().getSkills()) {
-            SkillPackage skill = discovered.get(key(binding.getId(), binding.getVersion()));
-            if (skill == null
-                    || !binding.getPackageHash().equals(skill.getPackageHash())
+            SkillPackage skill;
+            if (isArchivedSkillSource(binding.getSource())) {
+                skill = requireArchivedSkill(binding);
+            } else {
+                if (discovered == null) {
+                    discovered = indexSkills(skillCatalog.discover());
+                }
+                skill = discovered.get(key(binding.getId(), binding.getVersion()));
+                if (skill == null) {
+                    throw new IllegalStateException(
+                            "selected Skill no longer matches its Runtime snapshot");
+                }
+            }
+            if (!binding.getPackageHash().equals(skill.getPackageHash())
                     || !binding.getTrustTier().equals(
                     skill.getManifest().getTrustSource().name())
                     || !skill.getManifest().getCompatibleRuntimes().contains(runtime)) {
@@ -114,28 +139,72 @@ public final class RuntimeCapabilityMaterializer {
         return selected;
     }
 
+    private SkillPackage requireArchivedSkill(ResolvedSkillBinding binding) {
+        try {
+            return artifactRegistry.requireSkill(
+                    binding.getId(), binding.getVersion(),
+                    binding.getPackageHash());
+        } catch (CapabilityArtifactIntegrityException failure) {
+            throw new IllegalStateException(
+                    "archived Skill is unavailable for Runtime materialization",
+                    failure);
+        }
+    }
+
     private List<SelectedMcp> selectMcpServers(AgentExecutionPlan plan) {
-        Map<String, McpServerDefinition> discovered =
-                indexMcpServers(mcpServerCatalog.discover());
+        ResolvedCapabilityBinding capabilityBinding = plan.getCapabilityBinding();
+        boolean archived = isArchivedCapabilityPolicy(
+                capabilityBinding.getPolicyVersion());
+        Map<String, McpServerDefinition> discovered = archived
+                ? null : indexMcpServers(mcpServerCatalog.discover());
         List<SelectedMcp> selected = new ArrayList<SelectedMcp>();
         String runtime = plan.getRuntimeSelection().getAgentType().name();
-        for (ResolvedMcpServerBinding binding
-                : plan.getCapabilityBinding().getMcpServers()) {
-            McpServerDefinition definition = discovered.get(
-                    key(binding.getId(), binding.getVersion()));
-            if (definition == null
-                    || !binding.getDefinitionHash().equals(
-                    definition.getConfigurationHash())
+        for (ResolvedMcpServerBinding binding : capabilityBinding.getMcpServers()) {
+            McpServerDefinition definition = resolveMcp(
+                    binding, archived, discovered);
+            if (!binding.getDefinitionHash().equals(definition.getConfigurationHash())
                     || !definition.getTransport().name().equals(binding.getTransport())
                     || !definition.getCompatibleRuntimes().contains(runtime)
                     || definition.hasUnsupportedResourceCapability()) {
                 throw new IllegalStateException(
                         "selected MCP Server no longer matches its Runtime snapshot");
             }
-            SelectedMcp mcp = authorizeMcp(binding, definition);
-            selected.add(mcp);
+            selected.add(authorizeMcp(binding, definition));
         }
         return selected;
+    }
+
+    private McpServerDefinition resolveMcp(
+            ResolvedMcpServerBinding binding, boolean archived,
+            Map<String, McpServerDefinition> discovered) {
+        if (archived) {
+            try {
+                return artifactRegistry.requireMcpServer(
+                        binding.getId(), binding.getVersion(),
+                        binding.getDefinitionHash());
+            } catch (CapabilityArtifactIntegrityException failure) {
+                throw new IllegalStateException(
+                        "archived MCP Server is unavailable for Runtime materialization",
+                        failure);
+            }
+        }
+        McpServerDefinition definition = discovered.get(
+                key(binding.getId(), binding.getVersion()));
+        if (definition == null) {
+            throw new IllegalStateException(
+                    "selected MCP Server no longer matches its Runtime snapshot");
+        }
+        return definition;
+    }
+
+    private static boolean isArchivedSkillSource(String source) {
+        return WORKBENCH_STAGE_ARTIFACT.equals(source)
+                || CHAT_MODE_SNAPSHOT.equals(source);
+    }
+
+    private static boolean isArchivedCapabilityPolicy(String policyVersion) {
+        return WORKBENCH_STAGE_POLICY.equals(policyVersion)
+                || CHAT_MODE_POLICY.equals(policyVersion);
     }
 
     private SelectedMcp authorizeMcp(

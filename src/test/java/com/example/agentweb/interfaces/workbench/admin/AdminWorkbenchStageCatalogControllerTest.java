@@ -12,6 +12,8 @@ import com.example.agentweb.domain.workbench.stage.StageCatalogEditor;
 import com.example.agentweb.domain.workbench.stage.StageCatalogException;
 import com.example.agentweb.domain.workbench.stage.StageCommandReference;
 import com.example.agentweb.domain.workbench.stage.StageCommandSelection;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerReference;
 import com.example.agentweb.domain.workbench.stage.StageMcpServerSelection;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageCatalog;
@@ -116,6 +118,55 @@ class AdminWorkbenchStageCatalogControllerTest {
         verify(appService).createDraft(eq("solution-design"), any(), eq(1L),
                 eq(editor()));
         verify(appService).saveDraft(eq("solution-design"), any(), eq(1L),
+                eq(editor()));
+    }
+
+    @Test
+    void should_RoundTripExecutionDefaultsAndDeliveryContract() throws Exception {
+        WorkbenchStageCatalog catalog = WorkbenchStageCatalog.empty();
+        catalog.createDraft("solution-design", draftWithDefaults(20, "技术方案"),
+                editor(), NOW);
+        WorkbenchStageDefinition definition =
+                catalog.requireDefinition("solution-design");
+        when(appService.createDraft(eq("solution-design"), argThat(content ->
+                        content != null
+                                && content.getExecutionDefaults() != null
+                                && "codex-stage".equals(
+                                        content.getExecutionDefaults()
+                                                .getProfileId())
+                                && "gpt-5".equals(
+                                        content.getExecutionDefaults().getModel())
+                                && "high".equals(content.getExecutionDefaults()
+                                        .getReasoningEffort())
+                                && content.getDeliveryContract() != null
+                                && StageDeliveryContract.REQUIREMENTS_V1.equals(
+                                        content.getDeliveryContract()
+                                                .getOutputKind())),
+                eq(1L), any())).thenReturn(definition);
+        when(appService.find()).thenReturn(catalog);
+
+        mvc.perform(post("/api/admin-settings/workbench/stage-definitions")
+                        .header("If-Match", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(draftRequestWithDefaults(true)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/admin-settings/workbench/stage-definitions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.definitions[0].draft.executionDefaults"
+                        + ".profileId").value("codex-stage"))
+                .andExpect(jsonPath("$.definitions[0].draft.executionDefaults"
+                        + ".model").value("gpt-5"))
+                .andExpect(jsonPath("$.definitions[0].draft.executionDefaults"
+                        + ".reasoningEffort").value("high"))
+                .andExpect(jsonPath("$.definitions[0].draft.executionDefaults"
+                        + ".runMode").value("DISCUSS_READ_ONLY"))
+                .andExpect(jsonPath("$.definitions[0].draft.deliveryContract"
+                        + ".inputKind").value("requirements.v1"))
+                .andExpect(jsonPath("$.definitions[0].draft.deliveryContract"
+                        + ".outputKind").value("requirements.v1"))
+                .andExpect(jsonPath("$.definitions[0].draft.executionDefaults")
+                        .exists());
+        verify(appService).createDraft(eq("solution-design"), any(), eq(1L),
                 eq(editor()));
     }
 
@@ -226,6 +277,24 @@ class AdminWorkbenchStageCatalogControllerTest {
                         "repository-query", "1.0.0", false)));
     }
 
+    private WorkbenchStageDraftContent draftWithDefaults(
+            int sequence, String name) {
+        return WorkbenchStageDraftContent.create(
+                sequence, name, "阶段说明", "阶段规则",
+                Set.of(RunMode.DISCUSS_READ_ONLY),
+                Collections.singletonList(new StageCommandSelection(
+                        "architecture-review", "1.0.0")),
+                Collections.emptyList(),
+                Collections.singletonList(new StageMcpServerSelection(
+                        "repository-query", "1.0.0", false)),
+                StageExecutionDefaults.of(
+                        RunMode.DISCUSS_READ_ONLY, "codex-stage",
+                        "gpt-5", "high"),
+                StageDeliveryContract.of(
+                        StageDeliveryContract.REQUIREMENTS_V1,
+                        StageDeliveryContract.REQUIREMENTS_V1));
+    }
+
     private StageCatalogEditor editor() {
         return StageCatalogEditor.create("admin-1", "Admin");
     }
@@ -240,6 +309,23 @@ class AdminWorkbenchStageCatalogControllerTest {
                 + "\"version\":\"1.0.0\"}],\"skillReferences\":[],"
                 + "\"mcpServerReferences\":[{\"identifier\":\"repository-query\","
                 + "\"version\":\"1.0.0\",\"required\":false}]}";
+    }
+
+    private String draftRequestWithDefaults(boolean includeIdentifier) {
+        return "{" + (includeIdentifier
+                ? "\"definitionIdentifier\":\"solution-design\"," : "")
+                + "\"sequenceNumber\":20,\"displayName\":\"技术方案\","
+                + "\"description\":\"阶段说明\",\"stageRules\":\"阶段规则\","
+                + "\"allowedRunModes\":[\"DISCUSS_READ_ONLY\"],"
+                + "\"commandReferences\":[{\"identifier\":\"architecture-review\","
+                + "\"version\":\"1.0.0\"}],\"skillReferences\":[],"
+                + "\"mcpServerReferences\":[{\"identifier\":\"repository-query\","
+                + "\"version\":\"1.0.0\",\"required\":false}],"
+                + "\"executionDefaults\":{\"runMode\":\"DISCUSS_READ_ONLY\","
+                + "\"profileId\":\"codex-stage\",\"model\":\"gpt-5\","
+                + "\"reasoningEffort\":\"high\"},"
+                + "\"deliveryContract\":{\"inputKind\":\"requirements.v1\","
+                + "\"outputKind\":\"requirements.v1\"}}";
     }
 
     private String emptyDescriptionDraftRequest() {

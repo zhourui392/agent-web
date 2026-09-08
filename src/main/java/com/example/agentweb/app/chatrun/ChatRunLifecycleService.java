@@ -11,6 +11,7 @@ import com.example.agentweb.domain.chatrun.ChatRunCompletionDecision;
 import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.example.agentweb.domain.chatrun.ChatRunNotFoundException;
 import com.example.agentweb.domain.chatrun.ChatRunRepository;
+import com.example.agentweb.domain.chatrun.RunOrigin;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ public class ChatRunLifecycleService {
     private final DiagnosisCheckpointRepository checkpointRepository;
     private final ChatRunEventAppender eventAppender;
     private final ChatRunTerminalFinalizer terminalFinalizer;
+    private final ChatRunStartParticipantRegistry startParticipantRegistry;
     private final Clock clock;
 
     public ChatRunLifecycleService(ChatRunRepository runRepository,
@@ -47,13 +49,19 @@ public class ChatRunLifecycleService {
                                    DiagnosisCheckpointRepository checkpointRepository,
                                    ChatRunEventAppender eventAppender,
                                    ChatRunTerminalFinalizer terminalFinalizer,
+                                   ChatRunStartParticipantRegistry startParticipantRegistry,
                                    Clock clock) {
-        this.runRepository = runRepository;
-        this.sessionRepository = sessionRepository;
-        this.checkpointRepository = checkpointRepository;
-        this.eventAppender = eventAppender;
-        this.terminalFinalizer = terminalFinalizer;
-        this.clock = clock;
+        this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
+        this.sessionRepository = Objects.requireNonNull(
+                sessionRepository, "sessionRepository");
+        this.checkpointRepository = Objects.requireNonNull(
+                checkpointRepository, "checkpointRepository");
+        this.eventAppender = Objects.requireNonNull(eventAppender, "eventAppender");
+        this.terminalFinalizer = Objects.requireNonNull(
+                terminalFinalizer, "terminalFinalizer");
+        this.startParticipantRegistry = Objects.requireNonNull(
+                startParticipantRegistry, "startParticipantRegistry");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     @Transactional
@@ -62,6 +70,14 @@ public class ChatRunLifecycleService {
         Instant now = clock.instant();
         run.start(now);
         appendExisting(run, "run_status", statusPayload(run), now);
+        ChatRunId startedId = run.getId();
+        RunOrigin origin = run.getRunOrigin();
+        eventAppender.afterCommit(new Runnable() {
+            @Override
+            public void run() {
+                startParticipantRegistry.onStarted(startedId, origin);
+            }
+        });
     }
 
     @Transactional

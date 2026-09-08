@@ -16,8 +16,12 @@ import com.example.agentweb.domain.workbench.VerifiedWorkbenchRunAttachment;
 import com.example.agentweb.domain.workbench.OwnerReference;
 import com.example.agentweb.domain.workbench.WorkbenchId;
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedAttachmentBinding;
+import com.example.agentweb.domain.workbench.context.ManagedArtifactContextReference;
+import com.example.agentweb.domain.workbench.context.RepositoryFileContextReference;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentContentState;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentSnapshot;
+import com.example.agentweb.domain.workbench.context.WorkbenchContextReference;
+import com.example.agentweb.domain.workbench.context.WorkbenchContextReferenceKind;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -141,11 +145,15 @@ final class WorkbenchJsonCodec {
                 text(root, "expandedPromptHash"));
     }
 
+    static final String CONTEXT_DOCUMENT_SCHEMA_V2 =
+            "workbench-context-document@2";
+
     String writeContextDocumentSnapshots(
             List<WorkbenchContextDocumentSnapshot> documents) {
         ArrayNode result = mapper.createArrayNode();
         for (WorkbenchContextDocumentSnapshot document : documents) {
             ObjectNode node = result.addObject();
+            node.put("schema", CONTEXT_DOCUMENT_SCHEMA_V2);
             node.put("contextDocumentIdentifier",
                     document.getContextDocumentIdentifier());
             node.put("sourceStageInstanceIdentifier",
@@ -154,10 +162,7 @@ final class WorkbenchJsonCodec {
                     document.getSourceRunIdentifier());
             node.put("documentName", document.getDocumentName());
             node.put("briefDescription", document.getBriefDescription());
-            node.put("repositoryKey",
-                    document.getDocumentReference().getRepositoryKey());
-            node.put("relativePath",
-                    document.getDocumentReference().getRelativePath());
+            node.set("reference", writeContextReference(document.getReference()));
             node.put("publishedContentHash",
                     document.getPublishedContentHash());
             node.put("contentState", document.getContentState().name());
@@ -170,21 +175,152 @@ final class WorkbenchJsonCodec {
         List<WorkbenchContextDocumentSnapshot> result =
                 new ArrayList<WorkbenchContextDocumentSnapshot>();
         for (JsonNode node : array(json, "Context Document snapshots")) {
+            if (node == null || node.isNull()) {
+                throw invalid("Context Document snapshot must not be null", null);
+            }
             requireObject(node, "Context Document snapshot");
-            result.add(new WorkbenchContextDocumentSnapshot(
+            result.add(readContextDocumentSnapshot(node));
+        }
+        return result;
+    }
+
+    private WorkbenchContextDocumentSnapshot readContextDocumentSnapshot(
+            JsonNode node) {
+        String schema = optionalText(node, "schema");
+        boolean hasReference = node.has("reference") && !node.get("reference").isNull();
+        boolean hasLegacyPaths = node.has("repositoryKey") || node.has("relativePath");
+        if (schema == null || schema.isBlank()) {
+            if (hasReference || node.has("kind")) {
+                throw invalid(
+                        "Context Document snapshot without schema must not carry reference",
+                        null);
+            }
+            if (!hasLegacyPaths) {
+                throw invalid(
+                        "legacy Context Document snapshot requires repositoryKey and relativePath",
+                        null);
+            }
+            return new WorkbenchContextDocumentSnapshot(
                     text(node, "contextDocumentIdentifier"),
                     text(node, "sourceStageInstanceIdentifier"),
                     optionalText(node, "sourceRunIdentifier"),
                     text(node, "documentName"),
                     text(node, "briefDescription"),
-                    DocumentReference.of(
+                    RepositoryFileContextReference.of(
                             text(node, "repositoryKey"),
                             text(node, "relativePath")),
                     text(node, "publishedContentHash"),
                     WorkbenchContextDocumentContentState.valueOf(
-                            text(node, "contentState"))));
+                            text(node, "contentState")));
         }
-        return result;
+        if (!CONTEXT_DOCUMENT_SCHEMA_V2.equals(schema)) {
+            throw invalid(
+                    "unsupported Context Document snapshot schema: " + schema,
+                    null);
+        }
+        if (hasLegacyPaths) {
+            throw invalid(
+                    "workbench-context-document@2 must not carry top-level repository paths",
+                    null);
+        }
+        if (!hasReference) {
+            throw invalid(
+                    "workbench-context-document@2 requires reference", null);
+        }
+        WorkbenchContextReference reference =
+                readContextReference(node.get("reference"));
+        return new WorkbenchContextDocumentSnapshot(
+                text(node, "contextDocumentIdentifier"),
+                text(node, "sourceStageInstanceIdentifier"),
+                optionalText(node, "sourceRunIdentifier"),
+                text(node, "documentName"),
+                text(node, "briefDescription"),
+                reference,
+                text(node, "publishedContentHash"),
+                WorkbenchContextDocumentContentState.valueOf(
+                        text(node, "contentState")));
+    }
+
+    private ObjectNode writeContextReference(WorkbenchContextReference reference) {
+        ObjectNode node = mapper.createObjectNode();
+        node.put("kind", reference.getKind().name());
+        if (reference instanceof RepositoryFileContextReference file) {
+            ObjectNode documentReference = node.putObject("documentReference");
+            documentReference.put(
+                    "repositoryKey",
+                    file.getDocumentReference().getRepositoryKey());
+            documentReference.put(
+                    "relativePath",
+                    file.getDocumentReference().getRelativePath());
+            return node;
+        }
+        if (reference instanceof ManagedArtifactContextReference managed) {
+            node.put("artifactId", managed.getArtifactId());
+            node.put("revision", managed.getRevision());
+            return node;
+        }
+        throw new IllegalStateException(
+                "unsupported Context Document reference kind: "
+                        + reference.getKind());
+    }
+
+    private WorkbenchContextReference readContextReference(JsonNode node) {
+        requireObject(node, "Context Document reference");
+        String kindText = text(node, "kind");
+        WorkbenchContextReferenceKind kind;
+        try {
+            kind = WorkbenchContextReferenceKind.valueOf(kindText);
+        } catch (IllegalArgumentException ex) {
+            throw invalid(
+                    "unsupported Context Document reference kind: " + kindText,
+                    ex);
+        }
+        boolean hasDocumentReference = node.has("documentReference")
+                && !node.get("documentReference").isNull();
+        boolean hasArtifactId = node.has("artifactId")
+                && !node.get("artifactId").isNull();
+        boolean hasRevision = node.has("revision")
+                && !node.get("revision").isNull();
+        if (kind == WorkbenchContextReferenceKind.REPOSITORY_FILE) {
+            if (hasArtifactId || hasRevision) {
+                throw invalid(
+                        "REPOSITORY_FILE reference must not carry managed artifact fields",
+                        null);
+            }
+            if (!hasDocumentReference) {
+                throw invalid(
+                        "REPOSITORY_FILE reference requires documentReference",
+                        null);
+            }
+            JsonNode documentReference = node.get("documentReference");
+            requireObject(documentReference, "documentReference");
+            return RepositoryFileContextReference.of(
+                    text(documentReference, "repositoryKey"),
+                    text(documentReference, "relativePath"));
+        }
+        if (kind == WorkbenchContextReferenceKind.MANAGED_ARTIFACT) {
+            if (hasDocumentReference) {
+                throw invalid(
+                        "MANAGED_ARTIFACT reference must not carry documentReference",
+                        null);
+            }
+            if (!hasArtifactId || !hasRevision) {
+                throw invalid(
+                        "MANAGED_ARTIFACT reference requires artifactId and revision",
+                        null);
+            }
+            long revision = longValue(node, "revision");
+            if (revision < 1L) {
+                throw invalid(
+                        "MANAGED_ARTIFACT revision must be a positive integer",
+                        null);
+            }
+            return ManagedArtifactContextReference.of(
+                    text(node, "artifactId"), revision);
+        }
+        throw invalid(
+                "unsupported Context Document reference kind: " + kindText,
+                null);
     }
 
     String writePromptParts(List<PromptPartSnapshot> promptParts) {
@@ -326,6 +462,10 @@ final class WorkbenchJsonCodec {
 
     String writeRuntimeEnforcement(RuntimeEnforcementSnapshot runtime) {
         ObjectNode root = mapper.createObjectNode();
+        if (runtime.requiresPersistedRuntimeSelection()) {
+            root.put("schema", runtime.getSchema());
+            root.put("runtimeSelectionHash", runtime.getRuntimeSelectionHash());
+        }
         root.put("runtime", runtime.getRuntime());
         root.put("runtimeVersion", runtime.getRuntimeVersion());
         root.put("repositoryScopeHash", runtime.getRepositoryScopeHash());
@@ -341,23 +481,24 @@ final class WorkbenchJsonCodec {
         JsonNode root = object(json, "runtime enforcement");
         RunMode runMode = RunMode.valueOf(text(root, "runMode"));
         List<String> writableRepositories = stringList(root, "writableRepositoryKeys");
-        if (runMode.modifiesWorkspace()) {
-            return RuntimeEnforcementSnapshot.modify(
-                    text(root, "runtime"), text(root, "runtimeVersion"),
-                    text(root, "repositoryScopeHash"),
-                    text(root, "primaryRepositoryKey"), writableRepositories,
-                    longValue(root, "timeoutSeconds"),
-                    longValue(root, "outputLimitBytes"));
+        String schema = optionalText(root, "schema");
+        String selectionHash = optionalText(root, "runtimeSelectionHash");
+        if ((schema == null || schema.isBlank()
+                || RuntimeEnforcementSnapshot.SCHEMA_V1.equals(schema))
+                && selectionHash != null && !selectionHash.isBlank()) {
+            throw invalid(
+                    "runtime-enforcement@1 must not carry runtimeSelectionHash",
+                    null);
         }
-        if (!writableRepositories.isEmpty()) {
+        if (!runMode.modifiesWorkspace() && !writableRepositories.isEmpty()) {
             throw invalid("read-only runtime contains writable repositories", null);
         }
-        return RuntimeEnforcementSnapshot.readOnly(
-                text(root, "runtime"), text(root, "runtimeVersion"),
+        return RuntimeEnforcementSnapshot.restore(
+                schema, text(root, "runtime"), text(root, "runtimeVersion"),
                 text(root, "repositoryScopeHash"),
-                text(root, "primaryRepositoryKey"),
-                longValue(root, "timeoutSeconds"),
-                longValue(root, "outputLimitBytes"));
+                text(root, "primaryRepositoryKey"), runMode,
+                writableRepositories, longValue(root, "timeoutSeconds"),
+                longValue(root, "outputLimitBytes"), selectionHash);
     }
 
     private ArrayNode stringArray(Iterable<String> values) {

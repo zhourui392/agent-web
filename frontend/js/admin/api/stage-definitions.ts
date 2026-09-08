@@ -16,6 +16,18 @@ export interface RequiredVersionSelectionInput extends VersionSelectionInput {
   required: boolean;
 }
 
+export interface StageDeliveryContractInput {
+  inputKind?: string | null;
+  outputKind: string;
+}
+
+export interface StageExecutionDefaultsInput {
+  runMode?: WorkbenchRunMode | null;
+  profileId?: string | null;
+  model?: string | null;
+  reasoningEffort?: string | null;
+}
+
 export interface StageDefinitionDraftInput {
   sequenceNumber: number;
   displayName: string;
@@ -25,6 +37,8 @@ export interface StageDefinitionDraftInput {
   commandReferences: readonly VersionSelectionInput[];
   skillReferences: readonly RequiredVersionSelectionInput[];
   mcpServerReferences: readonly RequiredVersionSelectionInput[];
+  executionDefaults?: StageExecutionDefaultsInput | null;
+  deliveryContract?: StageDeliveryContractInput | null;
 }
 
 export interface StageDefinitionView {

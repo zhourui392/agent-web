@@ -11,7 +11,7 @@ const repoRoot = path.resolve(__dirname, '..');
  */
 export default defineConfig({
   testDir: './e2e',
-  testMatch: 'workbench.spec.ts',
+  testMatch: ['workbench.spec.ts', 'workbench-delivery.spec.ts'],
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

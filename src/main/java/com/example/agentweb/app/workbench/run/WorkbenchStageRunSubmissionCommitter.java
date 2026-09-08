@@ -7,11 +7,9 @@ import com.example.agentweb.app.chatrun.ChatRunQueryService;
 import com.example.agentweb.app.chatrun.ChatRunStreamSettings;
 import com.example.agentweb.app.chatrun.RunCapacityExceededException;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
-import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
-import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
 import com.example.agentweb.app.runtime.port.RuntimeSelection;
-import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.workbench.WorkbenchNotFoundException;
+import com.example.agentweb.app.workbench.delivery.PendingStageRunInput;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chat.SessionRepository;
@@ -21,7 +19,6 @@ import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.example.agentweb.domain.chatrun.ChatRunRepository;
 import com.example.agentweb.domain.chatrun.ExecutionContextReference;
 import com.example.agentweb.domain.chatrun.RunOrigin;
-import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.workbench.OwnerReference;
 import com.example.agentweb.domain.workbench.UploadedAttachmentPolicy;
 import com.example.agentweb.domain.workbench.VerifiedWorkbenchStageUploadedConversationAttachment;
@@ -37,6 +34,10 @@ import com.example.agentweb.domain.workbench.WorkbenchStageRunSnapshotRepository
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedAttachmentBinding;
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedConversationAttachment;
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedConversationAttachmentRepository;
+import com.example.agentweb.domain.workbench.delivery.StageRunInput;
+import com.example.agentweb.domain.workbench.delivery.StageRunInputRepository;
+import com.example.agentweb.domain.workbench.delivery.WorkbenchContextRevision;
+import com.example.agentweb.domain.workbench.delivery.WorkbenchContextRevisionRepository;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageConversationProvisioning;
 import com.example.agentweb.domain.workspace.WorkspaceSnapshotRepository;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,7 @@ import java.time.Instant;
 import java.util.Collections;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * 已准备 Dynamic Stage Run 的原子持久化编排。
@@ -74,8 +76,9 @@ public class WorkbenchStageRunSubmissionCommitter {
     private final ChatRunStreamSettings streamSettings;
     private final WorkbenchStageRunSubmissionExecutor submissionExecutor;
     private final Clock clock;
-    private final RuntimeProfileSelector profileSelector;
     private final ChatRunRuntimeSelectionStore selectionStore;
+    private final StageRunInputRepository stageRunInputRepository;
+    private final WorkbenchContextRevisionRepository revisionRepository;
 
     public WorkbenchStageRunSubmissionCommitter(
             WorkbenchRepository workbenchRepository,
@@ -98,7 +101,32 @@ public class WorkbenchStageRunSubmissionCommitter {
                 promptRepository, attachmentRepository, attachmentPolicy,
                 sessionRepository, runRepository, eventAppender, launcher,
                 activityGuard, runQueryService, streamSettings, submissionExecutor,
-                clock, null, null);
+                clock, null, null, null);
+    }
+
+    public WorkbenchStageRunSubmissionCommitter(
+            WorkbenchRepository workbenchRepository,
+            WorkspaceSnapshotRepository workspaceSnapshotRepository,
+            WorkbenchStageRunSnapshotRepository snapshotRepository,
+            WorkbenchStageRunPromptPayloadRepository promptRepository,
+            WorkbenchStageUploadedConversationAttachmentRepository
+                    attachmentRepository,
+            UploadedAttachmentPolicy attachmentPolicy,
+            SessionRepository sessionRepository,
+            ChatRunRepository runRepository,
+            ChatRunEventAppender eventAppender,
+            ChatRunLauncher launcher,
+            ChatRunActivityGuard activityGuard,
+            ChatRunQueryService runQueryService,
+            ChatRunStreamSettings streamSettings,
+            WorkbenchStageRunSubmissionExecutor submissionExecutor,
+            Clock clock,
+            ChatRunRuntimeSelectionStore selectionStore) {
+        this(workbenchRepository, workspaceSnapshotRepository, snapshotRepository,
+                promptRepository, attachmentRepository, attachmentPolicy,
+                sessionRepository, runRepository, eventAppender, launcher,
+                activityGuard, runQueryService, streamSettings, submissionExecutor,
+                clock, selectionStore, null, null);
     }
 
     @Autowired
@@ -119,8 +147,9 @@ public class WorkbenchStageRunSubmissionCommitter {
             ChatRunStreamSettings streamSettings,
             WorkbenchStageRunSubmissionExecutor submissionExecutor,
             Clock clock,
-            RuntimeProfileSelector profileSelector,
-            ChatRunRuntimeSelectionStore selectionStore) {
+            ChatRunRuntimeSelectionStore selectionStore,
+            StageRunInputRepository stageRunInputRepository,
+            WorkbenchContextRevisionRepository revisionRepository) {
         this.workbenchRepository = Objects.requireNonNull(
                 workbenchRepository, "workbenchRepository");
         this.workspaceSnapshotRepository = Objects.requireNonNull(
@@ -149,18 +178,39 @@ public class WorkbenchStageRunSubmissionCommitter {
         this.submissionExecutor = Objects.requireNonNull(
                 submissionExecutor, "submissionExecutor");
         this.clock = Objects.requireNonNull(clock, "clock");
-        this.profileSelector = profileSelector;
         this.selectionStore = selectionStore;
+        this.stageRunInputRepository = stageRunInputRepository;
+        this.revisionRepository = revisionRepository;
     }
 
     public WorkbenchStageRunSubmissionResult commit(
             OwnerReference actor, PreparedWorkbenchStageRun prepared) {
+        return commit(actor, prepared, null, null);
+    }
+
+    public WorkbenchStageRunSubmissionResult commit(
+            OwnerReference actor, PreparedWorkbenchStageRun prepared,
+            Runnable beforePersist) {
+        return commit(actor, prepared, beforePersist, null);
+    }
+
+    /**
+     * @param beforePersist 在创建 ChatRun 之前执行（例如发布成果 revision）
+     * @param afterRunCreated ChatRun 已写入后、StageRunInput 之前执行（例如插入 handoff，满足 FK）
+     */
+    public WorkbenchStageRunSubmissionResult commit(
+            OwnerReference actor, PreparedWorkbenchStageRun prepared,
+            Runnable beforePersist, Consumer<String> afterRunCreated) {
         if (actor == null || prepared == null) {
             throw new IllegalArgumentException(
                     "Workbench Stage Run actor and preparation are required");
         }
-        return submissionExecutor.execute(
-                () -> commitInTransaction(actor, prepared));
+        return submissionExecutor.execute(() -> {
+            if (beforePersist != null) {
+                beforePersist.run();
+            }
+            return commitInTransaction(actor, prepared, afterRunCreated);
+        });
     }
 
     @Transactional(readOnly = true)
@@ -185,7 +235,8 @@ public class WorkbenchStageRunSubmissionCommitter {
     }
 
     private WorkbenchStageRunSubmissionResult commitInTransaction(
-            OwnerReference actor, PreparedWorkbenchStageRun prepared) {
+            OwnerReference actor, PreparedWorkbenchStageRun prepared,
+            Consumer<String> afterRunCreated) {
         SubmitWorkbenchStageRunCommand command = prepared.getCommand();
         WorkbenchStageRunSnapshot candidate = prepared.getSnapshot();
         Workbench workbench = requireOwnedWorkbench(
@@ -232,7 +283,11 @@ public class WorkbenchStageRunSubmissionCommitter {
                                 WorkbenchRunEventPayloadFactory.status(
                                         candidate, run.getStatus(), now))),
                 now);
-        persistRuntimeSelection(command, session, candidate, run.getId());
+        if (afterRunCreated != null) {
+            afterRunCreated.accept(run.getId().getValue());
+        }
+        persistRuntimeSelection(prepared, run.getId());
+        persistPendingStageRunInput(prepared, candidate.getRunId());
         workspaceSnapshotRepository.add(prepared.getWorkspaceSnapshot());
         snapshotRepository.add(candidate);
         promptRepository.add(prepared.getPromptPayload());
@@ -247,24 +302,38 @@ public class WorkbenchStageRunSubmissionCommitter {
                 run, candidate, workbench, false);
     }
 
-    private void persistRuntimeSelection(SubmitWorkbenchStageRunCommand command,
-                                          ChatSession session,
-                                          WorkbenchStageRunSnapshot candidate,
-                                          ChatRunId runId) {
-        if (profileSelector == null || selectionStore == null
-                || !shouldSelectRuntimeProfile(session.getAgentType(), command.getProfileId())) {
+    private void persistPendingStageRunInput(
+            PreparedWorkbenchStageRun prepared, String runId) {
+        PendingStageRunInput pending = prepared.getPendingStageRunInput();
+        if (pending == null) {
             return;
         }
-        RuntimeSelection selected = profileSelector.selection(
-                session.getAgentType(), AgentRuntimeSurface.WORKBENCH,
-                command.getRunMode(), command.getProfileId(), command.getModel(),
-                command.getReasoningEffort());
-        RuntimeSelection frozen = new RuntimeSelection(
-                selected.getProfileId(), selected.getAgentType(), selected.getEndpoint(),
-                selected.getModel(), selected.getReasoningEffort(),
-                selected.getRuntimeEnvironment(),
-                RuntimeVersionPolicy.exact(candidate.getRuntimeEnforcement().getRuntimeVersion()));
-        selectionStore.save(runId, frozen);
+        if (stageRunInputRepository == null || revisionRepository == null) {
+            throw new IllegalStateException(
+                    "stage run input repositories are required for handoff commit");
+        }
+        WorkbenchContextRevision revision = revisionRepository.find(
+                        prepared.getCommand().getWorkbenchId(),
+                        pending.getBoundContent().getArtifactId(),
+                        pending.getBoundContent().getRevision())
+                .orElseThrow(WorkbenchDomainException::runBindingCorrupted);
+        StageRunInput input = StageRunInput.bind(
+                runId, revision,
+                pending.getTargetStageInstanceIdentifier(),
+                pending.getTargetConversationGeneration(),
+                pending.getHandoffId());
+        stageRunInputRepository.insert(input);
+    }
+
+    private void persistRuntimeSelection(
+            PreparedWorkbenchStageRun prepared, ChatRunId runId) {
+        RuntimeSelection selection = prepared.getRuntimeSelection();
+        prepared.getSnapshot().getRuntimeEnforcement()
+                .requireRuntimeSelectionHash(selection.canonicalSelectionHash());
+        if (selectionStore == null) {
+            return;
+        }
+        selectionStore.save(runId, selection);
     }
 
     private void bindUploadedAttachments(
@@ -348,13 +417,6 @@ public class WorkbenchStageRunSubmissionCommitter {
         if (runQueryService.countActiveRuns() >= capacity) {
             throw new RunCapacityExceededException(capacity);
         }
-    }
-
-    private boolean shouldSelectRuntimeProfile(AgentType agentType, String profileId) {
-        if (profileId != null && !profileId.isBlank()) {
-            return true;
-        }
-        return profileSelector.hasProfiles(agentType);
     }
 
     private <T> T obscureOwner(DomainAction<T> action) {

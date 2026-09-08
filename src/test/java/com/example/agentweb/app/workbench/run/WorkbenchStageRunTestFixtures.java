@@ -1,5 +1,7 @@
 package com.example.agentweb.app.workbench.run;
 
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chatrun.ChatRun;
@@ -132,6 +134,10 @@ final class WorkbenchStageRunTestFixtures {
                         Collections.emptyList(), Collections.emptyList(),
                         "m0-2026-07-22")
                 : requestedCapabilityBinding;
+        RuntimeSelection runtimeSelection = new RuntimeSelection(
+                AgentType.CODEX, RuntimeVersionPolicy.exact("0.42.0"));
+        RuntimeEnforcementSnapshot enforcement = runtimeEnforcement(
+                runMode, scope, runtimeSelection.canonicalSelectionHash());
         WorkbenchStageRunSnapshot snapshot = WorkbenchStageRunSnapshot.create(
                 RUN_IDENTIFIER, WORKBENCH_ID, STAGE_INSTANCE_IDENTIFIER,
                 stageSnapshot, command.getIdempotencyKey(),
@@ -142,13 +148,13 @@ final class WorkbenchStageRunTestFixtures {
                         "USER_INPUT", "owner/current-message",
                         repeat('5'), 18)),
                 promptPayload.getPromptHash(),
-                runtimeEnforcement(runMode, scope),
+                enforcement,
                 attachmentSet.getRepositoryDocuments(),
                 attachmentSet.getUploadedAttachments(),
                 NOW.plusSeconds(2));
         PreparedWorkbenchStageRun prepared = PreparedWorkbenchStageRun.of(
                 command, snapshot, workspaceSnapshot,
-                promptPayload, attachmentSet);
+                promptPayload, attachmentSet, runtimeSelection);
         return new Fixture(
                 workbench, session, command, snapshot, workspaceSnapshot,
                 promptPayload, prepared, uploadedAttachment);
@@ -251,19 +257,16 @@ final class WorkbenchStageRunTestFixtures {
     }
 
     private static RuntimeEnforcementSnapshot runtimeEnforcement(
-            RunMode runMode, RepositoryScope scope) {
-        if (runMode.modifiesWorkspace()) {
-            return RuntimeEnforcementSnapshot.modify(
-                    "CODEX", "0.42.0", scope.getScopeHash(),
-                    scope.getPrimaryRepositoryKey(),
-                    Collections.singletonList(
-                            scope.getPrimaryRepositoryKey()),
-                    1800L, 8_388_608L);
-        }
-        return RuntimeEnforcementSnapshot.readOnly(
+            RunMode runMode, RepositoryScope scope,
+            String runtimeSelectionHash) {
+        return RuntimeEnforcementSnapshot.forRun(
                 "CODEX", "0.42.0", scope.getScopeHash(),
-                scope.getPrimaryRepositoryKey(),
-                1800L, 8_388_608L);
+                scope.getPrimaryRepositoryKey(), runMode,
+                runMode.modifiesWorkspace()
+                        ? Collections.singletonList(
+                                scope.getPrimaryRepositoryKey())
+                        : Collections.emptyList(),
+                1800L, 8_388_608L, runtimeSelectionHash);
     }
 
     record Fixture(

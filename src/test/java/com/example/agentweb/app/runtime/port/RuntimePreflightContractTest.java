@@ -46,36 +46,40 @@ class RuntimePreflightContractTest {
 
     @Test
     void reportShouldExposeCountsWithoutLeakingRepositoryRoots() {
+        String fingerprint = new RuntimeSelection(
+                AgentType.CODEX, RuntimeVersionPolicy.configured())
+                .selectionFingerprint();
         RuntimePreflightReport report = new RuntimePreflightReport(
                 AgentType.CODEX, "0.145.0", "CODEX_WORKBENCH@1",
                 SandboxMode.WORKSPACE_WRITE, 2, 2,
-                CanonicalHashing.sha256("binding"));
+                CanonicalHashing.sha256("binding"), fingerprint);
 
         assertEquals(2, report.getReadableRootCount());
         assertEquals(2, report.getWritableRootCount());
         assertTrue(report.isMultiRepository());
+        assertEquals(fingerprint, report.getSelectionFingerprint());
         assertFalse(report.toString().contains("/workspace"));
 
         RuntimePreflightReport single = new RuntimePreflightReport(
                 AgentType.CODEX, "0.145.0", "CODEX_WORKBENCH@1",
                 SandboxMode.READ_ONLY, 1, 0,
-                CanonicalHashing.sha256("binding"));
+                CanonicalHashing.sha256("binding"), fingerprint);
         assertFalse(single.isMultiRepository());
         assertThrows(IllegalArgumentException.class,
                 () -> new RuntimePreflightReport(
                         AgentType.CODEX, "0.145.0", "CODEX_WORKBENCH@1",
                         SandboxMode.READ_ONLY, 0, 0,
-                        CanonicalHashing.sha256("binding")));
+                        CanonicalHashing.sha256("binding"), fingerprint));
         assertThrows(IllegalArgumentException.class,
                 () -> new RuntimePreflightReport(
                         AgentType.CODEX, "0.145.0", "CODEX_WORKBENCH@1",
                         SandboxMode.READ_ONLY, 1, 2,
-                        CanonicalHashing.sha256("binding")));
+                        CanonicalHashing.sha256("binding"), fingerprint));
         assertThrows(IllegalArgumentException.class,
                 () -> new RuntimePreflightReport(
                         AgentType.CODEX, "0.145.0", "CODEX_WORKBENCH@1",
                         SandboxMode.READ_ONLY, 1, 1,
-                        CanonicalHashing.sha256("binding")));
+                        CanonicalHashing.sha256("binding"), fingerprint));
     }
 
     @Test

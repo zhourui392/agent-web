@@ -612,6 +612,9 @@ CREATE TABLE IF NOT EXISTS workbench_stage_definition_revision (
     stage_rules           TEXT    NOT NULL,
     allowed_run_modes_json TEXT   NOT NULL,
     definition_hash       TEXT    NOT NULL,
+    hash_schema           TEXT    NOT NULL DEFAULT 'workbench-stage-revision@1',
+    execution_defaults_json TEXT,
+    delivery_contract_json  TEXT,
     created_by_id         TEXT    NOT NULL,
     created_by_name       TEXT    NOT NULL,
     created_at            INTEGER NOT NULL,
@@ -1042,6 +1045,196 @@ CREATE TABLE IF NOT EXISTS workbench_stage_conversation_restart_receipt (
 CREATE INDEX IF NOT EXISTS idx_workbench_stage_conversation_restart_created
     ON workbench_stage_conversation_restart_receipt(
         workbench_id, stage_instance_identifier, created_at DESC);
+
+-- ============ Workbench 托管交付与交接（M1） ============
+
+CREATE TABLE IF NOT EXISTS workbench_context (
+    workbench_id TEXT    NOT NULL PRIMARY KEY,
+    version      INTEGER NOT NULL,
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    CHECK (version >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS workbench_context_candidate (
+    candidate_id                   TEXT    NOT NULL PRIMARY KEY,
+    workbench_id                   TEXT    NOT NULL,
+    artifact_id                    TEXT    NOT NULL,
+    source_kind                    TEXT    NOT NULL,
+    source_stage_instance_identifier TEXT NOT NULL,
+    source_run_id                  TEXT    NOT NULL,
+    contract_id                    TEXT    NOT NULL,
+    title                          TEXT    NOT NULL,
+    summary                        TEXT,
+    canonical_json                 TEXT    NOT NULL,
+    markdown_projection            TEXT    NOT NULL,
+    markdown_template_version      TEXT    NOT NULL,
+    content_hash                   TEXT    NOT NULL,
+    status                         TEXT    NOT NULL,
+    version                        INTEGER NOT NULL,
+    created_at                     INTEGER NOT NULL,
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    FOREIGN KEY (source_run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
+    UNIQUE (source_run_id, contract_id, content_hash),
+    CHECK (source_kind = 'MANAGED_ARTIFACT'),
+    CHECK (status IN ('DRAFT', 'PUBLISHED', 'REJECTED')),
+    CHECK (version >= 0),
+    CHECK (length(candidate_id) BETWEEN 1 AND 128),
+    CHECK (length(artifact_id) BETWEEN 1 AND 128),
+    CHECK (length(contract_id) BETWEEN 1 AND 64),
+    CHECK (length(content_hash) = 64
+        AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    CHECK (length(canonical_json) BETWEEN 1 AND 65536),
+    CHECK (length(markdown_projection) BETWEEN 1 AND 65536)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workbench_context_candidate_stage
+    ON workbench_context_candidate(
+        workbench_id, source_stage_instance_identifier, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS workbench_context_revision (
+    workbench_id              TEXT    NOT NULL,
+    artifact_id               TEXT    NOT NULL,
+    revision                  INTEGER NOT NULL,
+    source_kind               TEXT    NOT NULL,
+    candidate_id              TEXT    NOT NULL,
+    contract_id               TEXT    NOT NULL,
+    title                     TEXT    NOT NULL,
+    summary                   TEXT,
+    canonical_json            TEXT    NOT NULL,
+    markdown_projection       TEXT    NOT NULL,
+    markdown_template_version TEXT    NOT NULL,
+    content_hash              TEXT    NOT NULL,
+    confirmed_by_owner_id     TEXT    NOT NULL,
+    confirmed_by_owner_name   TEXT    NOT NULL,
+    confirmed_at              INTEGER NOT NULL,
+    PRIMARY KEY (workbench_id, artifact_id, revision),
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    FOREIGN KEY (candidate_id) REFERENCES workbench_context_candidate(candidate_id)
+        ON DELETE RESTRICT,
+    UNIQUE (candidate_id),
+    CHECK (source_kind = 'MANAGED_ARTIFACT'),
+    CHECK (revision >= 1),
+    CHECK (length(artifact_id) BETWEEN 1 AND 128),
+    CHECK (length(content_hash) = 64
+        AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    CHECK (length(canonical_json) BETWEEN 1 AND 65536)
+);
+
+CREATE TABLE IF NOT EXISTS workbench_stage_handoff (
+    handoff_id                       TEXT    NOT NULL PRIMARY KEY,
+    workbench_id                     TEXT    NOT NULL,
+    artifact_id                      TEXT    NOT NULL,
+    artifact_revision                INTEGER NOT NULL,
+    content_hash                     TEXT    NOT NULL,
+    target_stage_instance_identifier TEXT    NOT NULL,
+    target_conversation_generation   INTEGER NOT NULL,
+    request_fingerprint              TEXT    NOT NULL,
+    idempotency_key                  TEXT    NOT NULL,
+    target_run_id                    TEXT    NOT NULL,
+    confirmed_by_owner_id            TEXT    NOT NULL,
+    confirmed_by_owner_name          TEXT    NOT NULL,
+    submitted_at                     INTEGER NOT NULL,
+    status                           TEXT    NOT NULL,
+    failure_code                     TEXT,
+    version                          INTEGER NOT NULL,
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    FOREIGN KEY (workbench_id, artifact_id, artifact_revision)
+        REFERENCES workbench_context_revision(
+            workbench_id, artifact_id, revision) ON DELETE RESTRICT,
+    FOREIGN KEY (target_run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
+    UNIQUE (workbench_id, idempotency_key),
+    UNIQUE (target_run_id),
+    UNIQUE (workbench_id, target_stage_instance_identifier,
+            target_conversation_generation),
+    CHECK (status IN (
+        'SUBMITTED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'INTERRUPTED')),
+    CHECK (artifact_revision >= 1),
+    CHECK (target_conversation_generation >= 1),
+    CHECK (version >= 0),
+    CHECK (length(content_hash) = 64
+        AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    CHECK (length(request_fingerprint) = 64
+        AND request_fingerprint NOT GLOB '*[^0-9a-f]*')
+);
+
+CREATE TABLE IF NOT EXISTS workbench_stage_run_input (
+    run_id                           TEXT    NOT NULL PRIMARY KEY,
+    workbench_id                     TEXT    NOT NULL,
+    artifact_id                      TEXT    NOT NULL,
+    revision                         INTEGER NOT NULL,
+    source_kind                      TEXT    NOT NULL,
+    content_hash                     TEXT    NOT NULL,
+    binding_hash                     TEXT    NOT NULL,
+    target_stage_instance_identifier TEXT    NOT NULL,
+    target_conversation_generation   INTEGER NOT NULL,
+    handoff_id                       TEXT,
+    FOREIGN KEY (run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    FOREIGN KEY (workbench_id, artifact_id, revision)
+        REFERENCES workbench_context_revision(
+            workbench_id, artifact_id, revision) ON DELETE RESTRICT,
+    FOREIGN KEY (handoff_id) REFERENCES workbench_stage_handoff(handoff_id)
+        ON DELETE RESTRICT,
+    CHECK (source_kind = 'MANAGED_ARTIFACT'),
+    CHECK (revision >= 1),
+    CHECK (target_conversation_generation >= 1),
+    CHECK (length(content_hash) = 64
+        AND content_hash NOT GLOB '*[^0-9a-f]*'),
+    CHECK (length(binding_hash) = 64
+        AND binding_hash NOT GLOB '*[^0-9a-f]*')
+);
+
+CREATE INDEX IF NOT EXISTS idx_workbench_stage_run_input_generation
+    ON workbench_stage_run_input(
+        workbench_id, target_stage_instance_identifier,
+        target_conversation_generation);
+
+CREATE TABLE IF NOT EXISTS workbench_delivery_collection (
+    run_id         TEXT    NOT NULL PRIMARY KEY,
+    contract_id    TEXT,
+    status         TEXT    NOT NULL,
+    candidate_id   TEXT,
+    error_code     TEXT,
+    attempt_count  INTEGER NOT NULL,
+    next_retry_at  INTEGER,
+    updated_at     INTEGER NOT NULL,
+    FOREIGN KEY (run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
+    FOREIGN KEY (candidate_id) REFERENCES workbench_context_candidate(candidate_id)
+        ON DELETE RESTRICT,
+    CHECK (status IN ('DONE', 'INVALID', 'RETRY_PENDING')),
+    CHECK (attempt_count >= 0)
+);
+
+CREATE INDEX IF NOT EXISTS idx_workbench_delivery_collection_retry
+    ON workbench_delivery_collection(status, next_retry_at, run_id);
+
+CREATE TABLE IF NOT EXISTS workbench_delivery_revision_receipt (
+    workbench_id         TEXT    NOT NULL,
+    idempotency_key      TEXT    NOT NULL,
+    source_candidate_id  TEXT    NOT NULL,
+    request_fingerprint  TEXT    NOT NULL,
+    new_candidate_id     TEXT    NOT NULL,
+    created_at           INTEGER NOT NULL,
+    PRIMARY KEY (workbench_id, idempotency_key),
+    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
+    FOREIGN KEY (source_candidate_id)
+        REFERENCES workbench_context_candidate(candidate_id) ON DELETE RESTRICT,
+    FOREIGN KEY (new_candidate_id)
+        REFERENCES workbench_context_candidate(candidate_id) ON DELETE RESTRICT,
+    CHECK (length(idempotency_key) BETWEEN 1 AND 128),
+    CHECK (length(request_fingerprint) = 64
+        AND request_fingerprint NOT GLOB '*[^0-9a-f]*')
+);
+
+CREATE TABLE IF NOT EXISTS workbench_delivery_collection_cursor (
+    cursor_name         TEXT    NOT NULL PRIMARY KEY,
+    last_finished_at    INTEGER NOT NULL,
+    last_run_id         TEXT    NOT NULL,
+    updated_at          INTEGER NOT NULL,
+    CHECK (length(cursor_name) BETWEEN 1 AND 64),
+    CHECK (last_finished_at >= 0),
+    CHECK (length(last_run_id) BETWEEN 0 AND 128)
+);
 
 -- ============ 统一 Chat/Workbench：模式（ChatMode）与交接（HandoffDocument） ============
 

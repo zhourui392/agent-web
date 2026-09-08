@@ -1,8 +1,11 @@
 package com.example.agentweb.app.runtime;
 
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
+import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
 import com.example.agentweb.app.runtime.port.HistoryDelivery;
 import com.example.agentweb.app.runtime.port.RuntimeAttachmentExpectation;
+import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
 import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.runtime.port.WorkspaceLayout;
@@ -54,10 +57,13 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -161,6 +167,16 @@ class WorkbenchExecutionPlanProviderTest {
                 plan.getWorkspaceLayout().getSandboxMode());
         assertSame(snapshot.getCapabilityBinding(),
                 plan.getCapabilityBinding());
+        assertNull(plan.getResumeId());
+    }
+
+    @Test
+    void should_OmitProviderResumeId_When_AssemblingWorkbenchStagePlan_T6() {
+        persistAll();
+
+        AgentExecutionPlan plan = provider.prepare(run);
+
+        assertNull(plan.getResumeId());
     }
 
     @Test
@@ -319,6 +335,84 @@ class WorkbenchExecutionPlanProviderTest {
     }
 
     @Test
+    void should_FailClosedWithoutReselect_When_FrozenSelectionMissing_T23() {
+        RuntimeSelection frozen = new RuntimeSelection(
+                "codex-local", AgentType.CODEX, null, "gpt-5.6-sol", "high",
+                null, RuntimeVersionPolicy.exact("0.145.0"));
+        snapshot = snapshotWithFrozenSelection(frozen);
+        RuntimeProfileSelector profileSelector = mock(RuntimeProfileSelector.class);
+        ChatRunRuntimeSelectionStore selectionStore =
+                mock(ChatRunRuntimeSelectionStore.class);
+        provider = new WorkbenchExecutionPlanProvider(
+                snapshotRepository, promptRepository, workbenchRepository,
+                profileSelector, selectionStore);
+        when(snapshotRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(snapshot));
+        when(promptRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(promptPayload));
+        when(workbenchRepository.findById(WORKBENCH_ID))
+                .thenReturn(Optional.of(workbench));
+        when(selectionStore.find(run.getId())).thenReturn(Optional.empty());
+
+        assertThrows(IllegalStateException.class, () -> provider.prepare(run));
+        verifyNoInteractions(profileSelector);
+        verify(selectionStore).find(run.getId());
+    }
+
+    @Test
+    void should_FailClosedWithoutReselect_When_FrozenSelectionHashTampered_T23() {
+        RuntimeSelection frozen = new RuntimeSelection(
+                "codex-local", AgentType.CODEX, null, "gpt-5.6-sol", "high",
+                null, RuntimeVersionPolicy.exact("0.145.0"));
+        RuntimeSelection tampered = new RuntimeSelection(
+                "codex-local", AgentType.CODEX, null, "other-model", "high",
+                null, RuntimeVersionPolicy.exact("0.145.0"));
+        snapshot = snapshotWithFrozenSelection(frozen);
+        RuntimeProfileSelector profileSelector = mock(RuntimeProfileSelector.class);
+        ChatRunRuntimeSelectionStore selectionStore =
+                mock(ChatRunRuntimeSelectionStore.class);
+        provider = new WorkbenchExecutionPlanProvider(
+                snapshotRepository, promptRepository, workbenchRepository,
+                profileSelector, selectionStore);
+        when(snapshotRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(snapshot));
+        when(promptRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(promptPayload));
+        when(workbenchRepository.findById(WORKBENCH_ID))
+                .thenReturn(Optional.of(workbench));
+        when(selectionStore.find(run.getId())).thenReturn(Optional.of(tampered));
+
+        assertThrows(IllegalStateException.class, () -> provider.prepare(run));
+        verifyNoInteractions(profileSelector);
+    }
+
+    @Test
+    void should_LoadFrozenPersistedSelection_When_EnforcementHasSelectionHash() {
+        RuntimeSelection frozen = new RuntimeSelection(
+                "codex-local", AgentType.CODEX, null, "gpt-5.6-sol", "high",
+                null, RuntimeVersionPolicy.exact("0.145.0"));
+        snapshot = snapshotWithFrozenSelection(frozen);
+        RuntimeProfileSelector profileSelector = mock(RuntimeProfileSelector.class);
+        ChatRunRuntimeSelectionStore selectionStore =
+                mock(ChatRunRuntimeSelectionStore.class);
+        provider = new WorkbenchExecutionPlanProvider(
+                snapshotRepository, promptRepository, workbenchRepository,
+                profileSelector, selectionStore);
+        when(snapshotRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(snapshot));
+        when(promptRepository.findByRunId(RUN_ID))
+                .thenReturn(Optional.of(promptPayload));
+        when(workbenchRepository.findById(WORKBENCH_ID))
+                .thenReturn(Optional.of(workbench));
+        when(selectionStore.find(run.getId())).thenReturn(Optional.of(frozen));
+
+        AgentExecutionPlan plan = provider.prepare(run);
+
+        assertSame(frozen, plan.getRuntimeSelection());
+        verifyNoInteractions(profileSelector);
+    }
+
+    @Test
     void should_SubstituteOnlyPrimaryRootByKey_When_PrimaryNotFirstAndWorktreeEnabled() {
         // primary = "z-service" (alphabetically AFTER "a-library")
         // RepositoryScope sorts by key: [a-library, z-service]
@@ -421,6 +515,27 @@ class WorkbenchExecutionPlanProviderTest {
                         "service-a", Arrays.asList("service-a", "service-b"),
                         1800L, 8_388_608L),
                 repositoryAttachments, uploadedAttachments,
+                NOW.plusSeconds(2));
+    }
+
+    private WorkbenchStageRunSnapshot snapshotWithFrozenSelection(
+            RuntimeSelection selection) {
+        return WorkbenchStageRunSnapshot.create(
+                RUN_ID, WORKBENCH_ID, STAGE_IDENTIFIER, stageSnapshot(),
+                "stage-submit-1", repeat('1'),
+                RunMode.MODIFY_WORKSPACE, scope, snapshotReference(),
+                binding(stageSnapshot()), null, 0L, repeat('2'),
+                Collections.emptyList(),
+                Collections.singletonList(PromptPartSnapshot.of(
+                        "USER_INPUT", "owner", repeat('3'), 23)),
+                promptPayload.getPromptHash(),
+                RuntimeEnforcementSnapshot.forRun(
+                        "CODEX", "0.145.0", scope.getScopeHash(),
+                        "service-a", RunMode.MODIFY_WORKSPACE,
+                        Arrays.asList("service-a", "service-b"),
+                        1800L, 8_388_608L,
+                        selection.canonicalSelectionHash()),
+                Collections.emptyList(), Collections.emptyList(),
                 NOW.plusSeconds(2));
     }
 

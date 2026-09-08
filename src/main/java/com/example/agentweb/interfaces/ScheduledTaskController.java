@@ -7,6 +7,7 @@ import com.example.agentweb.interfaces.dto.RunTaskResponse;
 import com.example.agentweb.interfaces.dto.ScheduledTaskDto;
 import com.example.agentweb.interfaces.dto.SuccessResponse;
 import com.example.agentweb.interfaces.dto.UpdateScheduledTaskRequest;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -27,7 +28,9 @@ public class ScheduledTaskController {
     private final ScheduledTaskService taskService;
     private final Executor agentExecutor;
 
-    public ScheduledTaskController(ScheduledTaskService taskService, Executor agentExecutor) {
+    public ScheduledTaskController(
+            ScheduledTaskService taskService,
+            @Qualifier("agentExecutor") Executor agentExecutor) {
         this.taskService = taskService;
         this.agentExecutor = agentExecutor;
     }

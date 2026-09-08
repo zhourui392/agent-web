@@ -2,6 +2,8 @@ package com.example.agentweb.app.workbench.run;
 
 import com.example.agentweb.app.chatrun.ChatRunEventAppender;
 import com.example.agentweb.app.chatrun.NoOpChatRunTerminalParticipant;
+import com.example.agentweb.app.workbench.delivery.WorkbenchDeliveryCollector;
+import com.example.agentweb.app.workbench.handoff.WorkbenchDeliveryHandoffTerminalReconciler;
 import com.example.agentweb.app.workbench.port.WorkbenchTelemetry;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
@@ -53,6 +55,7 @@ class WorkbenchChatRunTerminalParticipantTest {
     private ChatRunRepository runRepository;
     private ChatRunEventAppender eventAppender;
     private WorkbenchTelemetry telemetry;
+    private WorkbenchDeliveryCollector deliveryCollector;
     private WorkbenchChatRunTerminalParticipant participant;
 
     @BeforeEach
@@ -65,10 +68,13 @@ class WorkbenchChatRunTerminalParticipantTest {
         runRepository = mock(ChatRunRepository.class);
         eventAppender = mock(ChatRunEventAppender.class);
         telemetry = mock(WorkbenchTelemetry.class);
+        deliveryCollector = mock(WorkbenchDeliveryCollector.class);
+        WorkbenchDeliveryHandoffTerminalReconciler handoffReconciler =
+                mock(WorkbenchDeliveryHandoffTerminalReconciler.class);
         participant = new WorkbenchChatRunTerminalParticipant(
                 snapshotRepository, workbenchRepository,
                 attachmentRepository, runRepository,
-                eventAppender, telemetry);
+                eventAppender, telemetry, deliveryCollector, handoffReconciler);
     }
 
     @Test
@@ -117,14 +123,71 @@ class WorkbenchChatRunTerminalParticipantTest {
         order.verify(workbenchRepository).findById(
                 WorkbenchStageRunTestFixtures.WORKBENCH_ID);
         order.verify(workbenchRepository).update(workbench);
-        verify(eventAppender).afterCommit(afterCommit.capture());
+        verify(eventAppender, org.mockito.Mockito.times(3))
+                .afterCommit(afterCommit.capture());
         verifyNoInteractions(telemetry);
 
-        afterCommit.getValue().run();
+        afterCommit.getAllValues().get(0).run();
 
         verify(telemetry).runTerminal(
                 RunMode.MODIFY_WORKSPACE, "FAILED",
                 Duration.ofSeconds(1L));
+        afterCommit.getAllValues().get(1).run();
+        verify(deliveryCollector).collectAfterCommit(
+                WorkbenchStageRunTestFixtures.RUN_IDENTIFIER);
+        afterCommit.getAllValues().get(2).run();
+    }
+
+    @Test
+    void should_KeepTerminalRelease_When_DeliveryCollectThrows_T22() {
+        WorkbenchStageRunTestFixtures.Fixture fixture =
+                preparedFixtureWithUpload();
+        Workbench workbench = fixture.workbench();
+        WorkbenchStageUploadedConversationAttachment attachment =
+                fixture.uploadedAttachment();
+        when(snapshotRepository.findByRunId(
+                WorkbenchStageRunTestFixtures.RUN_IDENTIFIER))
+                .thenReturn(Optional.of(fixture.snapshot()));
+        when(workbenchRepository.findById(
+                WorkbenchStageRunTestFixtures.WORKBENCH_ID))
+                .thenReturn(Optional.of(workbench));
+        when(attachmentRepository.findById("stage-attachment-1"))
+                .thenReturn(Optional.of(attachment));
+        when(runRepository.findById(ChatRunId.of(
+                WorkbenchStageRunTestFixtures.RUN_IDENTIFIER)))
+                .thenReturn(Optional.of(terminalRun(
+                        WorkbenchStageRunTestFixtures.contextIdentifier())));
+        ArgumentCaptor<Runnable> afterCommit =
+                ArgumentCaptor.forClass(Runnable.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("collect boom"))
+                .when(deliveryCollector)
+                .collectAfterCommit(WorkbenchStageRunTestFixtures.RUN_IDENTIFIER);
+        long version = workbench.getVersion();
+
+        participant.onFirstTerminal(
+                ChatRunId.of(WorkbenchStageRunTestFixtures.RUN_IDENTIFIER),
+                WorkbenchStageRunTestFixtures.NOW.plusSeconds(5));
+
+        assertNull(workbench.stage(
+                WorkbenchStageRunTestFixtures.STAGE_INSTANCE_IDENTIFIER)
+                .getActiveRunReference());
+        assertEquals(version + 1L, workbench.getVersion());
+        assertEquals(UploadedConversationAttachmentStatus.RELEASE_PENDING,
+                attachment.getStatus());
+        verify(attachmentRepository).update(attachment, 1L);
+        verify(eventAppender, org.mockito.Mockito.times(3))
+                .afterCommit(afterCommit.capture());
+
+        afterCommit.getAllValues().get(0).run();
+        assertThrows(IllegalStateException.class,
+                () -> afterCommit.getAllValues().get(1).run());
+        afterCommit.getAllValues().get(2).run();
+
+        assertNull(workbench.stage(
+                WorkbenchStageRunTestFixtures.STAGE_INSTANCE_IDENTIFIER)
+                .getActiveRunReference());
+        assertEquals(UploadedConversationAttachmentStatus.RELEASE_PENDING,
+                attachment.getStatus());
     }
 
     @Test

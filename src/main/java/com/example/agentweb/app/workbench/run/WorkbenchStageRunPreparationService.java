@@ -1,12 +1,14 @@
 package com.example.agentweb.app.workbench.run;
 
 import com.example.agentweb.app.chatrun.ChatRunIdGenerator;
+import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.app.runtime.port.RuntimeLimits;
 import com.example.agentweb.app.runtime.port.RuntimePreflightErrorCode;
 import com.example.agentweb.app.runtime.port.RuntimePreflightException;
 import com.example.agentweb.app.runtime.port.RuntimePreflightGateway;
 import com.example.agentweb.app.runtime.port.RuntimePreflightReport;
 import com.example.agentweb.app.runtime.port.RuntimePreflightRequest;
+import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
 import com.example.agentweb.app.runtime.port.RuntimeSelection;
 import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
@@ -23,6 +25,7 @@ import com.example.agentweb.domain.capability.ResolvedCommandBinding;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.chatrun.ChatRunId;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.workbench.DocumentReference;
 import com.example.agentweb.domain.workbench.OwnerReference;
 import com.example.agentweb.domain.workbench.PreparedWorkbenchStagePrompt;
@@ -45,8 +48,16 @@ import com.example.agentweb.domain.workbench.WorkbenchStageUploadedConversationA
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedConversationAttachmentRepository;
 import com.example.agentweb.domain.workbench.WorkspaceDevelopmentContext;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextManifest;
+import com.example.agentweb.domain.workbench.delivery.BoundStageInputContent;
+import com.example.agentweb.domain.workbench.delivery.StageRunInput;
+import com.example.agentweb.domain.workbench.delivery.StageRunInputRepository;
+import com.example.agentweb.domain.workbench.delivery.WorkbenchContextRevision;
+import com.example.agentweb.domain.workbench.delivery.WorkbenchContextRevisionRepository;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageCapabilityResolver;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageConversationProvisioning;
+import com.example.agentweb.app.workbench.delivery.PendingStageRunInput;
 import com.example.agentweb.domain.workspace.RepositoryScope;
 import com.example.agentweb.domain.workspace.SnapshotPurpose;
 import com.example.agentweb.domain.workspace.WorkspaceSnapshot;
@@ -57,6 +68,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 外部 Runtime 启动前准备 Dynamic Stage Run 的完整不可变候选。
@@ -83,10 +95,13 @@ public class WorkbenchStageRunPreparationService {
     private final WorkbenchStageUploadedConversationAttachmentRepository
             stageAttachmentRepository;
     private final RuntimePreflightGateway preflightGateway;
+    private final RuntimeProfileSelector profileSelector;
     private final ChatRunIdGenerator runIdGenerator;
     private final WorkbenchTelemetry telemetry;
     private final WorkbenchRunPreparationSettings settings;
     private final Clock clock;
+    private final StageRunInputRepository stageRunInputRepository;
+    private final WorkbenchContextRevisionRepository revisionRepository;
 
     public WorkbenchStageRunPreparationService(
             WorkbenchRunAvailability availability,
@@ -102,10 +117,13 @@ public class WorkbenchStageRunPreparationService {
             WorkbenchStageUploadedConversationAttachmentRepository
                     stageAttachmentRepository,
             RuntimePreflightGateway preflightGateway,
+            RuntimeProfileSelector profileSelector,
             ChatRunIdGenerator runIdGenerator,
             WorkbenchTelemetry telemetry,
             WorkbenchRunPreparationSettings settings,
-            Clock clock) {
+            Clock clock,
+            StageRunInputRepository stageRunInputRepository,
+            WorkbenchContextRevisionRepository revisionRepository) {
         this.availability = Objects.requireNonNull(
                 availability, "availability");
         this.workbenchRepository = Objects.requireNonNull(
@@ -130,15 +148,27 @@ public class WorkbenchStageRunPreparationService {
                 stageAttachmentRepository, "stageAttachmentRepository");
         this.preflightGateway = Objects.requireNonNull(
                 preflightGateway, "preflightGateway");
+        this.profileSelector = Objects.requireNonNull(
+                profileSelector, "profileSelector");
         this.runIdGenerator = Objects.requireNonNull(
                 runIdGenerator, "runIdGenerator");
         this.telemetry = Objects.requireNonNull(telemetry, "telemetry");
         this.settings = Objects.requireNonNull(settings, "settings");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.stageRunInputRepository = Objects.requireNonNull(
+                stageRunInputRepository, "stageRunInputRepository");
+        this.revisionRepository = Objects.requireNonNull(
+                revisionRepository, "revisionRepository");
     }
 
     public PreparedWorkbenchStageRun prepare(
             OwnerReference actor, SubmitWorkbenchStageRunCommand command) {
+        return prepare(actor, command, null);
+    }
+
+    public PreparedWorkbenchStageRun prepare(
+            OwnerReference actor, SubmitWorkbenchStageRunCommand command,
+            PendingStageRunInput pendingStageRunInput) {
         Objects.requireNonNull(actor, "actor");
         Objects.requireNonNull(command, "command");
         availability.requireAvailable(command.getRunMode());
@@ -149,12 +179,18 @@ public class WorkbenchStageRunPreparationService {
                         command.getStageInstanceIdentifier(),
                         command.getRunMode(), actor,
                         command.getExpectedVersion()));
+        BoundStageInputContent boundInput = resolveBoundInput(
+                plan, pendingStageRunInput);
         WorkbenchStageConversationHistory history =
                 loadTrustedHistory(plan);
         WorkbenchContextManifest contextManifest =
                 Objects.requireNonNull(
                         contextManifestQuery.load(plan),
                         "Workbench Context Manifest");
+        if (boundInput != null) {
+            contextManifest = contextManifest.excludingBoundArtifact(
+                    boundInput.getArtifactId());
+        }
         contextManifest.requireCurrent(plan);
         WorkspaceDevelopmentContext developmentContext =
                 Objects.requireNonNull(
@@ -168,8 +204,9 @@ public class WorkbenchStageRunPreparationService {
                 verifyAttachments(
                         plan, command.getAttachments(), preparedAt);
         WorkspaceSnapshot workspaceSnapshot = captureWorkspace(plan);
-        RuntimeEnforcementSnapshot runtimeEnforcement = preflight(
-                plan, capability.resolution.getBinding());
+        RuntimeSelection selected = selectRuntime(plan, command);
+        RuntimeSelectionFinalization finalized = preflight(
+                plan, capability.resolution.getBinding(), selected);
         String userInput = capability.commandBinding == null
                 ? command.getMessage()
                 : capability.commandBinding.getExpandedPrompt();
@@ -178,11 +215,43 @@ public class WorkbenchStageRunPreparationService {
                         plan, capability.resolution,
                         capability.commandBinding, contextManifest,
                         developmentContext, workspaceSnapshot, history,
-                        verifiedAttachments, userInput);
+                        verifiedAttachments, userInput, boundInput);
         return freezePreparedRun(
                 command, plan, contextManifest, capability,
-                workspaceSnapshot, runtimeEnforcement,
-                verifiedAttachments, prompt, preparedAt);
+                workspaceSnapshot, finalized.enforcement(),
+                verifiedAttachments, prompt, finalized.selection(),
+                preparedAt, pendingStageRunInput);
+    }
+
+    private BoundStageInputContent resolveBoundInput(
+            WorkbenchStageRunPreparationPlan plan,
+            PendingStageRunInput pendingStageRunInput) {
+        StageDeliveryContract contract =
+                plan.getStageSnapshot().getDeliveryContract();
+        if (contract == null || !contract.requiresInput()) {
+            return pendingStageRunInput == null
+                    ? null
+                    : pendingStageRunInput.getBoundContent();
+        }
+        if (pendingStageRunInput != null) {
+            return pendingStageRunInput.getBoundContent();
+        }
+        Optional<StageRunInput> existing = stageRunInputRepository
+                .findByGeneration(
+                        plan.getWorkbenchId(),
+                        plan.getStageInstanceIdentifier(),
+                        plan.getConversation().getCurrentConversationGeneration());
+        if (existing.isEmpty()) {
+            throw new WorkbenchDomainException(
+                    WorkbenchErrorCode.STAGE_INPUT_REQUIRED,
+                    "stage requires bound delivery input before run submit");
+        }
+        StageRunInput binding = existing.get();
+        WorkbenchContextRevision revision = revisionRepository.find(
+                        binding.getWorkbenchId(), binding.getArtifactId(),
+                        binding.getRevision())
+                .orElseThrow(WorkbenchDomainException::runBindingCorrupted);
+        return binding.toBoundContent(revision);
     }
 
     private WorkbenchStageConversationHistory loadTrustedHistory(
@@ -244,9 +313,49 @@ public class WorkbenchStageRunPreparationService {
         return snapshot;
     }
 
-    private RuntimeEnforcementSnapshot preflight(
+    private RuntimeSelection selectRuntime(
             WorkbenchStageRunPreparationPlan plan,
-            ResolvedCapabilityBinding capabilityBinding) {
+            SubmitWorkbenchStageRunCommand command) {
+        AgentType agentType = plan.getAgentType();
+        StageExecutionDefaults defaults =
+                plan.getStageSnapshot().getExecutionDefaults();
+        String profileId = firstNonBlank(command.getProfileId(),
+                defaults == null ? null : defaults.getProfileId());
+        String model = firstNonBlank(command.getModel(),
+                defaults == null ? null : defaults.getModel());
+        String reasoningEffort = firstNonBlank(command.getReasoningEffort(),
+                defaults == null ? null : defaults.getReasoningEffort());
+        if (shouldSelectRuntimeProfile(agentType, profileId)) {
+            return profileSelector.selection(
+                    agentType, AgentRuntimeSurface.WORKBENCH,
+                    command.getRunMode(), profileId, model, reasoningEffort);
+        }
+        return new RuntimeSelection(
+                agentType, RuntimeVersionPolicy.configured());
+    }
+
+    private boolean shouldSelectRuntimeProfile(
+            AgentType agentType, String profileId) {
+        if (profileId != null && !profileId.isBlank()) {
+            return true;
+        }
+        return profileSelector.hasProfiles(agentType);
+    }
+
+    private static String firstNonBlank(String preferred, String fallback) {
+        if (preferred != null && !preferred.isBlank()) {
+            return preferred;
+        }
+        if (fallback != null && !fallback.isBlank()) {
+            return fallback;
+        }
+        return null;
+    }
+
+    private RuntimeSelectionFinalization preflight(
+            WorkbenchStageRunPreparationPlan plan,
+            ResolvedCapabilityBinding capabilityBinding,
+            RuntimeSelection selected) {
         SandboxMode sandboxMode = SandboxMode.valueOf(
                 plan.getWorkspaceAccess().name());
         WorkspaceLayout layout = new WorkspaceLayout(
@@ -256,20 +365,24 @@ public class WorkbenchStageRunPreparationService {
                 plan.getWritableRepositoryRoots(), sandboxMode);
         RuntimePreflightReport report = preflightGateway.inspect(
                 new RuntimePreflightRequest(
-                        new RuntimeSelection(
-                                plan.getAgentType(),
-                                RuntimeVersionPolicy.configured()),
-                        layout, capabilityBinding));
+                        selected, layout, capabilityBinding));
         requireExactPreflight(
-                plan, capabilityBinding, sandboxMode, report);
+                plan, capabilityBinding, sandboxMode, selected, report);
+        RuntimeSelection finalSelection = selected.withExactVersion(
+                report.getRuntimeVersion());
         RuntimeLimits limits = settings.getRuntimeLimits();
-        return RuntimeEnforcementSnapshot.forRun(
-                report.getAgentType().name(), report.getRuntimeVersion(),
-                plan.getRepositoryScope().getScopeHash(),
-                plan.getRepositoryScope().getPrimaryRepositoryKey(),
-                plan.getRunMode(), plan.getWritableRepositoryKeys(),
-                limits.getTimeout().getSeconds(),
-                limits.getMaxOutputBytes());
+        RuntimeEnforcementSnapshot enforcement =
+                RuntimeEnforcementSnapshot.forRun(
+                        report.getAgentType().name(),
+                        report.getRuntimeVersion(),
+                        plan.getRepositoryScope().getScopeHash(),
+                        plan.getRepositoryScope().getPrimaryRepositoryKey(),
+                        plan.getRunMode(), plan.getWritableRepositoryKeys(),
+                        limits.getTimeout().getSeconds(),
+                        limits.getMaxOutputBytes(),
+                        finalSelection.canonicalSelectionHash());
+        return new RuntimeSelectionFinalization(
+                finalSelection, enforcement);
     }
 
     private PreparedWorkbenchStageRun freezePreparedRun(
@@ -281,7 +394,9 @@ public class WorkbenchStageRunPreparationService {
             RuntimeEnforcementSnapshot runtimeEnforcement,
             VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
             PreparedWorkbenchStagePrompt prompt,
-            Instant preparedAt) {
+            RuntimeSelection runtimeSelection,
+            Instant preparedAt,
+            PendingStageRunInput pendingStageRunInput) {
         ChatRunId runId = runIdGenerator.nextId();
         WorkbenchRunPromptPayload promptPayload = prompt.freezePayload(
                 runId.getValue(), preparedAt);
@@ -305,7 +420,8 @@ public class WorkbenchStageRunPreparationService {
                         preparedAt);
         return PreparedWorkbenchStageRun.of(
                 command, snapshot, workspaceSnapshot,
-                promptPayload, verifiedAttachments);
+                promptPayload, verifiedAttachments, runtimeSelection,
+                pendingStageRunInput);
     }
 
     private Workbench requireOwnedWorkbench(
@@ -341,16 +457,20 @@ public class WorkbenchStageRunPreparationService {
             WorkbenchStageRunPreparationPlan plan,
             ResolvedCapabilityBinding capabilityBinding,
             SandboxMode sandboxMode,
+            RuntimeSelection selected,
             RuntimePreflightReport report) {
         if (report == null
                 || report.getAgentType() != plan.getAgentType()
+                || report.getAgentType() != selected.getAgentType()
                 || report.getSandboxMode() != sandboxMode
                 || report.getReadableRootCount()
                 != plan.getReadableRepositoryRoots().size()
                 || report.getWritableRootCount()
                 != plan.getWritableRepositoryRoots().size()
                 || !capabilityBinding.getBindingHash().equals(
-                report.getCapabilityBindingHash())) {
+                report.getCapabilityBindingHash())
+                || !selected.selectionFingerprint().equals(
+                report.getSelectionFingerprint())) {
             throw new RuntimePreflightException(
                     RuntimePreflightErrorCode.RUNTIME_COMPATIBILITY_MISMATCH,
                     "Runtime preflight facts do not match Dynamic Stage Run");
@@ -438,6 +558,28 @@ public class WorkbenchStageRunPreparationService {
             this.resolution = Objects.requireNonNull(
                     resolution, "Capability resolution");
             this.commandBinding = commandBinding;
+        }
+    }
+
+    private static final class RuntimeSelectionFinalization {
+
+        private final RuntimeSelection selection;
+        private final RuntimeEnforcementSnapshot enforcement;
+
+        private RuntimeSelectionFinalization(
+                RuntimeSelection selection,
+                RuntimeEnforcementSnapshot enforcement) {
+            this.selection = Objects.requireNonNull(selection, "selection");
+            this.enforcement = Objects.requireNonNull(
+                    enforcement, "enforcement");
+        }
+
+        private RuntimeSelection selection() {
+            return selection;
+        }
+
+        private RuntimeEnforcementSnapshot enforcement() {
+            return enforcement;
         }
     }
 }

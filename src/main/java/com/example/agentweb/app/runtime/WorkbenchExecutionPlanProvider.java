@@ -112,13 +112,6 @@ public final class WorkbenchExecutionPlanProvider
 
         RuntimeEnforcementSnapshot runtime = snapshot.getRuntimeEnforcement();
         AgentType agentType = AgentType.parseKnown(runtime.getRuntime());
-        boolean profilesConfigured = profileSelector != null
-                && profileSelector.hasProfiles(agentType);
-        if (!profilesConfigured && agentType != AgentType.CODEX
-                && agentType != AgentType.CLAUDE) {
-            throw new IllegalStateException(
-                    "common Workbench Runtime currently supports Codex and Claude CLI");
-        }
         SandboxMode sandboxMode = SANDBOX_MODES.get(runtime.getRunMode());
         if (sandboxMode == null) {
             throw new IllegalStateException("unsupported Workbench Runtime mode");
@@ -142,17 +135,8 @@ public final class WorkbenchExecutionPlanProvider
             attachmentPrimaryRoot = worktreeRoot;
         }
 
-        RuntimeSelection persistedSelection = selectionStore == null ? null
-                : selectionStore.find(requiredRun.getId()).orElse(null);
-        RuntimeSelection runtimeSelection;
-        if (persistedSelection != null) {
-            runtimeSelection = persistedSelection;
-        } else if (!profilesConfigured) {
-            runtimeSelection = new RuntimeSelection(agentType,
-                    RuntimeVersionPolicy.exact(runtime.getRuntimeVersion()));
-        } else {
-            runtimeSelection = profileSelection(agentType, runtime);
-        }
+        RuntimeSelection runtimeSelection = resolveRuntimeSelection(
+                requiredRun, agentType, runtime);
         return new AgentExecutionPlan(
                 new ExecutionIdentity(
                         runId, workbench.getOwner().getOwnerId(),
@@ -173,6 +157,54 @@ public final class WorkbenchExecutionPlanProvider
                         Duration.ofSeconds(runtime.getTimeoutSeconds()),
                         runtime.getOutputLimitBytes()),
                 attachmentExpectations(snapshot, scope, attachmentPrimaryRoot));
+    }
+
+    private RuntimeSelection resolveRuntimeSelection(
+            ChatRun run, AgentType agentType,
+            RuntimeEnforcementSnapshot runtime) {
+        if (runtime.requiresPersistedRuntimeSelection()) {
+            return requireFrozenPersistedSelection(run, agentType, runtime);
+        }
+        boolean profilesConfigured = profileSelector != null
+                && profileSelector.hasProfiles(agentType);
+        if (!profilesConfigured && agentType != AgentType.CODEX
+                && agentType != AgentType.CLAUDE) {
+            throw new IllegalStateException(
+                    "common Workbench Runtime currently supports Codex and Claude CLI");
+        }
+        RuntimeSelection persistedSelection = selectionStore == null ? null
+                : selectionStore.find(run.getId()).orElse(null);
+        if (persistedSelection != null) {
+            return persistedSelection;
+        }
+        if (!profilesConfigured) {
+            return new RuntimeSelection(agentType,
+                    RuntimeVersionPolicy.exact(runtime.getRuntimeVersion()));
+        }
+        return profileSelection(agentType, runtime);
+    }
+
+    private RuntimeSelection requireFrozenPersistedSelection(
+            ChatRun run, AgentType agentType,
+            RuntimeEnforcementSnapshot runtime) {
+        if (selectionStore == null) {
+            throw new IllegalStateException(
+                    "persisted RuntimeSelection store is unavailable");
+        }
+        RuntimeSelection persisted = selectionStore.find(run.getId())
+                .orElseThrow(() -> new IllegalStateException(
+                        "persisted RuntimeSelection is unavailable"));
+        runtime.requireRuntimeSelectionHash(persisted.canonicalSelectionHash());
+        if (persisted.getAgentType() != agentType
+                || persisted.getRuntimeVersionPolicy().getMode()
+                != RuntimeVersionPolicy.Mode.EXACT
+                || !runtime.getRuntimeVersion().equals(
+                persisted.getRuntimeVersionPolicy().exactVersion()
+                        .orElse(null))) {
+            throw new IllegalStateException(
+                    "persisted RuntimeSelection does not match runtime enforcement");
+        }
+        return persisted;
     }
 
     private RuntimeSelection profileSelection(AgentType agentType,

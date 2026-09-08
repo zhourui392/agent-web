@@ -203,6 +203,8 @@ class SqliteWorkbenchStageCatalogRepositoryTest {
                 + "sequence_number INTEGER NOT NULL, display_name TEXT NOT NULL,"
                 + "description TEXT NOT NULL, stage_rules TEXT NOT NULL,"
                 + "allowed_run_modes_json TEXT NOT NULL, definition_hash TEXT NOT NULL,"
+                + "hash_schema TEXT NOT NULL DEFAULT 'workbench-stage-revision@1',"
+                + "execution_defaults_json TEXT, delivery_contract_json TEXT,"
                 + "created_by_id TEXT NOT NULL, created_by_name TEXT NOT NULL,"
                 + "created_at INTEGER NOT NULL, published_at INTEGER NOT NULL,"
                 + "PRIMARY KEY(definition_identifier, revision_number))");

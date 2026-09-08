@@ -3,7 +3,6 @@ package com.example.agentweb.infra.workbench;
 import com.example.agentweb.domain.capability.CommandDefinition;
 import com.example.agentweb.domain.capability.ResolvedCommandBinding;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.DocumentReference;
 import com.example.agentweb.domain.workbench.PromptPartSnapshot;
 import com.example.agentweb.domain.workbench.RunMode;
 import com.example.agentweb.domain.workbench.RuntimeEnforcementSnapshot;
@@ -14,6 +13,7 @@ import com.example.agentweb.domain.workbench.WorkbenchRunPromptPayload;
 import com.example.agentweb.domain.workbench.WorkbenchStageRunSnapshot;
 import com.example.agentweb.domain.workbench.WorkbenchStageUploadedAttachmentBinding;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentContentState;
+import com.example.agentweb.domain.workbench.context.RepositoryFileContextReference;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentSnapshot;
 import com.example.agentweb.domain.workbench.stage.ResolvedStageCapabilities;
 import com.example.agentweb.domain.workbench.stage.StageCatalogEditor;
@@ -180,7 +180,8 @@ class SqliteWorkbenchStageRunSnapshotRepositoryTest {
                 Collections.singletonList(new WorkbenchContextDocumentSnapshot(
                         "context-document-1", "stage-design", "source-run-1",
                         "设计方案", "动态 Stage 设计",
-                        DocumentReference.of("agent-web", "docs/design.md"),
+                        RepositoryFileContextReference.of(
+                                "agent-web", "docs/design.md"),
                         WorkbenchPersistenceFixtures.HASH_C,
                         WorkbenchContextDocumentContentState.CURRENT)),
                 Collections.singletonList(PromptPartSnapshot.of(

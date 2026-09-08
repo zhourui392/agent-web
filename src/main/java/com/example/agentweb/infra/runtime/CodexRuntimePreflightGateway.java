@@ -101,7 +101,8 @@ public final class CodexRuntimePreflightGateway
                 compatibilityMatrix.getMatrixId(), layout.getSandboxMode(),
                 layout.getReadableRoots().size(),
                 layout.getWritableRoots().size(),
-                request.getCapabilityBinding().getBindingHash());
+                request.getCapabilityBinding().getBindingHash(),
+                selection.selectionFingerprint());
     }
 
     private String parseVersion(String output) {

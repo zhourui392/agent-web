@@ -1,7 +1,7 @@
 package com.example.agentweb.domain.workbench.context;
 
+import com.example.agentweb.domain.shared.CanonicalHashing;
 import com.example.agentweb.domain.shared.DomainText;
-import com.example.agentweb.domain.workbench.DocumentReference;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 
@@ -20,7 +20,7 @@ public final class WorkbenchContextDocumentSnapshot {
     private final String sourceRunIdentifier;
     private final String documentName;
     private final String briefDescription;
-    private final DocumentReference documentReference;
+    private final WorkbenchContextReference reference;
     private final String publishedContentHash;
     private final WorkbenchContextDocumentContentState contentState;
 
@@ -29,7 +29,7 @@ public final class WorkbenchContextDocumentSnapshot {
             String sourceStageInstanceIdentifier,
             String sourceRunIdentifier,
             String documentName, String briefDescription,
-            DocumentReference documentReference,
+            WorkbenchContextReference reference,
             String publishedContentHash,
             WorkbenchContextDocumentContentState contentState) {
         this.contextDocumentIdentifier = DomainText.require(
@@ -44,14 +44,56 @@ public final class WorkbenchContextDocumentSnapshot {
                 documentName, "Context Document name", 256);
         this.briefDescription = DomainText.require(
                 briefDescription, "Context Document description", 2000);
-        if (documentReference == null || contentState == null) {
+        if (reference == null || contentState == null) {
             throw new IllegalArgumentException(
                     "Context Document reference and content state are required");
         }
-        this.documentReference = documentReference;
+        if (reference.getKind() == WorkbenchContextReferenceKind.MANAGED_ARTIFACT
+                && contentState != WorkbenchContextDocumentContentState.CURRENT) {
+            throw new IllegalArgumentException(
+                    "managed Context Document contentState must be CURRENT");
+        }
+        this.reference = reference;
         this.publishedContentHash = DomainText.requireSha256(
                 publishedContentHash, "Context Document published content Hash");
         this.contentState = contentState;
+    }
+
+    public boolean referencesArtifact(String artifactId) {
+        return reference.referencesArtifact(artifactId);
+    }
+
+    void appendCanonical(StringBuilder canonical) {
+        CanonicalHashing.appendFramed(
+                canonical, "contextDocumentIdentifier",
+                contextDocumentIdentifier);
+        CanonicalHashing.appendFramed(
+                canonical, "sourceStageInstanceIdentifier",
+                sourceStageInstanceIdentifier);
+        CanonicalHashing.appendFramed(
+                canonical, "sourceRunIdentifier", sourceRunIdentifier);
+        CanonicalHashing.appendFramed(canonical, "documentName", documentName);
+        CanonicalHashing.appendFramed(
+                canonical, "briefDescription", briefDescription);
+        CanonicalHashing.appendFramed(
+                canonical, "referenceKind", reference.getKind().name());
+        if (reference instanceof RepositoryFileContextReference file) {
+            CanonicalHashing.appendFramed(
+                    canonical, "repositoryKey",
+                    file.getDocumentReference().getRepositoryKey());
+            CanonicalHashing.appendFramed(
+                    canonical, "relativePath",
+                    file.getDocumentReference().getRelativePath());
+        } else if (reference instanceof ManagedArtifactContextReference managed) {
+            CanonicalHashing.appendFramed(
+                    canonical, "artifactId", managed.getArtifactId());
+            CanonicalHashing.appendFramed(
+                    canonical, "revision", managed.getRevision());
+        }
+        CanonicalHashing.appendFramed(
+                canonical, "publishedContentHash", publishedContentHash);
+        CanonicalHashing.appendFramed(
+                canonical, "contentState", contentState.name());
     }
 
     private static String optional(

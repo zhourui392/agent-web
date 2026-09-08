@@ -18,16 +18,23 @@ import java.util.function.Function;
 /**
  * 可反复保存但尚未发布的 Stage 配置内容。
  *
+ * <p>{@code workbench-stage-draft@1} 不含执行默认值与交付契约；
+ * {@code @2} 在原有字段后显式 framing 二者（缺省与空对象不等价）。</p>
+ *
  * @author alex
  * @since 2026-08-05
  */
 @Getter
 public final class WorkbenchStageDraftContent {
 
+    public static final String HASH_SCHEMA_V1 = "workbench-stage-draft@1";
+    public static final String HASH_SCHEMA_V2 = "workbench-stage-draft@2";
+
     private static final int MAX_COMMANDS = 100;
     private static final int MAX_SKILLS = 100;
     private static final int MAX_MCP_SERVERS = 50;
 
+    private final String hashSchema;
     private final int sequenceNumber;
     private final String displayName;
     private final String description;
@@ -36,17 +43,23 @@ public final class WorkbenchStageDraftContent {
     private final List<StageCommandSelection> commandSelections;
     private final List<StageSkillSelection> skillSelections;
     private final List<StageMcpServerSelection> mcpServerSelections;
+    private final StageExecutionDefaults executionDefaults;
+    private final StageDeliveryContract deliveryContract;
     private final String draftHash;
 
     private WorkbenchStageDraftContent(
-            int sequenceNumber, String displayName, String description,
-            String stageRules, Set<RunMode> allowedRunModes,
+            String hashSchema, int sequenceNumber, String displayName,
+            String description, String stageRules, Set<RunMode> allowedRunModes,
             List<StageCommandSelection> commandSelections,
             List<StageSkillSelection> skillSelections,
-            List<StageMcpServerSelection> mcpServerSelections) {
+            List<StageMcpServerSelection> mcpServerSelections,
+            StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
         if (sequenceNumber < 1) {
             throw invalid("Stage sequence number must be positive");
         }
+        this.hashSchema = normalizeSchema(
+                hashSchema, executionDefaults, deliveryContract);
         this.sequenceNumber = sequenceNumber;
         this.displayName = DomainText.require(displayName, "Stage display name", 120);
         this.description = normalizeDescription(description);
@@ -59,6 +72,15 @@ public final class WorkbenchStageDraftContent {
         this.mcpServerSelections = selections(mcpServerSelections,
                 StageMcpServerSelection::getIdentifier, MAX_MCP_SERVERS,
                 "Stage MCP Servers");
+        this.executionDefaults = executionDefaults;
+        this.deliveryContract = deliveryContract;
+        if (this.executionDefaults != null) {
+            try {
+                this.executionDefaults.requireAllowedBy(this.allowedRunModes);
+            } catch (IllegalArgumentException failure) {
+                throw invalid(failure.getMessage());
+            }
+        }
         this.draftHash = calculateDraftHash();
     }
 
@@ -69,6 +91,9 @@ public final class WorkbenchStageDraftContent {
         return DomainText.require(source, "Stage description", 2000);
     }
 
+    /**
+     * 旧形态草稿：{@code workbench-stage-draft@1}，不含新增字段。
+     */
     public static WorkbenchStageDraftContent create(
             int sequenceNumber, String displayName, String description,
             String stageRules, Set<RunMode> allowedRunModes,
@@ -76,8 +101,55 @@ public final class WorkbenchStageDraftContent {
             List<StageSkillSelection> skillSelections,
             List<StageMcpServerSelection> mcpServerSelections) {
         return new WorkbenchStageDraftContent(
-                sequenceNumber, displayName, description, stageRules, allowedRunModes,
-                commandSelections, skillSelections, mcpServerSelections);
+                HASH_SCHEMA_V1, sequenceNumber, displayName, description,
+                stageRules, allowedRunModes, commandSelections, skillSelections,
+                mcpServerSelections, null, null);
+    }
+
+    /**
+     * 新写入草稿：统一 {@code workbench-stage-draft@2}，缺省字段显式为 null。
+     */
+    public static WorkbenchStageDraftContent create(
+            int sequenceNumber, String displayName, String description,
+            String stageRules, Set<RunMode> allowedRunModes,
+            List<StageCommandSelection> commandSelections,
+            List<StageSkillSelection> skillSelections,
+            List<StageMcpServerSelection> mcpServerSelections,
+            StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
+        return new WorkbenchStageDraftContent(
+                HASH_SCHEMA_V2, sequenceNumber, displayName, description,
+                stageRules, allowedRunModes, commandSelections, skillSelections,
+                mcpServerSelections, executionDefaults, deliveryContract);
+    }
+
+    /**
+     * 按持久化 schema 恢复；未知版本、{@code @1} 夹带新字段均拒绝。
+     */
+    public static WorkbenchStageDraftContent restore(
+            String hashSchema, int sequenceNumber, String displayName,
+            String description, String stageRules, Set<RunMode> allowedRunModes,
+            List<StageCommandSelection> commandSelections,
+            List<StageSkillSelection> skillSelections,
+            List<StageMcpServerSelection> mcpServerSelections,
+            StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
+        String normalized = hashSchema == null || hashSchema.trim().isEmpty()
+                ? HASH_SCHEMA_V1 : hashSchema.trim();
+        if (HASH_SCHEMA_V1.equals(normalized)) {
+            if (executionDefaults != null || deliveryContract != null) {
+                throw invalid("workbench-stage-draft@1 must not carry new fields");
+            }
+            return create(sequenceNumber, displayName, description, stageRules,
+                    allowedRunModes, commandSelections, skillSelections,
+                    mcpServerSelections);
+        }
+        if (HASH_SCHEMA_V2.equals(normalized)) {
+            return create(sequenceNumber, displayName, description, stageRules,
+                    allowedRunModes, commandSelections, skillSelections,
+                    mcpServerSelections, executionDefaults, deliveryContract);
+        }
+        throw invalid("unsupported Stage Draft schema: " + normalized);
     }
 
     public void requireResolvedCapabilities(ResolvedStageCapabilities resolved) {
@@ -182,7 +254,7 @@ public final class WorkbenchStageDraftContent {
 
     private String calculateDraftHash() {
         StringBuilder canonical = new StringBuilder();
-        CanonicalHashing.appendFramed(canonical, "schema", "workbench-stage-draft@1");
+        CanonicalHashing.appendFramed(canonical, "schema", hashSchema);
         CanonicalHashing.appendFramed(canonical, "sequenceNumber", sequenceNumber);
         CanonicalHashing.appendFramed(canonical, "displayName", displayName);
         CanonicalHashing.appendFramed(canonical, "description", description);
@@ -202,6 +274,12 @@ public final class WorkbenchStageDraftContent {
             appendSelection(canonical, "mcp", mcpServer.getIdentifier(),
                     mcpServer.getVersion(), mcpServer.isRequired());
         }
+        if (HASH_SCHEMA_V2.equals(hashSchema)) {
+            StageExecutionDefaults.appendCanonicalOrAbsent(
+                    canonical, executionDefaults);
+            StageDeliveryContract.appendCanonicalOrAbsent(
+                    canonical, deliveryContract);
+        }
         return CanonicalHashing.sha256(canonical.toString());
     }
 
@@ -211,6 +289,22 @@ public final class WorkbenchStageDraftContent {
         CanonicalHashing.appendFramed(canonical, kind + "Identifier", identifier);
         CanonicalHashing.appendFramed(canonical, kind + "Version", version);
         CanonicalHashing.appendFramed(canonical, kind + "Required", required);
+    }
+
+    private static String normalizeSchema(
+            String hashSchema, StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
+        String normalized = DomainText.require(hashSchema, "Stage Draft schema", 64);
+        if (HASH_SCHEMA_V1.equals(normalized)) {
+            if (executionDefaults != null || deliveryContract != null) {
+                throw invalid("workbench-stage-draft@1 must not carry new fields");
+            }
+            return HASH_SCHEMA_V1;
+        }
+        if (HASH_SCHEMA_V2.equals(normalized)) {
+            return HASH_SCHEMA_V2;
+        }
+        throw invalid("unsupported Stage Draft schema: " + normalized);
     }
 
     private static StageCatalogException invalid(String message) {

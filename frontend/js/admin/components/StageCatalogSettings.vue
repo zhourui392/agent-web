@@ -84,7 +84,7 @@
               v-model="draft.stageRules"
               type="textarea"
               :autosize="{ minRows: 7, maxRows: 18 }"
-              placeholder="阶段规则自由文本。系统会自动在 prompt 中注入 Handoff directory（基于 Definition Identifier）。&#10;&#10;交接约定示例：&#10;请将本阶段产出写入 Handoff directory（见 prompt 中注入的路径），若目录不存在先 mkdir -p。&#10;其他阶段的交接文档在 ~/.workbench/handoff/ 下的子目录中，请按需阅读。&#10;交接文档至少包含：本阶段做了什么、关键决策和理由、遗留问题和给下一阶段的建议。"
+              :placeholder="stageRulesPlaceholder"
             />
           </el-form-item>
           <el-form-item label="允许的 Run Mode">
@@ -93,6 +93,96 @@
               <el-checkbox value="MODIFY_WORKSPACE">修改工作区</el-checkbox>
             </el-checkbox-group>
           </el-form-item>
+
+          <section class="capability-section">
+            <div class="section-header">
+              <strong>Execution Defaults</strong>
+              <span class="definition-version">可空；空则沿用 Run 请求参数</span>
+            </div>
+            <div class="two-columns">
+              <el-form-item label="runMode">
+                <el-select
+                  v-model="draft.executionDefaults.runMode"
+                  clearable
+                  placeholder="可选"
+                >
+                  <el-option
+                    v-for="mode in draft.allowedRunModes"
+                    :key="mode"
+                    :label="mode"
+                    :value="mode"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="profileId">
+                <el-input
+                  v-model="draft.executionDefaults.profileId"
+                  maxlength="160"
+                  clearable
+                  placeholder="可选 Profile"
+                />
+              </el-form-item>
+            </div>
+            <div class="two-columns">
+              <el-form-item label="model">
+                <el-input
+                  v-model="draft.executionDefaults.model"
+                  maxlength="160"
+                  clearable
+                  placeholder="可选 model"
+                />
+              </el-form-item>
+              <el-form-item label="reasoningEffort">
+                <el-input
+                  v-model="draft.executionDefaults.reasoningEffort"
+                  maxlength="64"
+                  clearable
+                  placeholder="可选 reasoningEffort"
+                />
+              </el-form-item>
+            </div>
+          </section>
+
+          <section class="capability-section">
+            <div class="section-header">
+              <strong>Delivery Contract</strong>
+              <span class="definition-version">可空；空表示旧自由阶段</span>
+            </div>
+            <div class="two-columns">
+              <el-form-item label="inputKind">
+                <el-select
+                  v-model="draft.deliveryContract.inputKind"
+                  clearable
+                  placeholder="可选"
+                >
+                  <el-option
+                    label="requirements.v1"
+                    value="requirements.v1"
+                  />
+                  <el-option
+                    label="technical-design.v1"
+                    value="technical-design.v1"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="outputKind">
+                <el-select
+                  v-model="draft.deliveryContract.outputKind"
+                  clearable
+                  placeholder="配置契约时必填"
+                >
+                  <el-option
+                    label="requirements.v1"
+                    value="requirements.v1"
+                  />
+                  <el-option
+                    label="technical-design.v1"
+                    value="technical-design.v1"
+                  />
+                </el-select>
+              </el-form-item>
+            </div>
+          </section>
 
           <capability-selection
             title="Commands"
@@ -186,7 +276,29 @@ type MutableDraft = {
   commandReferences: MutableReference[];
   skillReferences: MutableReference[];
   mcpServerReferences: MutableReference[];
+  executionDefaults: {
+    runMode: WorkbenchRunMode | null;
+    profileId: string;
+    model: string;
+    reasoningEffort: string;
+  };
+  deliveryContract: {
+    inputKind: string | null;
+    outputKind: string | null;
+  };
 };
+
+const LEGACY_STAGE_RULES_PLACEHOLDER = [
+  '阶段规则自由文本。系统会自动在 prompt 中注入 Handoff directory（基于 Definition Identifier）。',
+  '',
+  '交接约定示例：',
+  '请将本阶段产出写入 Handoff directory（见 prompt 中注入的路径），若目录不存在先 mkdir -p。',
+  '其他阶段的交接文档在 .workbench/handoff/ 下的子目录中，请按需阅读。',
+  '交接文档至少包含：本阶段做了什么、关键决策和理由、遗留问题和给下一阶段的建议。',
+].join('\n');
+
+const CONTRACT_STAGE_RULES_PLACEHOLDER =
+  '请描述业务目标、约束和验收；平台收集最终交付 JSON，无须配置交接目录';
 
 const props = defineProps<{
   capabilityCatalog: CapabilitySourceValidationResult | null;
@@ -261,6 +373,16 @@ const capabilityCatalog = computed(() => props.capabilityCatalog);
 const selectedDefinition = computed(() => definitions.value.find(
   definition => definition.definitionIdentifier === selectedIdentifier.value,
 ) ?? null);
+const hasDeliveryContract = computed(() => Boolean(
+  draft.deliveryContract.outputKind
+  || selectedDefinition.value?.draft?.deliveryContract?.outputKind
+  || selectedDefinition.value?.published?.deliveryContract?.outputKind,
+));
+const stageRulesPlaceholder = computed(() => (
+  hasDeliveryContract.value
+    ? CONTRACT_STAGE_RULES_PLACEHOLDER
+    : LEGACY_STAGE_RULES_PLACEHOLDER
+));
 
 onMounted(load);
 
@@ -360,7 +482,7 @@ async function disableStage(): Promise<void> {
 
 function draftInput(): StageDefinitionDraftInput {
   if (!draft.allowedRunModes.length) throw new Error('至少选择一个 Run Mode');
-  return {
+  const input: StageDefinitionDraftInput = {
     sequenceNumber: draft.sequenceNumber,
     displayName: draft.displayName,
     description: draft.description,
@@ -373,6 +495,36 @@ function draftInput(): StageDefinitionDraftInput {
     skillReferences: requiredReferences(draft.skillReferences),
     mcpServerReferences: requiredReferences(draft.mcpServerReferences),
   };
+  const executionDefaults = executionDefaultsInput();
+  if (executionDefaults) {
+    input.executionDefaults = executionDefaults;
+  }
+  if (draft.deliveryContract.outputKind) {
+    input.deliveryContract = {
+      inputKind: draft.deliveryContract.inputKind || null,
+      outputKind: draft.deliveryContract.outputKind,
+    };
+  }
+  return input;
+}
+
+function executionDefaultsInput(): StageDefinitionDraftInput['executionDefaults'] {
+  const runMode = draft.executionDefaults.runMode;
+  const profileId = trimOrNull(draft.executionDefaults.profileId);
+  const model = trimOrNull(draft.executionDefaults.model);
+  const reasoningEffort = trimOrNull(draft.executionDefaults.reasoningEffort);
+  if (!runMode && !profileId && !model && !reasoningEffort) {
+    return null;
+  }
+  if (runMode && !draft.allowedRunModes.includes(runMode)) {
+    throw new Error('executionDefaults.runMode 必须属于允许的 Run Mode');
+  }
+  return { runMode, profileId, model, reasoningEffort };
+}
+
+function trimOrNull(value: string): string | null {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
 }
 
 function requiredReferences(
@@ -419,6 +571,16 @@ function assignDraft(source: StageDefinitionDraftInput): void {
   draft.commandReferences = source.commandReferences.map(item => ({ ...item }));
   draft.skillReferences = source.skillReferences.map(item => ({ ...item }));
   draft.mcpServerReferences = source.mcpServerReferences.map(item => ({ ...item }));
+  draft.executionDefaults = {
+    runMode: source.executionDefaults?.runMode ?? null,
+    profileId: source.executionDefaults?.profileId ?? '',
+    model: source.executionDefaults?.model ?? '',
+    reasoningEffort: source.executionDefaults?.reasoningEffort ?? '',
+  };
+  draft.deliveryContract = {
+    inputKind: source.deliveryContract?.inputKind ?? null,
+    outputKind: source.deliveryContract?.outputKind ?? null,
+  };
 }
 
 function emptyDraft(): MutableDraft {
@@ -431,6 +593,16 @@ function emptyDraft(): MutableDraft {
     commandReferences: [],
     skillReferences: [],
     mcpServerReferences: [],
+    executionDefaults: {
+      runMode: null,
+      profileId: '',
+      model: '',
+      reasoningEffort: '',
+    },
+    deliveryContract: {
+      inputKind: null,
+      outputKind: null,
+    },
   };
 }
 

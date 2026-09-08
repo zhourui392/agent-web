@@ -62,4 +62,24 @@ describe('Dynamic Stage admin page', () => {
     expect(component).not.toMatch(/draggable|sortable|上移|下移/);
     expect(component).not.toContain('v-html');
   });
+
+  it('uses contract-mode stage rules placeholder without write-directory hints (T18)', async () => {
+    const component = await source(
+      'frontend/js/admin/components/StageCatalogSettings.vue',
+    );
+
+    expect(component).toContain('CONTRACT_STAGE_RULES_PLACEHOLDER');
+    expect(component).toContain('hasDeliveryContract');
+    expect(component).toContain(
+      '请描述业务目标、约束和验收；平台收集最终交付 JSON，无须配置交接目录',
+    );
+    expect(component).toContain('LEGACY_STAGE_RULES_PLACEHOLDER');
+    expect(component).toMatch(/\.workbench\/handoff\//);
+    const contractBlock = component.match(
+      /const CONTRACT_STAGE_RULES_PLACEHOLDER\s*=\s*([^;]+);/,
+    );
+    expect(contractBlock?.[1] ?? '').not.toContain('.workbench/handoff/');
+    expect(contractBlock?.[1] ?? '').not.toContain('mkdir');
+    expect(contractBlock?.[1] ?? '').not.toContain('Handoff directory');
+  });
 });

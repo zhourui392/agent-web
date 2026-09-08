@@ -14,6 +14,7 @@ export default [
       'js/components/RecallCard.vue',
       'js/components/ToolBlock.vue',
       'js/components/CommandPopup.vue',
+      'js/components/WorkbenchDeliveryPanel.vue',
       'js/admin/pages/Chat.vue',
       'js/admin/pages/Dashboard.vue',
       'js/admin/pages/Users.vue',

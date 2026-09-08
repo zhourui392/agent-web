@@ -42,6 +42,48 @@ class WorkbenchStageCapabilityResolverTest {
     private static final String RUNTIME_COMPATIBILITY = "m0-2026-07-22";
 
     @Test
+    void should_IsolateStageSkills_When_TwoSnapshotsSelectDifferentArtifacts_T1() {
+        InMemoryArtifactRegistry registry = artifacts();
+        SkillPackage skillA = registry.skill;
+        SkillPackage skillB = new SkillPackage(
+                new SkillManifest(
+                        "requirements-clarifier", "1.0.0",
+                        "Clarify requirements", set("SOLUTION_DESIGN"),
+                        Collections.emptySet(), Collections.emptySet(),
+                        "SKILL.md", Collections.emptySet(),
+                        Collections.<SkillDependency>emptyList(),
+                        Collections.emptySet(), set("CODEX"),
+                        SkillTrustSource.PLATFORM,
+                        Collections.<CapabilityRequest>emptyList()),
+                CanonicalHashing.sha256("requirements-clarifier@1"),
+                "# Clarify", Collections.emptyMap());
+        registry.putSkill(skillB);
+
+        WorkbenchStageSnapshot snapshotA = stageSnapshotWithSkill(
+                registry, skillA);
+        WorkbenchStageSnapshot snapshotB = stageSnapshotWithSkill(
+                registry, skillB);
+        WorkbenchStageCapabilityResolver resolver =
+                new WorkbenchStageCapabilityResolver(registry);
+
+        ResolvedCapabilityResolution resolutionA = resolver.resolve(
+                snapshotA, RunMode.DISCUSS_READ_ONLY, AgentType.CODEX,
+                RUNTIME_COMPATIBILITY);
+        ResolvedCapabilityResolution resolutionB = resolver.resolve(
+                snapshotB, RunMode.DISCUSS_READ_ONLY, AgentType.CODEX,
+                RUNTIME_COMPATIBILITY);
+
+        assertEquals(1, resolutionA.getBinding().getSkills().size());
+        assertEquals("domain-modeling-audit",
+                resolutionA.getBinding().getSkills().get(0).getId());
+        assertEquals(1, resolutionB.getBinding().getSkills().size());
+        assertEquals("requirements-clarifier",
+                resolutionB.getBinding().getSkills().get(0).getId());
+        assertFalse(resolutionB.getBinding().getSkills().stream().anyMatch(
+                skill -> "domain-modeling-audit".equals(skill.getId())));
+    }
+
+    @Test
     void should_ResolveExactArchivedStageRulesSkillsAndMcp() {
         // Given
         InMemoryArtifactRegistry registry = artifacts();
@@ -143,7 +185,7 @@ class WorkbenchStageCapabilityResolverTest {
     void should_RejectRuntimeIncompatibleArchivedCapability() {
         // Given
         InMemoryArtifactRegistry registry = artifacts();
-        registry.skill = skill(set("CLAUDE"));
+        registry.replaceSkill(skill(set("CLAUDE")));
         WorkbenchStageSnapshot snapshot = stageSnapshot(registry);
         WorkbenchStageCapabilityResolver resolver =
                 new WorkbenchStageCapabilityResolver(registry);
@@ -157,6 +199,11 @@ class WorkbenchStageCapabilityResolverTest {
 
     private WorkbenchStageSnapshot stageSnapshot(
             InMemoryArtifactRegistry registry) {
+        return stageSnapshotWithSkill(registry, registry.skill);
+    }
+
+    private WorkbenchStageSnapshot stageSnapshotWithSkill(
+            InMemoryArtifactRegistry registry, SkillPackage skill) {
         WorkbenchStageCatalog catalog = WorkbenchStageCatalog.empty();
         catalog.createDraft(
                 "solution-design",
@@ -168,8 +215,8 @@ class WorkbenchStageCapabilityResolverTest {
                                 registry.command.getIdentifier(),
                                 registry.command.getVersion())),
                         Collections.singletonList(new StageSkillSelection(
-                                registry.skill.getManifest().getId(),
-                                registry.skill.getManifest().getVersion(), true)),
+                                skill.getManifest().getId(),
+                                skill.getManifest().getVersion(), true)),
                         Collections.singletonList(new StageMcpServerSelection(
                                 registry.mcpServer.getId(),
                                 registry.mcpServer.getVersion(), true))),
@@ -183,9 +230,9 @@ class WorkbenchStageCapabilityResolverTest {
                                         registry.command.getVersion(),
                                         registry.command.getContentHash())),
                                 Collections.singletonList(new StageSkillReference(
-                                        registry.skill.getManifest().getId(),
-                                        registry.skill.getManifest().getVersion(),
-                                        registry.skill.getPackageHash(), true)),
+                                        skill.getManifest().getId(),
+                                        skill.getManifest().getVersion(),
+                                        skill.getPackageHash(), true)),
                                 Collections.singletonList(new StageMcpServerReference(
                                         registry.mcpServer.getId(),
                                         registry.mcpServer.getVersion(),
@@ -238,6 +285,8 @@ class WorkbenchStageCapabilityResolverTest {
 
         private final CommandDefinition command;
         private SkillPackage skill;
+        private final java.util.Map<String, SkillPackage> skills =
+                new java.util.LinkedHashMap<String, SkillPackage>();
         private final McpServerDefinition mcpServer;
         private int commandReads;
 
@@ -247,6 +296,17 @@ class WorkbenchStageCapabilityResolverTest {
             this.command = command;
             this.skill = skill;
             this.mcpServer = mcpServer;
+            this.skills.put(skill.getManifest().getId(), skill);
+        }
+
+        private void putSkill(SkillPackage extra) {
+            skills.put(extra.getManifest().getId(), extra);
+        }
+
+        private void replaceSkill(SkillPackage next) {
+            skills.remove(skill.getManifest().getId());
+            this.skill = next;
+            skills.put(next.getManifest().getId(), next);
         }
 
         @Override
@@ -281,12 +341,13 @@ class WorkbenchStageCapabilityResolverTest {
         public SkillPackage requireSkill(
                 String identifier, String version,
                 String expectedPackageHash) {
-            if (!skill.getManifest().getId().equals(identifier)
-                    || !skill.getManifest().getVersion().equals(version)
-                    || !skill.getPackageHash().equals(expectedPackageHash)) {
+            SkillPackage found = skills.get(identifier);
+            if (found == null
+                    || !found.getManifest().getVersion().equals(version)
+                    || !found.getPackageHash().equals(expectedPackageHash)) {
                 throw new IllegalStateException("Skill Artifact mismatch");
             }
-            return skill;
+            return found;
         }
 
         @Override

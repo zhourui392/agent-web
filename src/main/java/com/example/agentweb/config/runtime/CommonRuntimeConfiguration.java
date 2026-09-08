@@ -127,9 +127,11 @@ public class CommonRuntimeConfiguration {
     public RuntimeCapabilityMaterializer commonRuntimeCapabilityMaterializer(
             SkillCatalog skillCatalog,
             McpServerCatalog mcpServerCatalog,
-            RuntimeSecretResolver secretResolver) {
+            RuntimeSecretResolver secretResolver,
+            com.example.agentweb.domain.capability.CapabilityArtifactRegistry
+                    artifactRegistry) {
         return new RuntimeCapabilityMaterializer(
-                skillCatalog, mcpServerCatalog, secretResolver);
+                skillCatalog, mcpServerCatalog, secretResolver, artifactRegistry);
     }
 
     @Bean

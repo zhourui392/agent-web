@@ -7,6 +7,8 @@ import com.example.agentweb.domain.capability.ResolvedMcpServerBinding;
 import com.example.agentweb.domain.capability.ResolvedRuleBinding;
 import com.example.agentweb.domain.capability.ResolvedSkillBinding;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextManifest;
+import com.example.agentweb.domain.workbench.delivery.BoundStageInputContent;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageSnapshot;
 import com.example.agentweb.domain.workspace.RepositoryBaseline;
 import com.example.agentweb.domain.workspace.ResolvedRepository;
@@ -38,6 +40,22 @@ public final class WorkbenchStageRunPromptComposer {
             WorkbenchStageConversationHistory history,
             VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
             String userInput) {
+        return compose(plan, capabilityResolution, commandBinding,
+                contextManifest, developmentContext, workspaceSnapshot,
+                history, verifiedAttachments, userInput, null);
+    }
+
+    public static PreparedWorkbenchStagePrompt compose(
+            WorkbenchStageRunPreparationPlan plan,
+            ResolvedCapabilityResolution capabilityResolution,
+            ResolvedCommandBinding commandBinding,
+            WorkbenchContextManifest contextManifest,
+            WorkspaceDevelopmentContext developmentContext,
+            WorkspaceSnapshot workspaceSnapshot,
+            WorkbenchStageConversationHistory history,
+            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
+            String userInput,
+            BoundStageInputContent boundStageInput) {
         requireFacts(plan, capabilityResolution, contextManifest,
                 developmentContext, workspaceSnapshot, history,
                 verifiedAttachments);
@@ -47,12 +65,18 @@ public final class WorkbenchStageRunPromptComposer {
                 plan, capabilityResolution, commandBinding,
                 contextManifest, developmentContext, workspaceSnapshot);
         appendOptionalParts(parts, history, verifiedAttachments);
+        if (boundStageInput != null) {
+            parts.add(part(WorkbenchPromptPartType.BOUND_STAGE_INPUT,
+                    "workbench/bound-stage-input/"
+                            + boundStageInput.getArtifactId()
+                            + "/r" + boundStageInput.getRevision(),
+                    boundStageInput.promptText()));
+        }
         parts.add(part(WorkbenchPromptPartType.USER_INPUT,
                 "owner/current-message", userInput));
         parts.add(part(WorkbenchPromptPartType.OUTPUT_INSTRUCTION,
                 "platform/workbench-stage-output@1",
-                "围绕当前 Stage 目标给出可验证结果；明确事实、假设、修改、测试证据与残余风险；"
-                        + "不得把工具原始输出或敏感路径当作最终答复。"));
+                outputInstruction(plan.getStageSnapshot())));
         return PreparedWorkbenchStagePrompt.assemble(
                 parts, history.getDelivery());
     }
@@ -196,8 +220,16 @@ public final class WorkbenchStageRunPromptComposer {
                 .append("\nName: ").append(stage.getDisplayName())
                 .append("\nDescription: ").append(stage.getDescription())
                 .append("\nSnapshot hash: ").append(stage.getSnapshotHash())
-                .append("\nRunMode: ").append(plan.getRunMode().name())
-                .append("\nHandoff directories (persisted in repository):");
+                .append("\nRunMode: ").append(plan.getRunMode().name());
+        StageDeliveryContract contract = stage.getDeliveryContract();
+        if (contract != null) {
+            result.append("\nDelivery contract outputKind: ")
+                    .append(contract.getOutputKind())
+                    .append("\nDeliverables are platform-managed; do not write ")
+                    .append("repository handoff files.");
+            return result.toString();
+        }
+        result.append("\nHandoff directories (persisted in repository):");
         String currentDefinition = stage.getDefinitionIdentifier();
         for (WorkbenchStageHandoff handoff : plan.getStageHandoffs()) {
             result.append("\n- .workbench/handoff/")
@@ -210,6 +242,21 @@ public final class WorkbenchStageRunPromptComposer {
         result.append("\nWrite this stage's outputs to [current stage] directory;")
                 .append(" read prior stages' outputs from theirs.");
         return result.toString();
+    }
+
+    private static String outputInstruction(WorkbenchStageSnapshot stage) {
+        StageDeliveryContract contract = stage.getDeliveryContract();
+        if (contract == null) {
+            return "围绕当前 Stage 目标给出可验证结果；明确事实、假设、修改、测试证据与残余风险；"
+                    + "不得把工具原始输出或敏感路径当作最终答复。";
+        }
+        return "围绕当前 Stage 目标给出可验证结果；明确事实、假设、修改、测试证据与残余风险；"
+                + "不得把工具原始输出或敏感路径当作最终答复。"
+                + "\nOutput contract: " + contract.getOutputKind()
+                + "\nFinal reply MUST include exactly one fenced delivery JSON block "
+                + "marked ```delivery:" + contract.getOutputKind() + "```; "
+                + "platform collects that JSON as a managed candidate. "
+                + "Do not write repository handoff files.";
     }
 
     private static String capabilities(

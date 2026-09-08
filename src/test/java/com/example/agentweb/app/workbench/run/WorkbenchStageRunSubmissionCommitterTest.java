@@ -5,6 +5,8 @@ import com.example.agentweb.app.chatrun.ChatRunEventDraft;
 import com.example.agentweb.app.chatrun.ChatRunLauncher;
 import com.example.agentweb.app.chatrun.ChatRunQueryService;
 import com.example.agentweb.app.chatrun.ChatRunStreamSettings;
+import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.chatrun.ChatRun;
@@ -44,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -77,6 +80,7 @@ class WorkbenchStageRunSubmissionCommitterTest {
     @Mock private ChatRunStreamSettings streamSettings;
     @Mock private WorkbenchStageRunSubmissionExecutor submissionExecutor;
     @Mock private Clock clock;
+    @Mock private ChatRunRuntimeSelectionStore selectionStore;
 
     @InjectMocks
     private WorkbenchStageRunSubmissionCommitter committer;
@@ -188,6 +192,26 @@ class WorkbenchStageRunSubmissionCommitterTest {
         verify(workbenchRepository, never()).update(any());
         verify(eventAppender, never()).afterCommit(any());
         verifyNoInteractions(launcher);
+    }
+
+    @Test
+    void should_PersistPreparedRuntimeSelectionWithoutReselectingProfile_T3() {
+        stubFirstSubmission(fixture);
+
+        committer.commit(
+                WorkbenchStageRunTestFixtures.OWNER, fixture.prepared());
+
+        ArgumentCaptor<RuntimeSelection> selection =
+                ArgumentCaptor.forClass(RuntimeSelection.class);
+        verify(selectionStore).save(
+                eq(ChatRunId.of(WorkbenchStageRunTestFixtures.RUN_IDENTIFIER)),
+                selection.capture());
+        assertEquals(
+                fixture.prepared().getRuntimeSelection()
+                        .canonicalSelectionHash(),
+                selection.getValue().canonicalSelectionHash());
+        assertEquals("0.42.0", selection.getValue()
+                .getRuntimeVersionPolicy().exactVersion().orElseThrow());
     }
 
     @Test

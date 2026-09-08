@@ -49,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @since 2026-08-01
  */
 @Tag("process-integration")
-@EnabledOnOs(OS.LINUX)
+@EnabledOnOs({OS.LINUX, OS.MAC})
 @Timeout(value = 3, unit = TimeUnit.MINUTES)
 class WorkbenchRuntimeRestartRecoveryProcessIntegrationTest {
 
@@ -74,7 +74,7 @@ class WorkbenchRuntimeRestartRecoveryProcessIntegrationTest {
     }
 
     @Test
-    void restartShouldInterruptUnknownWriteRunReleaseLeaseAndAllowNextWrite()
+    void restartShouldInterruptUnknownWriteRunReleaseLeaseAndAllowNextWrite_T12()
             throws Exception {
         Path projectRoot = Paths.get("").toAbsolutePath().normalize();
         Path fixture = projectRoot.resolve(

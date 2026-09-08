@@ -5,13 +5,15 @@
 > 基线：[Workbench 技术设计总览](README.md)
 > @author alex
 
+> 2026-09-08 评审修订：ADR-005、ADR-015 和第 13 节补充契约成果交接的拟议行为，尚未实现。详细契约与迁移见[阶段 Agent 基线与开发流程方案](../designs/workbench-agent-baselines-and-development-flow.md)。未标为拟议的在线能力描述仍以当前代码为准。
+
 ## 1. 结论
 
 Workbench 采用 Dynamic Stage 单模型。系统没有需要保留或转换的 Workbench 数据，因此直接以 Stage Catalog、不可变 Stage Snapshot 和 Stage Run 作为唯一在线模型，不写入 Phase 记录，不提供旧接口适配、旧前端状态恢复或应用内模型迁移。
 
 管理员发布 Stage Definition；用户创建 Workbench 时选择 Definition Identifier；服务端按 Published Revision 的 `sequenceNumber` 排序并冻结 Stage Snapshot。已有 Workbench 永远按自身 Snapshot 工作，不回查当前 Catalog 来改变行为。
 
-Stage 之间没有前置、后置、Gate、默认上游或自动流转。顺序只负责管理端排序、创建页展示、Workbench 导航和未来全局上下文分组。
+当前 Stage 之间没有前置、后置、Gate、默认上游或自动流转。顺序只负责管理端排序、创建页展示、Workbench 导航和未来全局上下文分组。拟议的契约成果交接只使用显式源成果版本与目标阶段绑定，规则见 ADR-005；不得把显示顺序变成依赖图。
 
 每次 Stage Run 再次冻结实际使用的能力、上下文、工作区和 Prompt 事实。Command、Skill、MCP 必须从 Stage Snapshot 指向的不可变 Artifact 解析，不能从当前 Workspace 重新发现。
 
@@ -123,6 +125,13 @@ Workbench 创建请求只提交 Definition Identifier 集合和读取时的 Cata
 
 Stage 的 `sequenceNumber` 只用于展示和分组。聚合与应用服务不得从相邻位置推导前置条件、默认输入、完成 Gate 或下一 Stage。
 
+拟议修订（待评审、尚未实现）：
+
+- deliveryContract 为空的旧阶段继续独立运行；其仓库 handoff 路径提示只是一种文件写作约定，不能充当成果发布或前置条件。
+- 有 deliveryContract 的阶段通过 WorkbenchDeliveryHandoff 显式绑定源成果版本与目标阶段／会话代次。首期由用户确认需求稿后提交技术设计 Run；后续同代次 Run 必须复用固定需求输入，原 Run API 也不能绕过输入检查。
+- 平台为有契约阶段注入托管成果与输出 JSON 说明，停止注入 `.workbench/handoff/` 目录、mkdir 和写当前阶段目录的指令；旧无契约阶段保留现有提示。
+- WorkbenchStageHandoff 继续只作旧路径摘要 VO。新聚合使用 WorkbenchDeliveryHandoff，普通 ChatMode 文件交接保持独立。自动转换策略另期引入，不从阶段名称或位置推断。
+
 ### ADR-WB-DYN-006：能力边界分层
 
 以下边界不得合并：
@@ -203,9 +212,11 @@ Workbench 没有待迁移数据。Schema、领域模型、接口和前端均只�
 
 ### ADR-WB-DYN-015：Global Context 是独立聚合目标
 
-完整 Global Context 必须由 Workbench Context 聚合管理 Document、Revision、Candidate 和 Published Manifest。Stage Run 只读取已发布 Manifest，不能把当前 Workspace 文件列表当作已发布上下文。
+完整 Global Context 由 WorkbenchContext 管理发布目录与版本，Stage Run 只读取已发布资料，不能把当前 Workspace 文件列表当作已发布上下文。
 
-在完整聚合上线前，`WorkbenchContextManifestQuery` 只返回确定性空 Manifest。不得通过扫描文件、读取其他表或调用旧流程来补齐上下文。
+当前 `WorkbenchContextManifestQuery` 只返回确定性空 Manifest。不得通过扫描文件或读取普通聊天交接表来补齐上下文。
+
+拟议修订（待评审、尚未实现）：Context 目录区分 REPOSITORY_FILE 与 MANAGED_ARTIFACT，按第 13 节执行各自发布、Hash 和正文读取规则。ContextVersion 只标识目录变更；目标会话代次的 StageRunInput 独立绑定精确成果版本，Manifest 不拥有选择权，也不能替代缺失输入。首期可只实现托管成果发布，文件 Global Context 可继续独立落地。已有无发布记录的工作台保留空 Manifest。
 
 ## 6. Stage Catalog 模型
 
@@ -423,49 +434,50 @@ runTerminal(RunMode mode, String status, Duration duration)
 
 ## 13. Global Context 目标设计
 
+第 13.1—13.4 节为 2026-09-08 的拟议修订，尚未实现；第 13.5 节记录当前基线。方案中的数据表、引用 JSON 与验收详见[开发流程方案第 6—8 节](../designs/workbench-agent-baselines-and-development-flow.md)。
+
 ### 13.1 聚合边界
 
-完整实现引入独立 Workbench Context 聚合，至少包含：
+WorkbenchContext 管理文档标识、来源类型、发布版本、ContextVersion 与 Owner 发布事实。聚合只引用 Workbench、来源 Stage／Run 标识，不持有 Workbench 聚合对象。
 
-- `WorkbenchContext`；
-- `ContextDocument`；
-- `ContextDocumentRevision`；
-- `ContextDocumentCandidate`；
-- Published Manifest Version；
-- Published Content Hash；
-- Owner 操作 Receipt。
+来源类型及职责：
 
-Context 聚合只引用 Workbench、Stage Instance Identifier、可选 Source Run 和 Repository Scope 中的逻辑文档地址，不持有 Workbench 聚合对象。
+- REPOSITORY_FILE：受 Repository Scope 约束的 DocumentReference；由文件发布流程核实路径、内容与 Hash。
+- MANAGED_ARTIFACT：托管成果的 artifactId／revision；由契约发布流程核实候选 JSON、版本、就绪条件与 Hash，不调用文件 Gateway。
+- StageRunInput：目标阶段代次的固定输入，属于交接／Run Binding，不由 Context 目录中的“最新版本”决定。Context 中发布其他资料不会改写它。
+
+首期实现托管候选和版本存储，文件候选／正文保留独立后续路线，不在托管表中伪造文件内容。引用 VO 是封闭的两种变体；DocumentReference 本身仍只表达 repositoryKey 与 relativePath。
 
 ### 13.2 文档发布
 
-文档进入 Global Context 的两条路径：
+两类来源分别发布，共用目录版本的原子更新规则：
 
-1. Owner 手动选择 Repository Scope 内文档并指定来源 Stage；Source Run 可为空；
-2. Agent 为本 Run 产生 Candidate，Owner 确认后发布。
+| 来源 | 发布前核实 | 发布内容与 Hash |
+| --- | --- | --- |
+| REPOSITORY_FILE | Owner 选择文件或确认文件 Candidate；通过 ScopedDocumentGateway 在 Scope 内重读，不信任候选旧 Hash | 原始文件字节的 SHA-256、逻辑路径和文档版本；确认期间变化须报告冲突，不能把候选旧 Hash 当新发布事实 |
+| MANAGED_ARTIFACT | 从精确来源 Run 收集契约候选；Owner 确认候选版本时重读库内 JSON、检查契约与阻塞业务问题 | 不可变规范 JSON 及内容 Hash；Hash 包含 managed-artifact-content@1 与 contractId；Markdown 是保存模板版本对应的阅读投影 |
 
-Agent 不能直接发布。确认时必须重新通过 `ScopedDocumentGateway` 校验路径、读取内容并计算 Hash，不能信任 Candidate 中的旧内容或客户端提交的 Hash。
+Agent 只提出候选，不能自报用户确认状态。规范 JSON 编码和 framing 规则以开发流程方案第 6.2 节为唯一合同。每个新发布版本推进 ContextVersion；同一候选的幂等重放复用原版本。
+
+首期“确认并进入技术设计”在同一事务完成托管版本发布、交接记录、固定输入与目标 Run 提交。目标预检或提交失败则整体回滚；文件发布入口不作为该交接的前置依赖。
 
 ### 13.3 Revision 与 stale
 
-每次发布或显式刷新产生不可变 Document Revision，并推进 Context Version。Workspace 文件内容变化不会自动替换 Published Hash；检测到不一致时标记 stale，只有 Owner 显式刷新才能发布新 Revision。
+文件的发布／显式刷新产生新版本并推进 ContextVersion；文件内容变化只形成 CONTENT_CHANGED 观察，丢失或不可读分别为 MISSING／UNREADABLE，不能自动替换 Published Hash。单次观察更新不等于发布。文件撤回改变目录可见性与版本。
 
-删除或撤回文档同样推进 Context Version。活动 Run 继续使用其已冻结 Manifest，变化只影响下一次 Run。
+托管 JSON 已不可变；发布 v2 不使 v1 内容 stale。v1 的状态仍为 CURRENT；若 v1 缺失或 Hash 不符，按完整性错误拒绝读取，不回退到 v2 或文件。新版本提示属于页面目录投影，不能复用 CONTENT_CHANGED 表示。
+
+活动 Run 使用已冻结清单与 Prompt；同一目标会话代次的后续 Run 使用同一固定输入版本。采用新需求须显式重启目标会话代次并重新交接，目录更新不触发该操作。被 Run 引用的托管成果版本禁止物理删除。
 
 ### 13.4 Manifest
 
-Run 默认只注入有界元数据：
+Run 的 GLOBAL_CONTEXT 只注入已发布共享资料的有界元数据：ContextVersion、来源 Stage／Run、名称／说明、有类型 reference、Published Hash 与 ContentState。`context_documents_json` 保存这份共享清单；旧裸数组文件形态与 @2 有类型元素的兼容规则见开发流程方案第 7.4 节。
 
-- Context Version；
-- 来源 Stage；
-- 可选 Source Run；
-- 文档名称与说明；
-- `repositoryKey`；
-- `relativePath`；
-- Published Content Hash；
-- Content State。
+需要需求输入的阶段另用 BOUND_STAGE_INPUT 注入该代次固定成果正文，绑定记录保存 artifactId、revision、Hash 和代次。共享清单投影剔除同 artifactId 的所有条目，不能通过较新的目录版本覆盖、补齐或重复注入固定输入。contextHash 与 input bindingHash 分别计算，完整 Prompt Hash 覆盖两者。
 
-正文按需通过受控 Document Gateway 读取。读取必须校验 Owner、Run Binding、Published Hash、Repository Scope、路径规范化与文件大小，并记录 `documentRead` 遥测。
+正文读取先校验 Owner、工作台与精确 Run Binding，再按来源分派：文件经 ScopedDocumentGateway 校验 Scope、路径、大小和当前字节 Hash，变化时拒绝返回新内容充当旧版；托管成果按外层工作台＋artifactId＋revision＋Hash 读取库内不可变正文。M1 的固定正文在 prepare 保存进私有 Prompt Payload，启动不重新查询“最新成果”。
+
+共享目录、固定输入和正文 Hash 任一不一致都失败关闭，禁止用伪造路径或空 Manifest 掩盖错误。按需读取继续记录受控遥测，不把文档正文或秘密放入指标标签。
 
 ### 13.5 当前基线
 

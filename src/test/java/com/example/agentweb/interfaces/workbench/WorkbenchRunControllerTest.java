@@ -177,6 +177,24 @@ class WorkbenchRunControllerTest {
     }
 
     @Test
+    void should_ListAndStopRuns_When_DeliveryFeatureIsOrthogonal_T16() {
+        ChatRun run = pendingRun();
+        when(appService.stop(any(), any(), eq("run-1")))
+                .thenReturn(WorkbenchRunStopResult.from(run));
+        when(historyAppService.list(any(), any(), any()))
+                .thenReturn(new WorkbenchRunListPage(
+                        Collections.emptyList(), null));
+
+        ResponseEntity<WorkbenchRunStopResult> stopped =
+                controller.stop("workbench-1", "run-1");
+        controller.list("workbench-1", "stage-1", null, null, 20);
+
+        assertEquals(202, stopped.getStatusCode().value());
+        verify(appService).stop(any(), any(), eq("run-1"));
+        verify(historyAppService).list(any(), any(), any());
+    }
+
+    @Test
     void stopShouldReturnAcceptedDomainDecision() {
         ChatRun run = pendingRun();
         WorkbenchRunStopResult result =

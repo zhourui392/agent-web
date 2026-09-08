@@ -2,6 +2,8 @@ package com.example.agentweb.app.workbench.run;
 
 import com.example.agentweb.app.chatrun.ChatRunEventAppender;
 import com.example.agentweb.app.chatrun.ChatRunTerminalParticipant;
+import com.example.agentweb.app.workbench.delivery.WorkbenchDeliveryCollector;
+import com.example.agentweb.app.workbench.handoff.WorkbenchDeliveryHandoffTerminalReconciler;
 import com.example.agentweb.app.workbench.port.WorkbenchTelemetry;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
@@ -37,6 +39,8 @@ public final class WorkbenchChatRunTerminalParticipant
     private final ChatRunRepository runRepository;
     private final ChatRunEventAppender eventAppender;
     private final WorkbenchTelemetry telemetry;
+    private final WorkbenchDeliveryCollector deliveryCollector;
+    private final WorkbenchDeliveryHandoffTerminalReconciler handoffReconciler;
 
     public WorkbenchChatRunTerminalParticipant(
             WorkbenchStageRunSnapshotRepository snapshotRepository,
@@ -45,13 +49,17 @@ public final class WorkbenchChatRunTerminalParticipant
                     attachmentRepository,
             ChatRunRepository runRepository,
             ChatRunEventAppender eventAppender,
-            WorkbenchTelemetry telemetry) {
+            WorkbenchTelemetry telemetry,
+            WorkbenchDeliveryCollector deliveryCollector,
+            WorkbenchDeliveryHandoffTerminalReconciler handoffReconciler) {
         this.snapshotRepository = snapshotRepository;
         this.workbenchRepository = workbenchRepository;
         this.attachmentRepository = attachmentRepository;
         this.runRepository = runRepository;
         this.eventAppender = eventAppender;
         this.telemetry = telemetry;
+        this.deliveryCollector = deliveryCollector;
+        this.handoffReconciler = handoffReconciler;
     }
 
     @Override
@@ -77,6 +85,18 @@ public final class WorkbenchChatRunTerminalParticipant
             @Override
             public void run() {
                 recordPersistedTerminal(runId, snapshot, workbench);
+            }
+        });
+        eventAppender.afterCommit(new Runnable() {
+            @Override
+            public void run() {
+                deliveryCollector.collectAfterCommit(runId.getValue());
+            }
+        });
+        eventAppender.afterCommit(new Runnable() {
+            @Override
+            public void run() {
+                reconcileHandoff(runId);
             }
         });
     }
@@ -108,5 +128,13 @@ public final class WorkbenchChatRunTerminalParticipant
                 persisted.getCreatedAt(), persisted.getFinishedAt());
         telemetry.runTerminal(
                 snapshot.getRunMode(), persisted.getStatus().name(), duration);
+    }
+
+    private void reconcileHandoff(ChatRunId runId) {
+        ChatRun persisted = runRepository.findById(runId).orElse(null);
+        if (persisted == null) {
+            return;
+        }
+        handoffReconciler.reconcileTargetRun(persisted);
     }
 }

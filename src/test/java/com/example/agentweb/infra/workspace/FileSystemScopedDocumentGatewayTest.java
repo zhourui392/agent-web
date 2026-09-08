@@ -178,7 +178,7 @@ class FileSystemScopedDocumentGatewayTest {
     }
 
     @Test
-    void sensitiveSymlinkAndUnselectedPathsShouldFailAsNotFound() throws Exception {
+    void sensitiveSymlinkAndUnselectedPathsShouldFailAsNotFound_T14() throws Exception {
         Files.write(repository.resolve(".env"), bytes("secret"));
         Files.createDirectories(repository.resolve("data"));
         Files.write(repository.resolve("data/secrets.properties"), bytes("secret"));

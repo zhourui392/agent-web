@@ -225,7 +225,8 @@ class AgentProcessKernelTest {
                         reference -> {
                             assertEquals("MCP_QUERY_REFERENCE", reference);
                             return SECRET.toCharArray();
-                        });
+                        },
+                        unusedArtifactRegistry());
         RuntimeProcessRegistry registry = new RuntimeProcessRegistry();
         AgentProcessKernel kernel = kernel(script, "runtime-mcp",
                 registry, capabilityMaterializer);
@@ -320,12 +321,56 @@ class AgentProcessKernelTest {
         assertFalse(failure.toString().contains("tampered"));
     }
 
+    @Test
+    void missingArchivedCapabilityShouldPreventProcessStart_T2() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-archive-miss"));
+        Path marker = tempDir.resolve("archive-miss-process-started");
+        Path script = script("archive-miss.sh", "#!/bin/sh\n"
+                + "touch '" + marker + "'\n"
+                + "cat >/dev/null\n");
+        ResolvedCapabilityBinding binding = ResolvedCapabilityBinding.resolve(
+                "policy@1", "profile", "1.0.0",
+                CanonicalHashing.sha256("profile"),
+                Collections.emptyList(),
+                Collections.singletonList(
+                        new com.example.agentweb.domain.capability.ResolvedSkillBinding(
+                                "java-tdd", "1.0.0",
+                                "WORKBENCH_STAGE_ARTIFACT",
+                                CanonicalHashing.sha256("archived-skill"),
+                                "PLATFORM")),
+                Collections.emptyList(), Collections.emptyList(), "CODEX");
+        AgentExecutionPlan plan = withBinding(
+                RuntimePlanFixtures.readOnly("exec-archive-miss", primary,
+                        Collections.singletonList(primary)), binding);
+        AtomicInteger catalogLookups = new AtomicInteger();
+        RuntimeCapabilityMaterializer failingMaterializer =
+                new RuntimeCapabilityMaterializer(
+                        () -> {
+                            catalogLookups.incrementAndGet();
+                            return Collections.emptyList();
+                        },
+                        Collections::emptyList,
+                        reference -> new char[0],
+                        missingArchiveRegistry());
+        RuntimeProcessRegistry registry = new RuntimeProcessRegistry();
+        AgentProcessKernel kernel = kernel(
+                script, "runtime-archive-miss", registry, failingMaterializer);
+
+        assertThrows(IllegalStateException.class,
+                () -> kernel.start(plan, new Events()));
+
+        assertEquals(0, catalogLookups.get());
+        assertFalse(Files.exists(marker));
+        assertTrue(registry.activeHandles().isEmpty());
+    }
+
     private AgentProcessKernel kernel(Path command, String runtimeDirectory,
                                       RuntimeProcessRegistry registry) {
         return kernel(command, runtimeDirectory, registry,
                 new RuntimeCapabilityMaterializer(
                         Collections::emptyList, Collections::emptyList,
-                        reference -> new char[0]));
+                        reference -> new char[0],
+                        unusedArtifactRegistry()));
     }
 
     private AgentProcessKernel kernel(
@@ -336,7 +381,8 @@ class AgentProcessKernelTest {
                 command, runtimeDirectory, registry,
                 new RuntimeCapabilityMaterializer(
                         Collections::emptyList, Collections::emptyList,
-                        reference -> new char[0]),
+                        reference -> new char[0],
+                        unusedArtifactRegistry()),
                 toolNanoTimeSource);
     }
 
@@ -481,5 +527,89 @@ class AgentProcessKernelTest {
             }
             return types;
         }
+    }
+    private static com.example.agentweb.domain.capability.CapabilityArtifactRegistry
+            unusedArtifactRegistry() {
+        return new com.example.agentweb.domain.capability.CapabilityArtifactRegistry() {
+            @Override
+            public void archiveCommand(
+                    com.example.agentweb.domain.capability.CommandDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveSkill(
+                    com.example.agentweb.domain.capability.SkillPackage skillPackage) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveMcpServer(
+                    com.example.agentweb.domain.capability.McpServerDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.CommandDefinition requireCommand(
+                    String identifier, String version, String expectedContentHash) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.SkillPackage requireSkill(
+                    String identifier, String version, String expectedPackageHash) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.McpServerDefinition requireMcpServer(
+                    String identifier, String version, String expectedDefinitionHash) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    private static com.example.agentweb.domain.capability.CapabilityArtifactRegistry
+            missingArchiveRegistry() {
+        return new com.example.agentweb.domain.capability.CapabilityArtifactRegistry() {
+            @Override
+            public void archiveCommand(
+                    com.example.agentweb.domain.capability.CommandDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveSkill(
+                    com.example.agentweb.domain.capability.SkillPackage skillPackage) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public void archiveMcpServer(
+                    com.example.agentweb.domain.capability.McpServerDefinition definition) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.CommandDefinition requireCommand(
+                    String identifier, String version, String expectedContentHash) {
+                throw new com.example.agentweb.domain.capability.CapabilityCatalogException(
+                        "ARTIFACT_MISSING", "command missing");
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.SkillPackage requireSkill(
+                    String identifier, String version, String expectedPackageHash) {
+                throw new com.example.agentweb.domain.capability.CapabilityCatalogException(
+                        "ARTIFACT_MISSING", "skill missing");
+            }
+
+            @Override
+            public com.example.agentweb.domain.capability.McpServerDefinition requireMcpServer(
+                    String identifier, String version, String expectedDefinitionHash) {
+                throw new com.example.agentweb.domain.capability.CapabilityCatalogException(
+                        "ARTIFACT_MISSING", "mcp missing");
+            }
+        };
     }
 }

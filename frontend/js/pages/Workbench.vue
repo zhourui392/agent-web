@@ -170,42 +170,67 @@
             ]"
             :style="splitStyle"
           >
-            <workbench-conversation-panel
+            <div
               v-if="isMobile || desktopMode !== 'MAXIMIZED'"
-              :stage-instance-identifier="selectedStageInstanceIdentifier || ''"
-              :stage-label="currentStageLabel"
-              :workbench-id="workbenchId"
-              :workspace-root="workspaceRoot"
-              :model-value="composerText"
-              :run-state="runState"
-              :messages="conversationMessages"
-              :messages-loading="messagesLoading"
-              :has-older-messages="hasOlderConversationMessages"
-              :older-messages-loading="olderMessagesLoading"
-              :repository-keys="repositoryKeys"
-              :attachments="pendingAttachments"
-              :upload-items="workbenchUploadItems"
-              :upload-notice="workbenchUploadNotice"
-              :error="conversationError"
-              :notice="conversationNotice"
-              :allowed-run-modes="allowedRunModes"
-              :selected-run-mode="selectedRunMode"
-              :submitting="submitting"
-              :stopping="stopping"
-              :read-only="archived"
-              :identity-ready="identityReady"
-              :terminal-document-stale="Boolean(runState?.terminal && currentDocument?.stale)"
-              @update:model-value="updateComposerText"
-              @submit="submitConversation"
-              @stop="stopConversation"
-              @open-document="openRunDocument"
-              @remove-attachment="removeAttachment"
-              @upload-files="uploadWorkbenchFiles"
-              @retry-upload="retryWorkbenchUpload"
-              @remove-upload="removeWorkbenchUpload"
-              @load-older-messages="loadOlderConversationMessages"
-              @start-new-context="handleStartNewContext"
-            />
+              class="workbench-conversation-column"
+            >
+              <workbench-delivery-panel
+                :visible="deliveryPanelVisible"
+                :loading="deliveryLoading"
+                :confirming="deliveryConfirming"
+                :error="deliveryError"
+                :conflict-message="deliveryConflictMessage"
+                :candidates="deliveryCandidates"
+                :selected-candidate-id="deliverySelectedCandidateId"
+                :selected-candidate="deliverySelectedCandidate"
+                :readiness-gaps="deliveryReadinessGaps"
+                :open-questions="deliveryOpenQuestions"
+                :can-confirm="deliveryCanConfirm"
+                :newer-candidate-notice="deliveryNewerCandidateNotice"
+                :target-stage-label="deliveryTargetStageLabel"
+                :bound-label="deliveryBoundLabel"
+                :bound-summary="deliveryBoundSummary"
+                @refresh="refreshDelivery"
+                @recover="recoverDeliveryHandoff"
+                @confirm="confirmDeliveryHandoff"
+                @select-candidate="selectDeliveryCandidate"
+              />
+              <workbench-conversation-panel
+                :stage-instance-identifier="selectedStageInstanceIdentifier || ''"
+                :stage-label="currentStageLabel"
+                :workbench-id="workbenchId"
+                :workspace-root="workspaceRoot"
+                :model-value="composerText"
+                :run-state="runState"
+                :messages="conversationMessages"
+                :messages-loading="messagesLoading"
+                :has-older-messages="hasOlderConversationMessages"
+                :older-messages-loading="olderMessagesLoading"
+                :repository-keys="repositoryKeys"
+                :attachments="pendingAttachments"
+                :upload-items="workbenchUploadItems"
+                :upload-notice="workbenchUploadNotice"
+                :error="conversationError"
+                :notice="conversationNotice"
+                :allowed-run-modes="allowedRunModes"
+                :selected-run-mode="selectedRunMode"
+                :submitting="submitting"
+                :stopping="stopping"
+                :read-only="archived"
+                :identity-ready="identityReady"
+                :terminal-document-stale="Boolean(runState?.terminal && currentDocument?.stale)"
+                @update:model-value="updateComposerText"
+                @submit="submitConversation"
+                @stop="stopConversation"
+                @open-document="openRunDocument"
+                @remove-attachment="removeAttachment"
+                @upload-files="uploadWorkbenchFiles"
+                @retry-upload="retryWorkbenchUpload"
+                @remove-upload="removeWorkbenchUpload"
+                @load-older-messages="loadOlderConversationMessages"
+                @start-new-context="handleStartNewContext"
+              />
+            </div>
 
             <button
               v-if="!isMobile && desktopMode === 'NORMAL'"
@@ -480,9 +505,11 @@
 import { computed, onMounted, watch } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import WorkbenchConversationPanel from '../components/WorkbenchConversationPanel.vue';
+import WorkbenchDeliveryPanel from '../components/WorkbenchDeliveryPanel.vue';
 import WorkbenchDocumentPane from '../components/WorkbenchDocumentPane.vue';
 import WorkbenchRunHistoryDrawer from '../components/WorkbenchRunHistoryDrawer.vue';
 import { useWorkbenchConversation } from '../composables/useWorkbenchConversation.js';
+import { useWorkbenchDelivery } from '../composables/useWorkbenchDelivery.js';
 import { useWorkbenchDocumentPane } from '../composables/useWorkbenchDocumentPane.js';
 import { useWorkbenchShell } from '../composables/useWorkbenchShell.js';
 import { useWorkbenchRunHistory } from '../composables/useWorkbenchRunHistory.js';
@@ -536,6 +563,7 @@ export default {
   name: 'WorkbenchPage',
   components: {
     WorkbenchConversationPanel,
+    WorkbenchDeliveryPanel,
     WorkbenchDocumentPane,
     WorkbenchRunHistoryDrawer,
   },
@@ -549,6 +577,7 @@ export default {
     const repositoryKeys = computed(() => repositories.value.map(
       repository => repository.repositoryKey,
     ));
+    const stages = computed(() => shell.detail.value?.stages ?? []);
     const documentPane = useWorkbenchDocumentPane({
       userId: shell.currentUserId,
       workbenchId,
@@ -602,6 +631,42 @@ export default {
       onSubmitted: applyRunSubmission,
       onTerminal: reloadAfterTerminal,
     });
+    const delivery = useWorkbenchDelivery({
+      workbenchId,
+      workbenchVersion: expectedVersion,
+      stages,
+      selectedStageInstanceIdentifier: shell.selectedStageInstanceIdentifier,
+      archived,
+      onWorkbenchVersion(version) {
+        if (shell.detail.value) {
+          shell.detail.value = {
+            ...shell.detail.value,
+            version,
+          };
+        }
+      },
+      onHandoffAccepted({ targetStageInstanceIdentifier }) {
+        shell.selectStage(targetStageInstanceIdentifier);
+      },
+    });
+    const deliveryBoundLabel = computed(() => {
+      const binding = delivery.boundRequirement.value;
+      const revision = delivery.boundRevision.value;
+      if (!binding) return '';
+      const title = revision?.title || binding.title || binding.artifactId;
+      return `已绑定需求 ${title} @ v${binding.artifactRevision}`;
+    });
+    const deliveryBoundSummary = computed(() => (
+      delivery.boundRevision.value?.summary
+      || delivery.boundRequirement.value?.title
+      || ''
+    ));
+    const deliveryTargetStageLabel = computed(() => (
+      delivery.targetStage.value?.displayName || ''
+    ));
+    const deliveryConflictMessage = computed(() => (
+      delivery.conflict.value?.message || ''
+    ));
     const uploadedAttachments = useWorkbenchUploadedAttachments({
       workbenchId,
       stageInstanceIdentifier: shell.selectedStageInstanceIdentifier,
@@ -704,6 +769,7 @@ export default {
     function reloadAfterTerminal() {
       const id = shell.detail.value?.id;
       if (id) void shell.selectWorkbench(id);
+      void delivery.refresh();
     }
 
     function updateComposerText(value) {
@@ -869,6 +935,27 @@ export default {
       removeWorkbenchUpload,
       handleStartNewContext,
       repositoryRelativePathLabel,
+      deliveryPanelVisible: delivery.panelVisible,
+      deliveryLoading: delivery.loading,
+      deliveryConfirming: delivery.confirming,
+      deliveryError: delivery.errorMessage,
+      deliveryConflictMessage,
+      deliveryCandidates: delivery.candidates,
+      deliverySelectedCandidateId: delivery.selectedCandidateId,
+      deliverySelectedCandidate: delivery.selectedCandidate,
+      deliveryReadinessGaps: delivery.readinessGaps,
+      deliveryOpenQuestions: delivery.openQuestions,
+      deliveryCanConfirm: delivery.canConfirm,
+      deliveryNewerCandidateNotice: delivery.newerCandidateNotice,
+      deliveryTargetStageLabel,
+      deliveryBoundLabel,
+      deliveryBoundSummary,
+      refreshDelivery: delivery.refresh,
+      recoverDeliveryHandoff: delivery.recoverFromHandoff,
+      confirmDeliveryHandoff: () => {
+        void delivery.confirmAndHandoff();
+      },
+      selectDeliveryCandidate: delivery.selectCandidate,
     };
   },
 };

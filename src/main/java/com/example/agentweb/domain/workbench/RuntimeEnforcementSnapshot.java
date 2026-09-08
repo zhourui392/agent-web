@@ -14,12 +14,19 @@ import java.util.Set;
 /**
  * Runtime 实际执行边界的不可变摘要；Workspace 父目录不是可写根。
  *
+ * <p>{@code runtime-enforcement@2} 额外冻结 {@code runtimeSelectionHash}；
+ * 无 schema／{@code @1} 的历史 JSON 不含该 Hash。</p>
+ *
  * @author alex
  * @since 2026-08-01
  */
 @Getter
 public final class RuntimeEnforcementSnapshot {
 
+    public static final String SCHEMA_V1 = "runtime-enforcement@1";
+    public static final String SCHEMA_V2 = "runtime-enforcement@2";
+
+    private final String schema;
     private final String runtime;
     private final String runtimeVersion;
     private final String repositoryScopeHash;
@@ -28,12 +35,15 @@ public final class RuntimeEnforcementSnapshot {
     private final List<String> writableRepositoryKeys;
     private final long timeoutSeconds;
     private final long outputLimitBytes;
+    private final String runtimeSelectionHash;
 
     private RuntimeEnforcementSnapshot(
-            String runtime, String runtimeVersion, String repositoryScopeHash,
-            String primaryRepositoryKey, RunMode runMode,
-            List<String> writableRepositoryKeys, long timeoutSeconds,
-            long outputLimitBytes) {
+            String schema, String runtime, String runtimeVersion,
+            String repositoryScopeHash, String primaryRepositoryKey,
+            RunMode runMode, List<String> writableRepositoryKeys,
+            long timeoutSeconds, long outputLimitBytes,
+            String runtimeSelectionHash) {
+        this.schema = normalizeSchema(schema);
         this.runtime = DomainText.require(runtime, "runtime name", 128);
         this.runtimeVersion = DomainText.require(
                 runtimeVersion, "runtime version", 128);
@@ -56,15 +66,18 @@ public final class RuntimeEnforcementSnapshot {
         }
         this.timeoutSeconds = timeoutSeconds;
         this.outputLimitBytes = outputLimitBytes;
+        this.runtimeSelectionHash = normalizeSelectionHash(
+                this.schema, runtimeSelectionHash);
     }
 
     public static RuntimeEnforcementSnapshot readOnly(
             String runtime, String runtimeVersion, String repositoryScopeHash,
             String primaryRepositoryKey, long timeoutSeconds, long outputLimitBytes) {
         return new RuntimeEnforcementSnapshot(
-                runtime, runtimeVersion, repositoryScopeHash, primaryRepositoryKey,
-                RunMode.DISCUSS_READ_ONLY, Collections.<String>emptyList(),
-                timeoutSeconds, outputLimitBytes);
+                SCHEMA_V1, runtime, runtimeVersion, repositoryScopeHash,
+                primaryRepositoryKey, RunMode.DISCUSS_READ_ONLY,
+                Collections.<String>emptyList(),
+                timeoutSeconds, outputLimitBytes, null);
     }
 
     public static RuntimeEnforcementSnapshot modify(
@@ -72,31 +85,88 @@ public final class RuntimeEnforcementSnapshot {
             String primaryRepositoryKey, List<String> writableRepositoryKeys,
             long timeoutSeconds, long outputLimitBytes) {
         return new RuntimeEnforcementSnapshot(
-                runtime, runtimeVersion, repositoryScopeHash, primaryRepositoryKey,
-                RunMode.MODIFY_WORKSPACE, writableRepositoryKeys,
-                timeoutSeconds, outputLimitBytes);
+                SCHEMA_V1, runtime, runtimeVersion, repositoryScopeHash,
+                primaryRepositoryKey, RunMode.MODIFY_WORKSPACE,
+                writableRepositoryKeys, timeoutSeconds, outputLimitBytes, null);
     }
 
     /**
-     * 按领域 RunMode 固化 Runtime 边界，调用方无需重组读写分支。
+     * 按领域 RunMode 固化 Runtime 边界，并冻结最终 RuntimeSelection 的规范 Hash。
      */
     public static RuntimeEnforcementSnapshot forRun(
             String runtime, String runtimeVersion, String repositoryScopeHash,
             String primaryRepositoryKey, RunMode runMode,
             List<String> writableRepositoryKeys,
-            long timeoutSeconds, long outputLimitBytes) {
+            long timeoutSeconds, long outputLimitBytes,
+            String runtimeSelectionHash) {
         if (runMode == null) {
             throw new IllegalArgumentException("runtime run mode must not be null");
         }
-        if (runMode.modifiesWorkspace()) {
-            return modify(
+        List<String> writable = runMode.modifiesWorkspace()
+                ? writableRepositoryKeys : Collections.<String>emptyList();
+        return new RuntimeEnforcementSnapshot(
+                SCHEMA_V2, runtime, runtimeVersion, repositoryScopeHash,
+                primaryRepositoryKey, runMode, writable,
+                timeoutSeconds, outputLimitBytes, runtimeSelectionHash);
+    }
+
+    /**
+     * 从持久化 JSON 恢复；无 schema 或 {@code @1} 视为旧形态，{@code @2} 必须带 Hash。
+     */
+    public static RuntimeEnforcementSnapshot restore(
+            String schema, String runtime, String runtimeVersion,
+            String repositoryScopeHash, String primaryRepositoryKey,
+            RunMode runMode, List<String> writableRepositoryKeys,
+            long timeoutSeconds, long outputLimitBytes,
+            String runtimeSelectionHash) {
+        String normalizedSchema = schema == null || schema.trim().isEmpty()
+                ? SCHEMA_V1 : schema.trim();
+        if (SCHEMA_V1.equals(normalizedSchema)) {
+            if (runtimeSelectionHash != null && !runtimeSelectionHash.trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "runtime-enforcement@1 must not carry runtimeSelectionHash");
+            }
+            if (runMode.modifiesWorkspace()) {
+                return modify(
+                        runtime, runtimeVersion, repositoryScopeHash,
+                        primaryRepositoryKey, writableRepositoryKeys,
+                        timeoutSeconds, outputLimitBytes);
+            }
+            return readOnly(
                     runtime, runtimeVersion, repositoryScopeHash,
-                    primaryRepositoryKey, writableRepositoryKeys,
-                    timeoutSeconds, outputLimitBytes);
+                    primaryRepositoryKey, timeoutSeconds, outputLimitBytes);
         }
-        return readOnly(
-                runtime, runtimeVersion, repositoryScopeHash,
-                primaryRepositoryKey, timeoutSeconds, outputLimitBytes);
+        if (SCHEMA_V2.equals(normalizedSchema)) {
+            return new RuntimeEnforcementSnapshot(
+                    SCHEMA_V2, runtime, runtimeVersion, repositoryScopeHash,
+                    primaryRepositoryKey, runMode, writableRepositoryKeys,
+                    timeoutSeconds, outputLimitBytes, runtimeSelectionHash);
+        }
+        throw new IllegalArgumentException(
+                "unsupported runtime enforcement schema: " + normalizedSchema);
+    }
+
+    /**
+     * 新版 enforcement 是否要求启动时加载并校验已持久化的 RuntimeSelection。
+     */
+    public boolean requiresPersistedRuntimeSelection() {
+        return SCHEMA_V2.equals(schema);
+    }
+
+    /**
+     * 要求调用方持有的选择 Hash 与冻结摘要一致。
+     */
+    public void requireRuntimeSelectionHash(String actualHash) {
+        if (!requiresPersistedRuntimeSelection()) {
+            throw new IllegalStateException(
+                    "runtime enforcement does not freeze RuntimeSelection");
+        }
+        String expected = DomainText.requireSha256(
+                actualHash, "actual runtime selection hash");
+        if (!runtimeSelectionHash.equals(expected)) {
+            throw new IllegalStateException(
+                    "RuntimeSelection hash does not match runtime enforcement");
+        }
     }
 
     /**
@@ -135,6 +205,29 @@ public final class RuntimeEnforcementSnapshot {
                     primaryRepositoryKey.equals(repositoryKey), access));
         }
         return Collections.unmodifiableList(facts);
+    }
+
+    private static String normalizeSchema(String schema) {
+        String normalized = DomainText.require(schema, "runtime enforcement schema", 64);
+        if (!SCHEMA_V1.equals(normalized) && !SCHEMA_V2.equals(normalized)) {
+            throw new IllegalArgumentException(
+                    "unsupported runtime enforcement schema: " + normalized);
+        }
+        return normalized;
+    }
+
+    private static String normalizeSelectionHash(
+            String schema, String runtimeSelectionHash) {
+        if (SCHEMA_V1.equals(schema)) {
+            if (runtimeSelectionHash != null
+                    && !runtimeSelectionHash.trim().isEmpty()) {
+                throw new IllegalArgumentException(
+                        "runtime-enforcement@1 must not carry runtimeSelectionHash");
+            }
+            return null;
+        }
+        return DomainText.requireSha256(
+                runtimeSelectionHash, "runtime selection hash");
     }
 
     private static List<String> normalizeRepositories(List<String> repositories) {

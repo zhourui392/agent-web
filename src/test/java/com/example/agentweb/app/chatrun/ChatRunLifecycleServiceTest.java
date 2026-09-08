@@ -62,6 +62,7 @@ class ChatRunLifecycleServiceTest {
                 runRepository, eventStore, eventHub, new AfterCommitExecutor());
         service = new ChatRunLifecycleService(runRepository, sessionRepository,
                 checkpointRepository, appender, terminalFinalizer,
+                mock(ChatRunStartParticipantRegistry.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         when(eventStore.appendAssigned(any(), any(), anyList(), any()))
                 .thenReturn(Collections.<ChatRunEvent>emptyList());

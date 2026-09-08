@@ -29,5 +29,6 @@
 | --- | --- |
 | [技术设计总览](workbench/README.md) | 当前模型、架构决策、授权边界和测试要求 |
 | [动态阶段与全局上下文](workbench/td-11-dynamic-stages-global-context.md) | 管理端 Capability 来源、Stage 草稿/发布/停用、创建快照与全局文档上下文 |
+| [阶段 Agent 基线与开发流程方案](designs/workbench-agent-baselines-and-development-flow.md) | 待评审草案：需求确认后启动技术设计、成果版本、交接事务与自动化演进 |
 
 `workbench/` 只保留仍约束当前实现或未完成能力的专题设计。任何历史测试数量都不能替代当前工作树的重新验证。

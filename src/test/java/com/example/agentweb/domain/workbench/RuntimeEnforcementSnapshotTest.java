@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * @since 2026-08-01
  */
 class RuntimeEnforcementSnapshotTest {
+
+    private static final String SELECTION_HASH = repeat('a');
 
     @Test
     void repositoryScopeFactsShouldExposeExactFrozenReadAndWriteAccess() {
@@ -44,6 +47,9 @@ class RuntimeEnforcementSnapshotTest {
                 facts.get(1).getAccess());
         assertThrows(UnsupportedOperationException.class,
                 () -> facts.clear());
+        assertEquals(RuntimeEnforcementSnapshot.SCHEMA_V1, snapshot.getSchema());
+        assertNull(snapshot.getRuntimeSelectionHash());
+        assertFalse(snapshot.requiresPersistedRuntimeSelection());
     }
 
     @Test
@@ -56,6 +62,42 @@ class RuntimeEnforcementSnapshotTest {
 
         assertThrows(IllegalStateException.class,
                 () -> snapshot.repositoryScopeFacts(another));
+    }
+
+    @Test
+    void forRunShouldFreezeRuntimeSelectionHashAsSchemaV2() {
+        RepositoryScope scope = scope("agent-web", "agent-web");
+        RuntimeEnforcementSnapshot snapshot =
+                RuntimeEnforcementSnapshot.forRun(
+                        "CODEX", "0.42.0", scope.getScopeHash(),
+                        "agent-web", RunMode.DISCUSS_READ_ONLY,
+                        Collections.emptyList(), 1800L, 8_388_608L,
+                        SELECTION_HASH);
+
+        assertEquals(RuntimeEnforcementSnapshot.SCHEMA_V2, snapshot.getSchema());
+        assertEquals(SELECTION_HASH, snapshot.getRuntimeSelectionHash());
+        assertTrue(snapshot.requiresPersistedRuntimeSelection());
+        snapshot.requireRuntimeSelectionHash(SELECTION_HASH);
+        assertThrows(IllegalStateException.class,
+                () -> snapshot.requireRuntimeSelectionHash(repeat('b')));
+    }
+
+    @Test
+    void restoreShouldTreatMissingSchemaAsV1WithoutSelectionHash() {
+        RepositoryScope scope = scope("agent-web", "agent-web");
+        RuntimeEnforcementSnapshot restored = RuntimeEnforcementSnapshot.restore(
+                null, "CODEX", "0.42.0", scope.getScopeHash(), "agent-web",
+                RunMode.DISCUSS_READ_ONLY, Collections.emptyList(),
+                1800L, 8_388_608L, null);
+
+        assertEquals(RuntimeEnforcementSnapshot.SCHEMA_V1, restored.getSchema());
+        assertFalse(restored.requiresPersistedRuntimeSelection());
+        assertThrows(IllegalArgumentException.class,
+                () -> RuntimeEnforcementSnapshot.restore(
+                        RuntimeEnforcementSnapshot.SCHEMA_V1, "CODEX", "0.42.0",
+                        scope.getScopeHash(), "agent-web",
+                        RunMode.DISCUSS_READ_ONLY, Collections.emptyList(),
+                        1800L, 8_388_608L, SELECTION_HASH));
     }
 
     private static RepositoryScope scope(

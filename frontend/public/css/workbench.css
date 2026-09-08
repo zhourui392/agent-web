@@ -313,6 +313,7 @@ input {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.workbench-conversation-column,
 .workbench-conversation-panel,
 .workbench-document-panel {
   display: flex;
@@ -320,6 +321,18 @@ input {
   min-width: 0;
   min-height: 0;
   padding: 20px;
+}
+
+.workbench-conversation-column {
+  gap: 8px;
+  padding: 12px 14px;
+  overflow: auto;
+}
+
+.workbench-conversation-column .workbench-conversation-panel {
+  flex: 1;
+  min-height: 280px;
+  padding: 0;
 }
 
 .workbench-conversation-panel {

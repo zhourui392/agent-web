@@ -1,5 +1,8 @@
 package com.example.agentweb.app.workbench.run;
 
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
+import com.example.agentweb.app.workbench.delivery.PendingStageRunInput;
 import com.example.agentweb.domain.workbench.VerifiedWorkbenchStageRunAttachmentSet;
 import com.example.agentweb.domain.workbench.WorkbenchStageRunSnapshot;
 import com.example.agentweb.domain.workbench.WorkbenchRunPromptPayload;
@@ -22,13 +25,17 @@ public final class PreparedWorkbenchStageRun {
     private final WorkspaceSnapshot workspaceSnapshot;
     private final WorkbenchRunPromptPayload promptPayload;
     private final VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments;
+    private final RuntimeSelection runtimeSelection;
+    private final PendingStageRunInput pendingStageRunInput;
 
     private PreparedWorkbenchStageRun(
             SubmitWorkbenchStageRunCommand command,
             WorkbenchStageRunSnapshot snapshot,
             WorkspaceSnapshot workspaceSnapshot,
             WorkbenchRunPromptPayload promptPayload,
-            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments) {
+            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
+            RuntimeSelection runtimeSelection,
+            PendingStageRunInput pendingStageRunInput) {
         this.command = Objects.requireNonNull(command, "command");
         this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
         this.workspaceSnapshot = Objects.requireNonNull(
@@ -37,6 +44,9 @@ public final class PreparedWorkbenchStageRun {
                 promptPayload, "promptPayload");
         this.verifiedAttachments = Objects.requireNonNull(
                 verifiedAttachments, "verifiedAttachments");
+        this.runtimeSelection = Objects.requireNonNull(
+                runtimeSelection, "runtimeSelection");
+        this.pendingStageRunInput = pendingStageRunInput;
         snapshot.requireReplay(
                 command.getWorkbenchId(),
                 command.getStageInstanceIdentifier(),
@@ -50,6 +60,18 @@ public final class PreparedWorkbenchStageRun {
             throw new IllegalArgumentException(
                     "prepared Dynamic Stage attachments do not match Snapshot");
         }
+        snapshot.getRuntimeEnforcement().requireRuntimeSelectionHash(
+                runtimeSelection.canonicalSelectionHash());
+        if (!runtimeSelection.getAgentType().name().equals(
+                snapshot.getRuntimeEnforcement().getRuntime())
+                || runtimeSelection.getRuntimeVersionPolicy().getMode()
+                != RuntimeVersionPolicy.Mode.EXACT
+                || !runtimeSelection.getRuntimeVersionPolicy().exactVersion()
+                .orElse("").equals(
+                        snapshot.getRuntimeEnforcement().getRuntimeVersion())) {
+            throw new IllegalArgumentException(
+                    "prepared RuntimeSelection does not match runtime enforcement");
+        }
     }
 
     public static PreparedWorkbenchStageRun of(
@@ -57,9 +79,23 @@ public final class PreparedWorkbenchStageRun {
             WorkbenchStageRunSnapshot snapshot,
             WorkspaceSnapshot workspaceSnapshot,
             WorkbenchRunPromptPayload promptPayload,
-            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments) {
+            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
+            RuntimeSelection runtimeSelection) {
+        return of(command, snapshot, workspaceSnapshot, promptPayload,
+                verifiedAttachments, runtimeSelection, null);
+    }
+
+    public static PreparedWorkbenchStageRun of(
+            SubmitWorkbenchStageRunCommand command,
+            WorkbenchStageRunSnapshot snapshot,
+            WorkspaceSnapshot workspaceSnapshot,
+            WorkbenchRunPromptPayload promptPayload,
+            VerifiedWorkbenchStageRunAttachmentSet verifiedAttachments,
+            RuntimeSelection runtimeSelection,
+            PendingStageRunInput pendingStageRunInput) {
         return new PreparedWorkbenchStageRun(
                 command, snapshot, workspaceSnapshot,
-                promptPayload, verifiedAttachments);
+                promptPayload, verifiedAttachments, runtimeSelection,
+                pendingStageRunInput);
     }
 }

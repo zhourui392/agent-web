@@ -100,21 +100,30 @@ class WorkbenchDynamicStageTest {
         // When / Then
         assertThrows(IllegalStateException.class,
                 () -> WorkbenchStageSnapshot.restore(
+                        WorkbenchStageSnapshot.HASH_SCHEMA_V2,
                         revision.getDefinitionIdentifier(), revision.getRevisionNumber(),
-                        revision.getDefinitionHash(), revision.getSequenceNumber(),
+                        revision.getHashSchema(), revision.getDefinitionHash(),
+                        revision.getSequenceNumber(),
                         revision.getDisplayName(), revision.getDescription(),
                         revision.getStageRules(), revision.getAllowedRunModes(),
                         revision.getCommandReferences(), revision.getSkillReferences(),
                         revision.getMcpServerReferences(),
+                        revision.getExecutionDefaults(),
+                        revision.getDeliveryContract(),
                         WorkbenchDomainFixtures.repeat('f')));
         assertEquals(snapshot.getSnapshotHash(),
                 WorkbenchStageSnapshot.restore(
+                        WorkbenchStageSnapshot.HASH_SCHEMA_V2,
                         revision.getDefinitionIdentifier(), revision.getRevisionNumber(),
-                        revision.getDefinitionHash(), revision.getSequenceNumber(),
+                        revision.getHashSchema(), revision.getDefinitionHash(),
+                        revision.getSequenceNumber(),
                         revision.getDisplayName(), revision.getDescription(),
                         revision.getStageRules(), revision.getAllowedRunModes(),
                         revision.getCommandReferences(), revision.getSkillReferences(),
-                        revision.getMcpServerReferences(), snapshot.getSnapshotHash())
+                        revision.getMcpServerReferences(),
+                        revision.getExecutionDefaults(),
+                        revision.getDeliveryContract(),
+                        snapshot.getSnapshotHash())
                         .getSnapshotHash());
     }
 

@@ -5,12 +5,16 @@ import com.example.agentweb.app.runtime.port.RuntimeLimits;
 import com.example.agentweb.app.runtime.port.RuntimePreflightGateway;
 import com.example.agentweb.app.runtime.port.RuntimePreflightReport;
 import com.example.agentweb.app.runtime.port.RuntimePreflightRequest;
+import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.workbench.WorkspaceSnapshotIdGenerator;
 import com.example.agentweb.app.workbench.document.port.ScopedDocumentGateway;
 import com.example.agentweb.app.workbench.port.WorkbenchTelemetry;
 import com.example.agentweb.app.workbench.port.WorkspaceDevelopmentContextGateway;
 import com.example.agentweb.app.workbench.port.WorkspaceSnapshotGateway;
+import com.example.agentweb.app.workbench.delivery.PendingStageRunInput;
 import com.example.agentweb.domain.capability.RejectedCapability;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.capability.ResolvedMcpServerBinding;
@@ -40,9 +44,16 @@ import com.example.agentweb.domain.workbench.WorkbenchStageUploadedConversationA
 import com.example.agentweb.domain.workbench.UploadedAttachmentContentSignature;
 import com.example.agentweb.domain.workbench.UploadedAttachmentPolicy;
 import com.example.agentweb.domain.workbench.WorkspaceDevelopmentContext;
+import com.example.agentweb.domain.workbench.context.ManagedArtifactContextReference;
+import com.example.agentweb.domain.workbench.context.RepositoryFileContextReference;
+import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentContentState;
+import com.example.agentweb.domain.workbench.context.WorkbenchContextDocumentSnapshot;
 import com.example.agentweb.domain.workbench.context.WorkbenchContextManifest;
+import com.example.agentweb.domain.workbench.delivery.BoundStageInputContent;
 import com.example.agentweb.domain.workbench.stage.ResolvedStageCapabilities;
 import com.example.agentweb.domain.workbench.stage.StageCatalogEditor;
+import com.example.agentweb.domain.workbench.stage.StageDeliveryContract;
+import com.example.agentweb.domain.workbench.stage.StageExecutionDefaults;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageCapabilityResolver;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageCatalog;
 import com.example.agentweb.domain.workbench.stage.WorkbenchStageDraftContent;
@@ -67,8 +78,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -79,8 +92,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -117,10 +133,15 @@ class WorkbenchStageRunPreparationServiceTest {
     @Mock private WorkbenchStageUploadedConversationAttachmentRepository
             stageAttachmentRepository;
     @Mock private RuntimePreflightGateway preflightGateway;
+    @Mock private RuntimeProfileSelector profileSelector;
     @Mock private ChatRunIdGenerator runIdGenerator;
     @Mock private WorkbenchTelemetry telemetry;
     @Mock private WorkbenchRunPreparationSettings settings;
     @Mock private Clock clock;
+    @Mock private com.example.agentweb.domain.workbench.delivery.StageRunInputRepository
+            stageRunInputRepository;
+    @Mock private com.example.agentweb.domain.workbench.delivery
+            .WorkbenchContextRevisionRepository revisionRepository;
 
     @InjectMocks
     private WorkbenchStageRunPreparationService service;
@@ -182,6 +203,19 @@ class WorkbenchStageRunPreparationServiceTest {
         assertTrue(prepared.getSnapshot().getPromptParts().stream()
                 .anyMatch(part -> WorkbenchPromptPartType.STAGE_HISTORY.name()
                         .equals(part.getType())));
+        assertEquals(AgentType.CODEX,
+                prepared.getRuntimeSelection().getAgentType());
+        assertEquals(RuntimeVersionPolicy.Mode.EXACT,
+                prepared.getRuntimeSelection().getRuntimeVersionPolicy()
+                        .getMode());
+        assertEquals("0.42.0", prepared.getRuntimeSelection()
+                .getRuntimeVersionPolicy().exactVersion().orElseThrow());
+        assertEquals(
+                prepared.getRuntimeSelection().canonicalSelectionHash(),
+                prepared.getSnapshot().getRuntimeEnforcement()
+                        .getRuntimeSelectionHash());
+        assertTrue(prepared.getSnapshot().getRuntimeEnforcement()
+                .requiresPersistedRuntimeSelection());
 
         ArgumentCaptor<RuntimePreflightRequest> preflightRequest =
                 ArgumentCaptor.forClass(RuntimePreflightRequest.class);
@@ -190,7 +224,205 @@ class WorkbenchStageRunPreparationServiceTest {
                 preflightRequest.getValue().getCapabilityBinding());
         assertEquals(SandboxMode.READ_ONLY, preflightRequest.getValue()
                 .getWorkspaceLayout().getSandboxMode());
+        assertEquals(AgentType.CODEX, preflightRequest.getValue()
+                .getRuntimeSelection().getAgentType());
+        assertEquals(RuntimeVersionPolicy.Mode.CONFIGURED,
+                preflightRequest.getValue().getRuntimeSelection()
+                        .getRuntimeVersionPolicy().getMode());
         verify(telemetry).capabilityResolution("SUCCESS");
+        verify(profileSelector, never()).selection(
+                any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void should_CallProfileSelectorOnce_When_ProfilesConfigured() {
+        stubSuccessPath();
+        RuntimeSelection selected = new RuntimeSelection(
+                "codex-default", AgentType.CODEX,
+                "https://api.example/v1", "gpt-5", "high", "cloud",
+                RuntimeVersionPolicy.configured());
+        when(profileSelector.hasProfiles(AgentType.CODEX)).thenReturn(true);
+        when(profileSelector.selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                isNull(), isNull(), isNull())).thenReturn(selected);
+
+        PreparedWorkbenchStageRun prepared = service.prepare(OWNER, command);
+
+        verify(profileSelector, times(1)).selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                isNull(), isNull(), isNull());
+        assertEquals("codex-default",
+                prepared.getRuntimeSelection().getProfileId());
+        assertEquals("gpt-5", prepared.getRuntimeSelection().getModel());
+        assertEquals("0.42.0", prepared.getRuntimeSelection()
+                .getRuntimeVersionPolicy().exactVersion().orElseThrow());
+        assertEquals(
+                prepared.getRuntimeSelection().canonicalSelectionHash(),
+                prepared.getSnapshot().getRuntimeEnforcement()
+                        .getRuntimeSelectionHash());
+    }
+
+    @Test
+    void should_MergeStageExecutionDefaults_When_CommandRuntimeFieldsBlank() {
+        stageSnapshot = stageSnapshotWithExecutionDefaults(
+                StageExecutionDefaults.of(
+                        RunMode.DISCUSS_READ_ONLY, "stage-profile",
+                        "stage-model", "medium"));
+        capabilityResolution = capabilityResolution();
+        workbench = workbench();
+        command = new SubmitWorkbenchStageRunCommand(
+                WORKBENCH_ID, STAGE_INSTANCE_ID, workbench.getVersion(),
+                "stage-submission-defaults", "Finish the design.",
+                RunMode.DISCUSS_READ_ONLY, Collections.emptyList());
+        stubSuccessPath();
+        RuntimeSelection selected = new RuntimeSelection(
+                "stage-profile", AgentType.CODEX,
+                "https://api.example/v1", "stage-model", "medium", "cloud",
+                RuntimeVersionPolicy.configured());
+        when(profileSelector.selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                eq("stage-profile"), eq("stage-model"), eq("medium")))
+                .thenReturn(selected);
+
+        PreparedWorkbenchStageRun prepared = service.prepare(OWNER, command);
+
+        verify(profileSelector).selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                eq("stage-profile"), eq("stage-model"), eq("medium"));
+        assertEquals("stage-profile",
+                prepared.getRuntimeSelection().getProfileId());
+        assertEquals("stage-model", prepared.getRuntimeSelection().getModel());
+    }
+
+    @Test
+    void should_PreferExplicitCommandRuntime_When_StageDefaultsPresent() {
+        stageSnapshot = stageSnapshotWithExecutionDefaults(
+                StageExecutionDefaults.of(
+                        RunMode.DISCUSS_READ_ONLY, "stage-profile",
+                        "stage-model", "medium"));
+        capabilityResolution = capabilityResolution();
+        workbench = workbench();
+        command = new SubmitWorkbenchStageRunCommand(
+                WORKBENCH_ID, STAGE_INSTANCE_ID, workbench.getVersion(),
+                "stage-submission-override", "Finish the design.",
+                RunMode.DISCUSS_READ_ONLY, Collections.emptyList(),
+                "request-profile", "request-model", "high");
+        stubSuccessPath();
+        RuntimeSelection selected = new RuntimeSelection(
+                "request-profile", AgentType.CODEX,
+                "https://api.example/v1", "request-model", "high", "cloud",
+                RuntimeVersionPolicy.configured());
+        when(profileSelector.selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                eq("request-profile"), eq("request-model"), eq("high")))
+                .thenReturn(selected);
+
+        PreparedWorkbenchStageRun prepared = service.prepare(OWNER, command);
+
+        verify(profileSelector).selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                eq("request-profile"), eq("request-model"), eq("high"));
+        assertEquals("request-profile",
+                prepared.getRuntimeSelection().getProfileId());
+    }
+
+    @Test
+    void should_FreezePreparedSelectionFingerprint_AgainstPreflightAndSnapshot_T3() {
+        stubSuccessPath();
+        when(profileSelector.hasProfiles(AgentType.CODEX)).thenReturn(true);
+        RuntimeSelection selected = new RuntimeSelection(
+                "codex-default", AgentType.CODEX,
+                "https://api.example/v1", "gpt-5", "high", "cloud",
+                RuntimeVersionPolicy.configured());
+        when(profileSelector.selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                isNull(), isNull(), isNull())).thenReturn(selected);
+
+        PreparedWorkbenchStageRun prepared = service.prepare(OWNER, command);
+
+        ArgumentCaptor<RuntimePreflightRequest> preflightRequest =
+                ArgumentCaptor.forClass(RuntimePreflightRequest.class);
+        verify(preflightGateway).inspect(preflightRequest.capture());
+        verify(profileSelector, times(1)).selection(
+                eq(AgentType.CODEX), any(), eq(RunMode.DISCUSS_READ_ONLY),
+                isNull(), isNull(), isNull());
+        assertEquals(
+                selected.selectionFingerprint(),
+                preflightRequest.getValue().getRuntimeSelection()
+                        .selectionFingerprint());
+        assertEquals(
+                prepared.getRuntimeSelection().canonicalSelectionHash(),
+                prepared.getSnapshot().getRuntimeEnforcement()
+                        .getRuntimeSelectionHash());
+        assertEquals("0.42.0", prepared.getRuntimeSelection()
+                .getRuntimeVersionPolicy().exactVersion().orElseThrow());
+        assertEquals(RuntimeVersionPolicy.Mode.EXACT,
+                prepared.getRuntimeSelection().getRuntimeVersionPolicy()
+                        .getMode());
+    }
+
+    @Test
+    void should_BindFixedRevision_ExcludeCatalogV2KeepOtherDocs_T19() {
+        stageSnapshot = stageSnapshotWithDeliveryContract(
+                StageDeliveryContract.of(
+                        StageDeliveryContract.REQUIREMENTS_V1,
+                        StageDeliveryContract.TECHNICAL_DESIGN_V1));
+        capabilityResolution = capabilityResolution();
+        workbench = workbench();
+        command = new SubmitWorkbenchStageRunCommand(
+                WORKBENCH_ID, STAGE_INSTANCE_ID, workbench.getVersion(),
+                "stage-submission-bound", "Design from requirements.",
+                RunMode.DISCUSS_READ_ONLY, Collections.emptyList());
+        String documentHash = repeat('a');
+        WorkbenchContextDocumentSnapshot catalogV2 =
+                new WorkbenchContextDocumentSnapshot(
+                        "req-v2", "stage-requirements", "run-req-2",
+                        "需求 v2", "目录中的更新版本",
+                        ManagedArtifactContextReference.of("art-req", 2L),
+                        documentHash,
+                        WorkbenchContextDocumentContentState.CURRENT);
+        WorkbenchContextDocumentSnapshot otherFile =
+                new WorkbenchContextDocumentSnapshot(
+                        "shared-file", "stage-analysis", null,
+                        "共享资料", "另一份文件资料",
+                        RepositoryFileContextReference.of(
+                                "agent-web", "docs/shared.md"),
+                        documentHash,
+                        WorkbenchContextDocumentContentState.CURRENT);
+        List<WorkbenchContextDocumentSnapshot> catalog =
+                Arrays.asList(catalogV2, otherFile);
+        contextManifest = WorkbenchContextManifest.freeze(
+                WORKBENCH_ID, 7L,
+                WorkbenchContextManifest.hashV2(7L, catalog),
+                catalog,
+                WorkbenchContextManifest.promptFor(7L, catalog));
+        stubSuccessPath();
+
+        BoundStageInputContent boundV1 = BoundStageInputContent.of(
+                "art-req", 1L, CanonicalHashing.sha256("requirements-v1"),
+                StageDeliveryContract.REQUIREMENTS_V1, "Requirements v1",
+                "{\"goal\":\"v1-only\"}", "# Requirements v1");
+        PendingStageRunInput pending = new PendingStageRunInput(
+                boundV1, STAGE_INSTANCE_ID, 1L, "handoff-bound-1");
+
+        PreparedWorkbenchStageRun prepared =
+                service.prepare(OWNER, command, pending);
+
+        String finalPrompt = prepared.getPromptPayload().getFinalPrompt();
+        assertTrue(finalPrompt.contains("## BOUND_STAGE_INPUT"));
+        assertTrue(finalPrompt.contains("revision=1"));
+        assertTrue(finalPrompt.contains("{\"goal\":\"v1-only\"}"));
+        assertTrue(!finalPrompt.contains("需求 v2"));
+        assertTrue(finalPrompt.contains("共享资料"));
+        assertEquals(1, prepared.getSnapshot().getContextDocumentReferences()
+                .size());
+        assertEquals("shared-file",
+                prepared.getSnapshot().getContextDocumentReferences()
+                        .get(0).getContextDocumentIdentifier());
+        verify(stageRunInputRepository, never()).findByGeneration(
+                any(), any(), any(Long.class));
+        verify(revisionRepository, never()).find(any(), any(), any(Long.class));
+        verify(documentGateway, never()).readContent(any(), any());
     }
 
     @Test
@@ -286,12 +518,17 @@ class WorkbenchStageRunPreparationServiceTest {
         when(snapshotGateway.capture(
                 eq("run-snapshot-1"), same(repositoryScope), any()))
                 .thenReturn(workspaceSnapshot);
-        when(preflightGateway.inspect(any())).thenReturn(
-                new RuntimePreflightReport(
-                        AgentType.CODEX, "0.42.0",
-                        "codex-workbench-stage@1", SandboxMode.READ_ONLY,
-                        1, 0,
-                        capabilityResolution.getBinding().getBindingHash()));
+        org.mockito.Mockito.lenient().when(
+                profileSelector.hasProfiles(AgentType.CODEX)).thenReturn(false);
+        doAnswer(invocation -> {
+            RuntimePreflightRequest request = invocation.getArgument(0);
+            return new RuntimePreflightReport(
+                    AgentType.CODEX, "0.42.0",
+                    "codex-workbench-stage@1", SandboxMode.READ_ONLY,
+                    1, 0,
+                    capabilityResolution.getBinding().getBindingHash(),
+                    request.getRuntimeSelection().selectionFingerprint());
+        }).when(preflightGateway).inspect(any(RuntimePreflightRequest.class));
         when(settings.getRuntimeLimits()).thenReturn(
                 new RuntimeLimits(Duration.ofMinutes(30), 8_388_608L));
         when(runIdGenerator.nextId()).thenReturn(ChatRunId.of(RUN_ID));
@@ -311,16 +548,41 @@ class WorkbenchStageRunPreparationServiceTest {
     }
 
     private WorkbenchStageSnapshot stageSnapshot() {
+        return stageSnapshotWithExecutionDefaults(null);
+    }
+
+    private WorkbenchStageSnapshot stageSnapshotWithExecutionDefaults(
+            StageExecutionDefaults executionDefaults) {
+        return stageSnapshotWithExtras(executionDefaults, null);
+    }
+
+    private WorkbenchStageSnapshot stageSnapshotWithDeliveryContract(
+            StageDeliveryContract deliveryContract) {
+        return stageSnapshotWithExtras(null, deliveryContract);
+    }
+
+    private WorkbenchStageSnapshot stageSnapshotWithExtras(
+            StageExecutionDefaults executionDefaults,
+            StageDeliveryContract deliveryContract) {
         WorkbenchStageCatalog catalog = WorkbenchStageCatalog.empty();
         StageCatalogEditor administrator =
                 StageCatalogEditor.create("admin-1", "Admin");
-        catalog.createDraft("solution-design",
-                WorkbenchStageDraftContent.create(
+        WorkbenchStageDraftContent draft =
+                executionDefaults == null && deliveryContract == null
+                ? WorkbenchStageDraftContent.create(
                         20, "方案设计", "完成完整方案",
                         "Keep Dynamic Stage facts exact.",
                         Set.of(RunMode.DISCUSS_READ_ONLY),
                         Collections.emptyList(), Collections.emptyList(),
-                        Collections.emptyList()), administrator, NOW);
+                        Collections.emptyList())
+                : WorkbenchStageDraftContent.create(
+                        20, "方案设计", "完成完整方案",
+                        "Keep Dynamic Stage facts exact.",
+                        Set.of(RunMode.DISCUSS_READ_ONLY),
+                        Collections.emptyList(), Collections.emptyList(),
+                        Collections.emptyList(),
+                        executionDefaults, deliveryContract);
+        catalog.createDraft("solution-design", draft, administrator, NOW);
         return WorkbenchStageSnapshot.fromPublishedRevision(
                 catalog.publishDraft(
                         "solution-design", catalog.getCatalogVersion(), 1L,
