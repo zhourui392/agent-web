@@ -244,6 +244,9 @@ agent:
     chat-enabled: ${AGENT_COMMON_RUNTIME_CHAT_ENABLED:true}
     codex-command: ${CODEX_CMD:codex}
     sandbox-bypass: ${CODEX_SANDBOX_BYPASS:true}
+    # 允许可读仓库根存在 .codex/config.toml 或 .codex/rules（仓库级 Runtime 配置）。
+    # 默认 false 拒绝启动；仅本机可信工作区按需开启，公网部署必须保持门禁。
+    repository-runtime-configuration-allowed: ${AGENT_RUNTIME_REPOSITORY_CONFIGURATION_ALLOWED:false}
     temp-root: ${AGENT_COMMON_RUNTIME_TEMP_ROOT:data/runtime}
     compatibility-matrix-version: m0-2026-07-22
     version-probe-timeout-seconds: 5

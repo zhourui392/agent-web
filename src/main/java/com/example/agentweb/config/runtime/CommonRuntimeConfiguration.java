@@ -105,12 +105,16 @@ public class CommonRuntimeConfiguration {
                     attachmentStorageProvider) {
         UploadedConversationAttachmentStorage attachmentStorage =
                 attachmentStorageProvider.getIfAvailable();
+        boolean allowRepositoryRuntimeConfiguration =
+                properties.isRepositoryRuntimeConfigurationAllowed();
         if (attachmentStorage == null) {
             return new RuntimeWorkspaceMaterializer(
-                    Paths.get(properties.getTempRoot()));
+                    Paths.get(properties.getTempRoot()),
+                    allowRepositoryRuntimeConfiguration);
         }
         return new RuntimeWorkspaceMaterializer(
-                Paths.get(properties.getTempRoot()), attachmentStorage);
+                Paths.get(properties.getTempRoot()), attachmentStorage,
+                allowRepositoryRuntimeConfiguration);
     }
 
     @Bean

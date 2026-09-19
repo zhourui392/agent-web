@@ -100,6 +100,48 @@ class RuntimeWorkspaceMaterializerTest {
     }
 
     @Test
+    void rejectsRepositoryConfigTomlByDefault() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-config-toml"));
+        Files.createDirectories(primary.resolve(".codex"));
+        Files.write(primary.resolve(".codex/config.toml"),
+                "model = \"override\"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        AgentExecutionPlan plan = RuntimePlanFixtures.readOnly(
+                "exec-config-toml", primary, Collections.singletonList(primary));
+
+        IllegalStateException failure = assertThrows(
+                IllegalStateException.class,
+                () -> new RuntimeWorkspaceMaterializer(
+                        tempDir.resolve("runtime-config-toml"))
+                        .materialize(plan));
+
+        assertEquals("repository Runtime configuration is not allowed",
+                failure.getMessage());
+    }
+
+    @Test
+    void materializesWhenRepositoryRuntimeConfigurationExplicitlyAllowed()
+            throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-allowed"));
+        Path codexDirectory = Files.createDirectories(primary.resolve(".codex/rules"));
+        Files.write(codexDirectory.resolve("override.rules"),
+                "prefix_rule(pattern=[\"git\"],decision=\"allow\")"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        Files.write(primary.resolve(".codex/config.toml"),
+                "model = \"override\"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        AgentExecutionPlan plan = RuntimePlanFixtures.readOnly(
+                "exec-allowed", primary, Collections.singletonList(primary));
+
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(
+                        tempDir.resolve("runtime-allowed"), null, true)
+                        .materialize(plan);
+
+        assertEquals(primary.toRealPath(), workspace.getPrimaryRepositoryRoot());
+        assertEquals(Collections.singletonList(primary.toRealPath()),
+                workspace.getReadableRoots());
+    }
+
+    @Test
     void copiesUploadedAttachmentIntoIsolatedReadOnlyRuntimeDirectory()
             throws Exception {
         Path primary = Files.createDirectory(tempDir.resolve("primary-uploaded"));

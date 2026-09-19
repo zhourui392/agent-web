@@ -33,17 +33,33 @@ public final class RuntimeWorkspaceMaterializer {
 
     private final Path temporaryRoot;
     private final UploadedConversationAttachmentStorage attachmentStorage;
+    private final boolean repositoryRuntimeConfigurationAllowed;
 
     public RuntimeWorkspaceMaterializer(Path temporaryRoot) {
-        this(temporaryRoot, null);
+        this(temporaryRoot, null, false);
     }
 
     public RuntimeWorkspaceMaterializer(
             Path temporaryRoot,
             UploadedConversationAttachmentStorage attachmentStorage) {
+        this(temporaryRoot, attachmentStorage, false);
+    }
+
+    public RuntimeWorkspaceMaterializer(
+            Path temporaryRoot,
+            boolean repositoryRuntimeConfigurationAllowed) {
+        this(temporaryRoot, null, repositoryRuntimeConfigurationAllowed);
+    }
+
+    public RuntimeWorkspaceMaterializer(
+            Path temporaryRoot,
+            UploadedConversationAttachmentStorage attachmentStorage,
+            boolean repositoryRuntimeConfigurationAllowed) {
         this.temporaryRoot = Objects.requireNonNull(temporaryRoot, "temporaryRoot")
                 .toAbsolutePath().normalize();
         this.attachmentStorage = attachmentStorage;
+        this.repositoryRuntimeConfigurationAllowed =
+                repositoryRuntimeConfigurationAllowed;
     }
 
     public MaterializedWorkspace materialize(AgentExecutionPlan plan) {
@@ -63,7 +79,9 @@ public final class RuntimeWorkspaceMaterializer {
             throw new IllegalStateException(
                     "materialized writable roots exceed readable repositories");
         }
-        requireNoRepositoryRuntimeConfiguration(readable);
+        if (!repositoryRuntimeConfigurationAllowed) {
+            requireNoRepositoryRuntimeConfiguration(readable);
+        }
         Path executionRoot = temporaryRoot.resolve("exec-"
                 + CanonicalHashing.sha256(plan.getExecutionIdentity().getExecutionId())
                 .substring(0, 24));
