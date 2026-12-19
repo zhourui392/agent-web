@@ -25,6 +25,7 @@ import com.example.agentweb.domain.chatrun.ChatRunRepository;
 import com.example.agentweb.domain.chatrun.RunSessionOriginPolicy;
 import com.example.agentweb.domain.shared.AgentType;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
@@ -67,6 +68,7 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
     private final SubAgentBatchSubmissionService subAgentBatchSubmissionService;
     private final SubAgentInvocationAppService subAgentInvocationAppService;
     private ChatRunOrchestrationHook orchestrationHook;
+    private ObjectProvider<ChatRunOrchestrationHook> orchestrationHookProvider;
 
     /**
      * Source-compatible legacy construction path. The gateway is intentionally ignored;
@@ -298,18 +300,36 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
     }
 
     /**
-     * Optional orchestration hook notified on immediate lease revocation and parent stop.
+     * Optional orchestration hook setter for direct unit test injection.
      *
      * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
      */
-    @Autowired(required = false)
     public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
         this.orchestrationHook = orchestrationHook;
     }
 
-    private void revokeOrchestrationLease(ChatRunId runId) {
+    /**
+     * Lazily resolves the orchestration hook to avoid startup circular references
+     * between {@code ChatRun} and {@code OrchestrationAppService}.
+     *
+     * @param provider Spring object provider for {@link ChatRunOrchestrationHook}
+     */
+    @Autowired
+    void setOrchestrationHookProvider(ObjectProvider<ChatRunOrchestrationHook> provider) {
+        this.orchestrationHookProvider = provider;
+    }
+
+    private ChatRunOrchestrationHook resolveOrchestrationHook() {
         if (orchestrationHook != null) {
-            orchestrationHook.revokeLeaseImmediately(runId.getValue());
+            return orchestrationHook;
+        }
+        return orchestrationHookProvider == null ? null : orchestrationHookProvider.getIfAvailable();
+    }
+
+    private void revokeOrchestrationLease(ChatRunId runId) {
+        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
+        if (hook != null) {
+            hook.revokeLeaseImmediately(runId.getValue());
         }
     }
 
@@ -326,8 +346,9 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         if (subAgentInvocationAppService != null) {
             subAgentInvocationAppService.stopAll(runId.getValue());
         }
-        if (orchestrationHook != null) {
-            orchestrationHook.onParentStopRequested(runId.getValue());
+        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
+        if (hook != null) {
+            hook.onParentStopRequested(runId.getValue());
         }
         if (!handle.isPresent()) {
             LOG.debug("Runtime handle is not bound yet; launcher will reconcile cancellation, "

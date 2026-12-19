@@ -4,6 +4,8 @@ import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -25,6 +27,7 @@ public final class ChatRunTerminalFinalizer {
     private final ChatRunRuntimeHandleStore handleStore;
     private final ChatRunEventAppender eventAppender;
     private ChatRunOrchestrationHook orchestrationHook;
+    private ObjectProvider<ChatRunOrchestrationHook> orchestrationHookProvider;
 
     public ChatRunTerminalFinalizer(
             ChatRunRuntimeHandleStore handleStore,
@@ -34,13 +37,23 @@ public final class ChatRunTerminalFinalizer {
     }
 
     /**
-     * Optional orchestration hook notified when a run enters a terminal state.
+     * Optional orchestration hook setter for direct unit test injection.
      *
      * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
      */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
         this.orchestrationHook = orchestrationHook;
+    }
+
+    /**
+     * Lazily resolves the orchestration hook to avoid startup circular references
+     * between {@code ChatRunLifecycleService} and {@code OrchestrationAppService}.
+     *
+     * @param provider Spring object provider for {@link ChatRunOrchestrationHook}
+     */
+    @Autowired
+    void setOrchestrationHookProvider(ObjectProvider<ChatRunOrchestrationHook> provider) {
+        this.orchestrationHookProvider = provider;
     }
 
     public void finalizeFirstTerminal(ChatRun run, Instant terminalAt) {
@@ -50,11 +63,19 @@ public final class ChatRunTerminalFinalizer {
         }
         run.requireTerminal();
         handleStore.delete(run.getId());
-        if (orchestrationHook != null) {
-            orchestrationHook.onParentTerminal(run.getId().getValue());
+        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
+        if (hook != null) {
+            hook.onParentTerminal(run.getId().getValue());
         }
         eventAppender.appendToExistingRun(run, Collections.singletonList(
                 new ChatRunEventDraft("terminal", terminalPayload(run))), terminalAt);
+    }
+
+    private ChatRunOrchestrationHook resolveOrchestrationHook() {
+        if (orchestrationHook != null) {
+            return orchestrationHook;
+        }
+        return orchestrationHookProvider == null ? null : orchestrationHookProvider.getIfAvailable();
     }
 
     private String terminalPayload(ChatRun run) {
