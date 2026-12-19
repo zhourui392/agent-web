@@ -1,5 +1,5 @@
 /**
- * Workbench Capability Source 管理 API 客户端。
+ * 聊天能力来源管理 API 客户端。
  *
  * @author alex
  * @since 2026-08-05
@@ -84,7 +84,7 @@ export interface CapabilitySourceApiClient {
 export function createCapabilitySourceApiClient(
   fetchImplementation: CapabilitySourceFetch = globalThis.fetch.bind(globalThis),
 ): CapabilitySourceApiClient {
-  const baseUrl = '/api/admin-settings/workbench/capability-sources';
+  const baseUrl = '/api/admin-settings/capability-sources';
 
   return {
     async find() {
@@ -145,7 +145,7 @@ async function request<T>(
 }
 
 async function apiError(response: Response): Promise<CapabilitySourceApiError> {
-  let code = 'WORKBENCH_CAPABILITY_SOURCE_REQUEST_FAILED';
+  let code = 'CAPABILITY_SOURCE_REQUEST_FAILED';
   let message = `请求失败 (${response.status})`;
   try {
     const body = await response.json() as { code?: string; message?: string };

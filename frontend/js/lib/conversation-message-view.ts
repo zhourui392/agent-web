@@ -1,8 +1,8 @@
 /**
  * 共享对话消息视图合同。
  *
- * Chat 和 Workbench adapter 各自把领域消息映射为 ConversationMessageView，
- * 共享组件只消费此合同，不解释 Chat 或 Workbench 业务状态。
+ * 聊天消息适配为 ConversationMessageView，
+ * 共享组件只消费此合同。
  *
  * @author alex
  * @since 2026-08-04
@@ -17,7 +17,8 @@ export type ConversationSegmentType =
   | 'tool'
   | 'file_change'
   | 'mcp_tool_call'
-  | 'test_progress';
+  | 'test_progress'
+  | 'sub_agent';
 
 /** Segment 展示视图 */
 export interface ConversationSegmentView {
@@ -40,6 +41,12 @@ export interface ConversationSegmentView {
   suiteName?: string;
   testStatus?: string;
   summary?: string;
+  // sub_agent
+  invocationId?: string;
+  displayName?: string;
+  mentionName?: string;
+  revision?: number;
+  publicError?: string | null;
 }
 
 /** 召回视图 */
@@ -92,7 +99,7 @@ export function streamingMessageKey(runId: string | number): string {
 
 // ---- adapter 辅助 ----
 
-/** 角色映射：Chat/Workbench 领域角色 → 共享角色 */
+/** 角色映射：聊天领域角色 → 共享角色 */
 export function toMessageRole(role: string): ConversationMessageRole {
   switch (role) {
     case 'user': return 'USER';

@@ -41,9 +41,11 @@ describe('Admin modes page', () => {
     expect(page).not.toContain('v-html');
   });
 
-  it('routes the main-console manage entry to the admin page with no standalone page left', async () => {
+  it('keeps mode switching in active CLI agent conversations and the mode catalog in admin', async () => {
     const app = await source('frontend/js/App.vue');
 
+    expect(app).toContain('activeSessionId && activeRuntimeAvailable && supportsModeSwitch(agentType)');
+    expect(app).not.toContain(':mode-id="effectiveModeId"');
     expect(app).toContain("window.location.href = '/admin/modes.html'");
     expect(app).not.toContain("'/modes.html'");
     await expect(

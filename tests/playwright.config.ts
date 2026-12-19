@@ -7,7 +7,7 @@ const repoRoot = path.resolve(__dirname, '..');
 mkdirSync(path.join(repoRoot, 'data'), { recursive: true });
 
 // e2e profile 默认是 Windows 配置 (cmd /c echo / .cmd stub),
-// Linux/Mac 必须叠加 e2e-linux 覆盖 cli.{claude,codex}.exec/args.
+// Linux/Mac 必须叠加 e2e-linux 覆盖 cli.codex.exec/args.
 // 注: Node 里 'win32' 是所有 Windows (含 x64) 的统一标识, 没有 'win64'; darwin/linux 走同一分支
 const springProfiles = process.platform === 'win32' ? 'e2e' : 'e2e,e2e-linux';
 // JAVA_HOME 兜底: Spring Boot 3.3 需 JDK21+, 本机默认 JAVA_HOME 可能指向 8/17(win32 曾因此
@@ -37,7 +37,6 @@ export default defineConfig({
   workers: 1,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
   globalSetup: './e2e/global-setup.ts',
-  testIgnore: ['workbench-real.spec.ts'],
 
   use: {
     baseURL: 'http://localhost:5174',

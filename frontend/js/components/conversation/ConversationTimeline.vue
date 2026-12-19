@@ -4,7 +4,7 @@
   提供消息列表的统一布局，支持空状态、加载更早消息和新输出提示 slot。
   当前活动 Run 表现为 Timeline 末尾的一条流式 ASSISTANT 消息。
 
-  不读取 SSE，不判断 Workbench Stage，不操作滚动以外的业务状态。
+  负责消息列表与滚动。
 
   @author alex
   @since 2026-08-04
@@ -25,6 +25,7 @@
       :key="msg.messageKey"
       :view="msg"
       @open-document="ref => $emit('open-document', ref)"
+      @stop-sub-agent="id => $emit('stop-sub-agent', id)"
     >
       <template v-if="$slots['message-actions']" #actions="{ view }">
         <slot name="message-actions" :view="view" />
@@ -49,6 +50,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'scroll-to-bottom'): void;
   (e: 'open-document', ref: { repositoryKey: string; relativePath: string }): void;
+  (e: 'stop-sub-agent', invocationId?: string): void;
 }>();
 
 const container = ref<HTMLElement | null>(null);

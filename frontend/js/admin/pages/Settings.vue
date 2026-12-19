@@ -88,7 +88,7 @@ interface AgentModelsSettings {
   options: string[];
 }
 
-const options = ref<string[]>(['CLAUDE', 'CODEX']);
+const options = ref<string[]>(['CODEX']);
 const form = reactive({
   chatDefaultAgent: '',
   defaultWorkspace: '',

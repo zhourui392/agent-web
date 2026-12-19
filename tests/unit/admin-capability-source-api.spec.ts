@@ -50,14 +50,14 @@ describe('Capability Source admin API', () => {
     await client.update(candidate, 3);
 
     expect(fetchMock.mock.calls[0]).toEqual([
-      '/api/admin-settings/workbench/capability-sources/validation',
+      '/api/admin-settings/capability-sources/validation',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify(candidate),
       }),
     ]);
     expect(fetchMock.mock.calls[1]).toEqual([
-      '/api/admin-settings/workbench/capability-sources',
+      '/api/admin-settings/capability-sources',
       expect.objectContaining({
         method: 'PUT',
         headers: expect.objectContaining({ 'If-Match': '3' }),

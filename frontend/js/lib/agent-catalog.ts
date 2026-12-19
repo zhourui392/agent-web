@@ -68,3 +68,11 @@ export function agentLabel(
   }
   return label;
 }
+
+export function isCliAgent(type: string | null | undefined): boolean {
+  return type === 'CODEX' || type === 'ANTIGRAVITY';
+}
+
+export function supportsModeSwitch(type: string | null | undefined): boolean {
+  return isCliAgent(type);
+}

@@ -191,6 +191,7 @@ describe('Runtime tool event stream projection', () => {
       tool: 'shell',
       callId: 'call-1',
       status: 'SUCCEEDED',
+      durationMs: 18,
       outputContent: 'README.md',
     }));
     const text = agentChunkToStreamJson(JSON.stringify({
@@ -198,11 +199,24 @@ describe('Runtime tool event stream projection', () => {
       content: '完成',
     }));
 
+    expect(parseStreamJson(started)[0]).toMatchObject({ status: 'RUNNING' });
     const segments = parseStreamJson([started, finished, text].join('\n'));
     expect(segments).toHaveLength(2);
-    expect(segments[0]).toMatchObject({ type: 'tool', name: 'shell' });
+    expect(segments[0]).toMatchObject({
+      type: 'tool', name: 'shell', status: 'SUCCEEDED', durationMs: 18,
+    });
     expect(segments[0].content).toContain('README.md');
     expect(segments[1]).toEqual({ type: 'text', content: '完成' });
+  });
+
+  it('shows an output-free completion even when its start was not received', () => {
+    const finished = runtimeToolFinishedToStreamJson(JSON.stringify({
+      tool: 'shell', callId: 'call-2', status: 'FAILED', durationMs: 0,
+    }));
+
+    expect(parseStreamJson(finished)).toEqual([{
+      type: 'tool', name: 'shell', callId: 'call-2', content: '', status: 'FAILED', durationMs: 0,
+    }]);
   });
 
   it('merges a later Claude tool snapshot that supplies the Bash command', () => {
@@ -401,6 +415,19 @@ describe('parseStreamJson', () => {
     expect(segs).toHaveLength(1);
     expect(segs[0].type).toBe('tool');
     expect(segs[0].content).toContain('exit 0');
+  });
+
+  it('restores status from previously persisted Runtime tool results', () => {
+    const raw = [
+      JSON.stringify({ type: 'stream_event', event: { type: 'content_block_start', content_block: {
+        type: 'tool_use', id: 'item_1', name: 'shell',
+      } } }),
+      JSON.stringify({ type: 'user', tool_use_result: 'marker', message: { content: [
+        { type: 'tool_result', tool_use_id: 'item_1', content: 'SUCCEEDED' },
+      ] } }),
+    ].join('\n');
+
+    expect(parseStreamJson(raw)[0]).toMatchObject({ status: 'SUCCEEDED', content: '\nmarker' });
   });
 
   it('无前置 tool 的 tool_result 自成一段 Tool Result', () => {

@@ -11,6 +11,7 @@
  */
 import { ref, reactive, type Ref } from 'vue';
 import { ElMessageBox, ElMessage } from 'element-plus';
+import { isCliAgent } from '../lib/agent-catalog.js';
 
 interface TaskItem {
   id: string;
@@ -18,18 +19,20 @@ interface TaskItem {
   cronExpr: string;
   prompt: string;
   workingDir: string;
+  agentType?: string;
   [key: string]: unknown;
 }
 
 interface FsIntegration {
   currentPath: Ref<string>;
+  defaultAgentType?: Ref<string>;
 }
 
 export function useScheduledTask(fs: FsIntegration): {
   taskList: Ref<TaskItem[]>;
   taskDialogVisible: Ref<boolean>;
   taskEditing: Ref<string | null>;
-  taskForm: { name: string; cronExpr: string; prompt: string; workingDir: string };
+  taskForm: { name: string; cronExpr: string; prompt: string; workingDir: string; agentType: string };
   taskLoading: Ref<boolean>;
   taskManagerVisible: Ref<boolean>;
   loadTasks: () => Promise<void>;
@@ -48,6 +51,7 @@ export function useScheduledTask(fs: FsIntegration): {
     cronExpr: '',
     prompt: '',
     workingDir: '',
+    agentType: 'CODEX',
   });
   const taskLoading = ref(false);
   const taskManagerVisible = ref(false);
@@ -68,12 +72,15 @@ export function useScheduledTask(fs: FsIntegration): {
       taskForm.cronExpr = task.cronExpr;
       taskForm.prompt = task.prompt;
       taskForm.workingDir = task.workingDir;
+      taskForm.agentType = task.agentType && isCliAgent(task.agentType) ? task.agentType : 'CODEX';
     } else {
       taskEditing.value = null;
       taskForm.name = '';
       taskForm.cronExpr = '';
       taskForm.prompt = '';
       taskForm.workingDir = fs.currentPath.value;
+      const preferred = fs.defaultAgentType?.value;
+      taskForm.agentType = preferred && isCliAgent(preferred) ? preferred : 'CODEX';
     }
     taskDialogVisible.value = true;
   };
@@ -86,6 +93,7 @@ export function useScheduledTask(fs: FsIntegration): {
         cronExpr: taskForm.cronExpr,
         prompt: taskForm.prompt,
         workingDir: taskForm.workingDir,
+        agentType: taskForm.agentType,
       });
       const headers = { 'Content-Type': 'application/json' };
       if (taskEditing.value) {

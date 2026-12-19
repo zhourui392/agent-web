@@ -15,12 +15,12 @@
  */
 import {
   ElAlert, ElAside, ElBadge, ElButton, ElCard, ElCheckbox,
-  ElCheckboxGroup, ElCol, ElCollapse, ElCollapseItem,
+  ElCol, ElCollapse, ElCollapseItem,
   ElContainer, ElDatePicker, ElDescriptions,
   ElDescriptionsItem, ElDialog, ElDivider, ElDrawer, ElDropdown, ElDropdownItem,
   ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElImage, ElInput,
   ElInputNumber, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElPopover,
-  ElRadioButton, ElRadioGroup, ElResult, ElRow, ElScrollbar, ElSelect, ElSkeleton,
+  ElRadioButton, ElRadioGroup, ElRow, ElScrollbar, ElSelect,
   ElSwitch, ElTabPane,
   ElTable, ElTableColumn, ElTabs, ElTag, ElTooltip,
   ElUpload, ElLoading,
@@ -29,12 +29,12 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue';
 
 const COMPONENTS = [
   ElAlert, ElAside, ElBadge, ElButton, ElCard, ElCheckbox,
-  ElCheckboxGroup, ElCol, ElCollapse, ElCollapseItem,
+  ElCol, ElCollapse, ElCollapseItem,
   ElContainer, ElDatePicker, ElDescriptions,
   ElDescriptionsItem, ElDialog, ElDivider, ElDrawer, ElDropdown, ElDropdownItem,
   ElDropdownMenu, ElEmpty, ElForm, ElFormItem, ElHeader, ElIcon, ElImage, ElInput,
   ElInputNumber, ElMain, ElMenu, ElMenuItem, ElOption, ElPagination, ElPopover,
-  ElRadioButton, ElRadioGroup, ElResult, ElRow, ElScrollbar, ElSelect, ElSkeleton,
+  ElRadioButton, ElRadioGroup, ElRow, ElScrollbar, ElSelect,
   ElSwitch, ElTabPane,
   ElTable, ElTableColumn, ElTabs, ElTag, ElTooltip,
   ElUpload,
