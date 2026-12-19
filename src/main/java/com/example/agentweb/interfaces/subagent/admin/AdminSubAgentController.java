@@ -123,12 +123,13 @@ public class AdminSubAgentController {
     @PostMapping("/{id}/validate")
     public Map<String, Object> validate(@PathVariable("id") String id) {
         requireAdministrator();
-        appService.validate(id);
+        SubAgentDefinition definition = appService.validate(id);
         Map<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("valid", true);
         response.put("localConfiguration", "PASSED");
         response.put("archivedCapabilities", "PASSED");
-        response.put("gatewayConnection", "NOT_RUN");
+        response.put("agentType", definition.getDraft().getAgentType().name());
+        response.put("runtime", "LOCAL_CLI");
         return response;
     }
 
@@ -191,6 +192,7 @@ public class AdminSubAgentController {
         SubAgentDraftConfig config = definition.getDraft();
         Map<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("id", definition.getId());
+        response.put("agentType", config.getAgentType().name());
         response.put("mentionName", config.getMentionName());
         response.put("displayName", config.getDisplayName());
         response.put("description", config.getDescription());
@@ -200,8 +202,6 @@ public class AdminSubAgentController {
                 ? null : definition.getPublishedRevision().getRevision());
         response.put("configHash", definition.getPublishedRevision() == null
                 ? null : definition.getPublishedRevision().getConfigurationHash());
-        response.put("endpoint", config.getEndpoint());
-        response.put("hasApiKey", config.hasCredentialReference());
         response.put("model", config.getModel());
         response.put("reasoningEffort", config.getReasoningEffort());
         response.put("contextWindowTokens", config.getContextWindowTokens());

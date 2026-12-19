@@ -1,5 +1,6 @@
 package com.example.agentweb.infra.runtime;
 
+import com.example.agentweb.domain.shared.AgentType;
 import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
@@ -28,7 +29,7 @@ public class ProcessEnvironmentSanitizer {
             "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
             "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
             "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
-            "CODEX_HOME", "OPENAI_API_KEY",
+            "CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL",
             "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"
     ));
 
@@ -46,6 +47,32 @@ public class ProcessEnvironmentSanitizer {
                 iterator.remove();
             }
         }
+    }
+
+    /**
+     * 子 agent 直接复用本机已安装的 Codex CLI 环境，仅剥离编排令牌及其他 Provider 凭据。
+     * @param environment 子进程环境变量
+     */
+    public void sanitizeForLocalSubAgent(Map<String, String> environment) {
+        sanitizeForLocalSubAgent(environment, AgentType.CODEX);
+    }
+
+    /**
+     * 子 agent 直接复用本机已安装的指定 CLI 环境，仅剥离编排令牌及其他 Provider 凭据。
+     * @param environment 子进程环境变量
+     * @param agentType 目标运行时类型
+     */
+    public void sanitizeForLocalSubAgent(Map<String, String> environment, AgentType agentType) {
+        sanitize(environment);
+        environment.remove("AGENT_WEB_ORCH_TOKEN");
+        if (agentType == AgentType.ANTIGRAVITY) {
+            environment.remove("OPENAI_API_KEY");
+            environment.remove("OPENAI_BASE_URL");
+            environment.remove("CODEX_HOME");
+            return;
+        }
+        environment.remove("GEMINI_API_KEY");
+        environment.remove("GOOGLE_GEMINI_BASE_URL");
     }
 
     /**

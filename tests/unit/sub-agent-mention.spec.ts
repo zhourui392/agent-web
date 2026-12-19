@@ -3,6 +3,7 @@ import {
   addSubAgentTarget,
   filterSubAgentOptions,
   findTrailingMention,
+  formatSubAgentRuntimeSummary,
   removeSubAgentTarget,
   removeTrailingMention,
   type SubAgentOption,
@@ -26,5 +27,28 @@ describe('sub-agent mention interaction', () => {
     const duplicate = addSubAgentTarget(first, options[0]);
     expect(duplicate).toEqual(first);
     expect(removeSubAgentTarget(duplicate, 'a')).toEqual([]);
+  });
+
+  it('formats runtime summary with fallback to Codex defaults', () => {
+    expect(formatSubAgentRuntimeSummary({ model: 'gpt-5', reasoningEffort: 'high' }))
+      .toBe('gpt-5 · high');
+    expect(formatSubAgentRuntimeSummary({ model: 'gpt-5', reasoningEffort: '' }))
+      .toBe('gpt-5');
+    expect(formatSubAgentRuntimeSummary({ model: '', reasoningEffort: 'low' }))
+      .toBe('默认模型 · low');
+    expect(formatSubAgentRuntimeSummary({ model: '  ', reasoningEffort: '' }))
+      .toBe('Codex 默认');
+    expect(formatSubAgentRuntimeSummary({ agentType: 'ANTIGRAVITY', model: '', reasoningEffort: '' }))
+      .toBe('Antigravity 默认');
+    expect(formatSubAgentRuntimeSummary({
+      agentType: 'ANTIGRAVITY',
+      model: 'gemini-4-neon-high',
+      reasoningEffort: 'high',
+    })).toBe('Antigravity · gemini-4-neon-high · high');
+    expect(formatSubAgentRuntimeSummary({
+      agentType: 'ANTIGRAVITY',
+      model: 'gemini-4-neon-high',
+      reasoningEffort: '',
+    })).toBe('Antigravity · gemini-4-neon-high');
   });
 });

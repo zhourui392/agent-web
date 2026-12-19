@@ -10,6 +10,8 @@ export interface SubAgentTarget {
 }
 
 export interface SubAgentOption extends SubAgentTarget {
+  agentType?: 'CODEX' | 'ANTIGRAVITY';
+  engine?: string;
   mentionName: string;
   displayName: string;
   description?: string;
@@ -64,4 +66,21 @@ export function removeSubAgentTarget(
   agentId: string,
 ): SubAgentTarget[] {
   return targets.filter(target => target.agentId !== agentId);
+}
+
+export function formatSubAgentRuntimeSummary(
+  option: Pick<SubAgentOption, 'agentType' | 'model' | 'reasoningEffort'>,
+): string {
+  const model = (option.model || '').trim();
+  const effort = (option.reasoningEffort || '').trim();
+  if (option.agentType === 'ANTIGRAVITY') {
+    if (model && effort) return `Antigravity · ${model} · ${effort}`;
+    if (model) return `Antigravity · ${model}`;
+    if (effort) return `Antigravity · 默认模型 · ${effort}`;
+    return 'Antigravity 默认';
+  }
+  if (model && effort) return `${model} · ${effort}`;
+  if (model) return model;
+  if (effort) return `默认模型 · ${effort}`;
+  return 'Codex 默认';
 }

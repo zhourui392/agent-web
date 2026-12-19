@@ -6,7 +6,6 @@ import com.example.agentweb.domain.capability.McpServerDefinition;
 import com.example.agentweb.domain.capability.SkillCatalog;
 import com.example.agentweb.domain.capability.SkillDependency;
 import com.example.agentweb.domain.capability.SkillPackage;
-import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentCapabilitySelection;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import org.springframework.stereotype.Component;
@@ -72,12 +71,13 @@ public class SubAgentCapabilityPublisher {
             resolvedSkills.add(selection.withArtifactHash(skill.getPackageHash()));
         }
         List<SubAgentCapabilitySelection> resolvedMcp = new ArrayList<SubAgentCapabilitySelection>();
+        String runtimeName = config.getAgentType().name();
         for (SubAgentCapabilitySelection selection : config.getMcpServers()) {
             McpServerDefinition definition = findMcp(selection);
-            if (!definition.getCompatibleRuntimes().contains(AgentType.CODEX.name())
+            if (!definition.getCompatibleRuntimes().contains(runtimeName)
                     || definition.hasUnsupportedResourceCapability()) {
                 throw new IllegalArgumentException(
-                        "sub-agent MCP is incompatible with Codex CLI: "
+                        "sub-agent MCP is incompatible with " + runtimeName + ": "
                                 + selection.getIdentifier());
             }
             artifactRegistry.archiveMcpServer(definition);
@@ -91,6 +91,7 @@ public class SubAgentCapabilityPublisher {
 
     private Map<String, SkillPackage> resolveSkills(SubAgentDraftConfig config) {
         Map<String, SkillPackage> result = new HashMap<String, SkillPackage>();
+        String runtimeName = config.getAgentType().name();
         for (SubAgentCapabilitySelection selection : config.getSkills()) {
             SkillPackage skill = skillCatalog.discover().stream()
                     .filter(value -> value.getManifest().getId().equals(selection.getIdentifier())
@@ -98,9 +99,9 @@ public class SubAgentCapabilityPublisher {
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException(
                             "sub-agent Skill is unavailable: " + selection.getIdentifier()));
-            if (!skill.getManifest().getCompatibleRuntimes().contains(AgentType.CODEX.name())) {
+            if (!skill.getManifest().getCompatibleRuntimes().contains(runtimeName)) {
                 throw new IllegalArgumentException(
-                        "sub-agent Skill is incompatible with Codex CLI: "
+                        "sub-agent Skill is incompatible with " + runtimeName + ": "
                                 + selection.getIdentifier());
             }
             result.put(selection.getIdentifier(), skill);

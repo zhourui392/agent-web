@@ -1,6 +1,7 @@
 package com.example.agentweb.infra.subagent;
 
 import com.example.agentweb.app.subagent.SubAgentSnapshotCodec;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentCapabilitySelection;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
@@ -99,6 +100,7 @@ public final class SubAgentJsonCodec implements SubAgentSnapshotCodec {
         public List<HookDocument> hooks = new ArrayList<HookDocument>();
         public String globalPrompt;
         public String workspaceAccess;
+        public String agentType;
 
         private static ConfigDocument from(SubAgentDraftConfig config) {
             ConfigDocument document = new ConfigDocument();
@@ -115,11 +117,14 @@ public final class SubAgentJsonCodec implements SubAgentSnapshotCodec {
             document.hooks = hookDocuments(config.getHooks());
             document.globalPrompt = config.getGlobalPrompt();
             document.workspaceAccess = config.getWorkspaceAccess().name();
+            document.agentType = config.getAgentType().name();
             return document;
         }
 
         private SubAgentDraftConfig toDomain() {
             return SubAgentDraftConfig.builder()
+                    .agentType(agentType == null || agentType.trim().isEmpty()
+                            ? AgentType.CODEX : AgentType.parseKnown(agentType))
                     .mentionName(mentionName)
                     .displayName(displayName)
                     .description(description)

@@ -58,8 +58,12 @@ final class AntigravityRuntimeEventDecoder {
         JsonNode root = parseObject(providerLine);
         String event = safeTextField(root, "event");
         if (AGY_EVENT_INIT.equals(event)) {
+            String conversationId = textual(root.get("conversation_id"));
+            List<RuntimeSemanticEvent> semantics = isSafeIdentifier(conversationId)
+                    ? Collections.singletonList(RuntimeSemanticEvent.providerSession(conversationId.trim()))
+                    : Collections.emptyList();
             return DecodedEvent.of(new RuntimeEvent(
-                    executionId, sequence, RuntimeEventType.OUTPUT, AGY_EVENT_INIT),
+                    executionId, sequence, RuntimeEventType.OUTPUT, AGY_EVENT_INIT, null, semantics),
                     AGY_EVENT_INIT, false);
         }
         if (AGY_EVENT_STEP_UPDATE.equals(event)) {

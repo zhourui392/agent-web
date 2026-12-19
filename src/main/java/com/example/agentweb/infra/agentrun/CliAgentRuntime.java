@@ -16,7 +16,6 @@ import com.example.agentweb.infra.runtime.ProcessEnvironmentSanitizer;
 import com.example.agentweb.infra.cli.CliDialect;
 import com.example.agentweb.infra.git.GitProcessEnvCustomizer;
 import com.example.agentweb.infra.runtime.AgentProcessKernel;
-import com.example.agentweb.infra.runtime.RuntimeSecretResolver;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfile;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfileCatalog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,7 +53,6 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
     private final AgentProcessKernel kernel;
     private final AgentRuntimeProfileCatalog profiles;
     private final Map<AgentType, CliDialect> dialects;
-    private final RuntimeSecretResolver secretResolver;
 
     @Autowired
     public CliAgentRuntime(AgentCliProperties cliProperties,
@@ -63,21 +61,9 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
                            ProcessEnvironmentSanitizer environmentSanitizer,
                            AgentProcessKernel kernel,
                            AgentRuntimeProfileCatalog profiles,
-                           List<CliDialect> dialectBeans,
-                           RuntimeSecretResolver secretResolver) {
-        this(cliProperties, envProperties, gitEnvCustomizer, environmentSanitizer,
-                kernel, profiles, dialectBeans, false, secretResolver);
-    }
-
-    public CliAgentRuntime(AgentCliProperties cliProperties,
-                           EnvProperties envProperties,
-                           GitProcessEnvCustomizer gitEnvCustomizer,
-                           ProcessEnvironmentSanitizer environmentSanitizer,
-                           AgentProcessKernel kernel,
-                           AgentRuntimeProfileCatalog profiles,
                            List<CliDialect> dialectBeans) {
         this(cliProperties, envProperties, gitEnvCustomizer, environmentSanitizer,
-                kernel, profiles, dialectBeans, false, null);
+                kernel, profiles, dialectBeans, false);
     }
 
     /** Compatibility construction path retained for isolated legacy tests. */
@@ -88,7 +74,7 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         this(cliProperties, envProperties, gitEnvCustomizer,
                 new ProcessEnvironmentSanitizer(),
                 AgentProcessKernel.compatibilityKernel(), null,
-                dialectBeans, true, null);
+                dialectBeans, true);
     }
 
     private CliAgentRuntime(AgentCliProperties cliProperties,
@@ -98,8 +84,7 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
                             AgentProcessKernel kernel,
                             AgentRuntimeProfileCatalog profiles,
                             List<CliDialect> dialectBeans,
-                            boolean compatibilityConstruction,
-                            RuntimeSecretResolver secretResolver) {
+                            boolean compatibilityConstruction) {
         this.cliProperties = Objects.requireNonNull(cliProperties, "CLI properties");
         this.envProperties = Objects.requireNonNull(envProperties, "environment properties");
         this.gitEnvCustomizer = Objects.requireNonNull(
@@ -109,7 +94,6 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         this.kernel = Objects.requireNonNull(kernel, "process kernel");
         this.profiles = profiles;
         this.dialects = dialectIndex(dialectBeans);
-        this.secretResolver = secretResolver;
     }
 
     private Map<AgentType, CliDialect> dialectIndex(List<CliDialect> dialectBeans) {
@@ -160,21 +144,8 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         if (plan.getRuntimeSelection().getProfileId() != null) {
             throw new IllegalStateException("sub-agent Runtime must not use a Runtime Profile");
         }
-        if (secretResolver == null) {
-            throw new IllegalStateException("sub-agent Secret resolver is unavailable");
-        }
-        char[] secret = secretResolver.resolve(
-                plan.getSubAgentBinding().getCredentialReference());
-        if (secret == null || secret.length == 0) {
-            throw new IllegalStateException("sub-agent credential is unavailable");
-        }
-        try {
-            String apiKey = new String(secret);
-            return kernel.start(plan, sink, resolveDialect(type),
-                    resolveClient(type), apiKey);
-        } finally {
-            java.util.Arrays.fill(secret, '\0');
-        }
+        return kernel.start(plan, sink, resolveDialect(type),
+                resolveClient(type), null);
     }
 
     @Override

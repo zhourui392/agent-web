@@ -1,5 +1,6 @@
 package com.example.agentweb.domain.subagent;
 
+import com.example.agentweb.domain.shared.AgentType;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -104,6 +105,76 @@ class SubAgentDefinitionTest {
                         .model("gpt-5")
                         .reasoningEffort("high")
                         .build());
+    }
+
+    @Test
+    void allowsLocalCodexDefaultsWithoutEndpointCredentialModelOrReasoning() {
+        SubAgentDraftConfig defaultConfig = SubAgentDraftConfig.builder()
+                .mentionName("local-reviewer")
+                .displayName("Local reviewer")
+                .endpoint("   ")
+                .credentialReference(" ")
+                .model("")
+                .reasoningEffort("   ")
+                .build();
+
+        assertFalse(defaultConfig.hasCredentialReference());
+        assertEquals("", defaultConfig.getEndpoint());
+        assertEquals("", defaultConfig.getModel());
+        assertEquals("", defaultConfig.getReasoningEffort());
+        org.junit.jupiter.api.Assertions.assertNull(defaultConfig.getContextWindowTokens());
+
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-local", defaultConfig, NOW);
+        definition.publish(definition.getVersion(), defaultConfig, "admin-1", NOW.plusSeconds(1));
+        SubAgentRevision published = definition.requireRevision(1);
+        assertEquals(defaultConfig.configurationHash(), published.getConfigurationHash());
+    }
+
+    @Test
+    void rejectsInvalidReasoningEffortWhenExplicitlyProvided() {
+        assertThrows(IllegalArgumentException.class,
+                () -> SubAgentDraftConfig.builder()
+                        .mentionName("reviewer")
+                        .displayName("Reviewer")
+                        .reasoningEffort("123 bad!")
+                        .build());
+        SubAgentDraftConfig blank = SubAgentDraftConfig.builder()
+                .mentionName("reviewer")
+                .displayName("Reviewer")
+                .reasoningEffort("")
+                .build();
+        assertEquals("", blank.getReasoningEffort());
+    }
+
+    @Test
+    void supportsAntigravityAgentTypeWithDistinctHashAndRejectsUnsupportedOptions() {
+        SubAgentDraftConfig codex = SubAgentDraftConfig.builder()
+                .mentionName("helper")
+                .displayName("Helper")
+                .build();
+        SubAgentDraftConfig agy = SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY)
+                .mentionName("helper")
+                .displayName("Helper")
+                .build();
+
+        assertEquals(AgentType.CODEX, codex.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, agy.getAgentType());
+        assertNotEquals(codex.configurationHash(), agy.configurationHash());
+
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-agy", agy, NOW);
+        definition.publish(definition.getVersion(), agy, "admin-1", NOW.plusSeconds(1));
+        assertEquals(AgentType.ANTIGRAVITY, definition.requireRevision(1).getConfiguration().getAgentType());
+
+        assertThrows(IllegalArgumentException.class, () -> SubAgentDraftConfig.builder()
+                .agentType(AgentType.NATIVE).mentionName("native").displayName("Native").build());
+        assertThrows(IllegalArgumentException.class, () -> SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY).mentionName("agy-hook").displayName("AGY Hook")
+                .hooks(List.of(new SubAgentHookDefinition("g", "PreToolUse", "Bash", HOOK_TIMEOUT, "exit 0")))
+                .build());
+        assertThrows(IllegalArgumentException.class, () -> SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY).mentionName("agy-ctx").displayName("AGY Ctx")
+                .contextWindowTokens(CONTEXT_WINDOW).build());
     }
 
     private SubAgentDraftConfig config(String mentionName, String credential) {

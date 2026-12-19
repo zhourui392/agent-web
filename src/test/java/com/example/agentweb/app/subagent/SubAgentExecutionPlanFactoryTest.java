@@ -23,6 +23,7 @@ import java.util.Collections;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -115,6 +116,90 @@ class SubAgentExecutionPlanFactoryTest {
 
         assertThrows(IllegalStateException.class,
                 () -> factory.create(parentPlan(AgentType.NATIVE, binding), invocation));
+    }
+
+    @Test
+    void create_shouldUseLocalCodexAndOmitUnconfiguredModelAndEffort() {
+        SubAgentSnapshotCodec codec = mock(SubAgentSnapshotCodec.class);
+        SubAgentCapabilityBindingResolver resolver = mock(SubAgentCapabilityBindingResolver.class);
+        ResolvedCapabilityBinding binding = ResolvedCapabilityBinding.resolve(
+                "policy@1", "sub-agent/a1", "1", CanonicalHashing.sha256("a1"),
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), "codex-cli/m0");
+        when(resolver.resolve(anyString(), anyInt(), anyString(), any(), any(), any(), any()))
+                .thenReturn(binding);
+        SubAgentExecutionPlanFactory factory = new SubAgentExecutionPlanFactory(codec, resolver);
+
+        SubAgentDraftConfig legacyDefaults = SubAgentDraftConfig.builder()
+                .mentionName("reviewer")
+                .displayName("Reviewer")
+                .endpoint("https://legacy.example/v1")
+                .credentialReference("sub-agent-secret:LEGACY")
+                .model("")
+                .reasoningEffort("")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY)
+                .build();
+        SubAgentDraftConfig explicitOverrides = SubAgentDraftConfig.builder()
+                .mentionName("coder")
+                .displayName("Coder")
+                .endpoint("https://legacy.example/v1")
+                .credentialReference("sub-agent-secret:LEGACY")
+                .model("gpt-5")
+                .reasoningEffort("high")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY)
+                .build();
+        when(codec.readSnapshot("default-snap")).thenReturn(
+                new SubAgentSnapshotCodec.ExecutionSnapshot("agent-1", 1, "reviewer", "Reviewer", legacyDefaults));
+        when(codec.readSnapshot("override-snap")).thenReturn(
+                new SubAgentSnapshotCodec.ExecutionSnapshot("agent-2", 1, "coder", "Coder", explicitOverrides));
+
+        AgentExecutionPlan defaultChild = factory.create(parentPlan(AgentType.CODEX, binding),
+                new SubAgentInvocation("inv-1", "run-1", "agent-1", 1, 0, "default-snap", Instant.now()));
+        assertNull(defaultChild.getRuntimeSelection().getEndpoint());
+        assertNull(defaultChild.getRuntimeSelection().getModel());
+        assertNull(defaultChild.getRuntimeSelection().getReasoningEffort());
+        assertNull(defaultChild.getSubAgentBinding().getCredentialReference());
+        assertNull(defaultChild.getSubAgentBinding().getContextWindowTokens());
+
+        AgentExecutionPlan overrideChild = factory.create(parentPlan(AgentType.CODEX, binding),
+                new SubAgentInvocation("inv-2", "run-1", "agent-2", 1, 1, "override-snap", Instant.now()));
+        assertNull(overrideChild.getRuntimeSelection().getEndpoint());
+        assertEquals("gpt-5", overrideChild.getRuntimeSelection().getModel());
+        assertEquals("high", overrideChild.getRuntimeSelection().getReasoningEffort());
+        assertNull(overrideChild.getSubAgentBinding().getCredentialReference());
+    }
+
+    @Test
+    void create_shouldPropagateAntigravityAgentTypeToChildSelection() {
+        SubAgentSnapshotCodec codec = mock(SubAgentSnapshotCodec.class);
+        SubAgentCapabilityBindingResolver resolver = mock(SubAgentCapabilityBindingResolver.class);
+        ResolvedCapabilityBinding binding = ResolvedCapabilityBinding.resolve(
+                "policy@1", "sub-agent/agy", "1", CanonicalHashing.sha256("agy"),
+                Collections.emptyList(), Collections.emptyList(), Collections.emptyList(),
+                Collections.emptyList(), "antigravity-cli/m0");
+        when(resolver.resolve(anyString(), anyInt(), anyString(), any(), any(), any(), any()))
+                .thenReturn(binding);
+        SubAgentExecutionPlanFactory factory = new SubAgentExecutionPlanFactory(codec, resolver);
+
+        SubAgentDraftConfig agyConfig = SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY)
+                .mentionName("agy-reviewer")
+                .displayName("AGY Reviewer")
+                .model("gemini-4-neon-high")
+                .reasoningEffort("")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY)
+                .build();
+        when(codec.readSnapshot("agy-snap")).thenReturn(
+                new SubAgentSnapshotCodec.ExecutionSnapshot("agent-agy", 1, "agy-reviewer", "AGY Reviewer", agyConfig));
+
+        AgentExecutionPlan child = factory.create(parentPlan(AgentType.CODEX, binding),
+                new SubAgentInvocation("inv-agy", "run-1", "agent-agy", 1, 0, "agy-snap", Instant.now()));
+
+        assertEquals(AgentType.ANTIGRAVITY, child.getRuntimeSelection().getAgentType());
+        assertNull(child.getRuntimeSelection().getEndpoint());
+        assertNull(child.getSubAgentBinding().getCredentialReference());
+        assertEquals("gemini-4-neon-high", child.getRuntimeSelection().getModel());
+        assertNull(child.getRuntimeSelection().getReasoningEffort());
     }
 
     private SubAgentDraftConfig baseConfig(SubAgentWorkspaceAccess access) {

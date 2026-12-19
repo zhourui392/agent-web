@@ -394,7 +394,7 @@ public class DelegationRuntimeCoordinator {
             switch (event.getType()) {
                 case OUTPUT:
                     captureProviderSession(event);
-                    event.assistantText().ifPresent(text -> eventBuffer.append(delegationId, text));
+                    event.assistantChunk().ifPresent(text -> eventBuffer.append(delegationId, text));
                     return;
                 case TERMINATED:
                     finalizeAsync(delegationId, userId, handle);

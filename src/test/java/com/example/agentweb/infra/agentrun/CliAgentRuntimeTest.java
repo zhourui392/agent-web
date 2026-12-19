@@ -80,6 +80,38 @@ class CliAgentRuntimeTest {
                 .get(0).contains("\"session_id\":\"agy-conv-1\""));
     }
 
+    @Test
+    void should_StartSubAgentWithLocalCodexWithoutSecretResolution() {
+        AgentProcessKernel kernel = mock(AgentProcessKernel.class);
+        RuntimeHandle handle = new RuntimeHandle("inv-1", "handle-sub-1");
+        when(kernel.start(any(), any(), any(), any(), isNull())).thenReturn(handle);
+        CliDialect dialect = mock(CliDialect.class);
+        when(dialect.type()).thenReturn(AgentType.CODEX);
+        CliAgentRuntime runtime = new CliAgentRuntime(
+                new AgentCliProperties(), new EnvProperties(),
+                mock(GitProcessEnvCustomizer.class),
+                new ProcessEnvironmentSanitizer(), kernel,
+                new AgentRuntimeProfileCatalog(List.of()),
+                List.of(dialect));
+        AgentExecutionPlan base = codexPlanWithoutProfile();
+        com.example.agentweb.app.runtime.port.SubAgentBinding binding =
+                com.example.agentweb.app.runtime.port.SubAgentBinding.builder()
+                        .agentId("agent-local")
+                        .revision(1)
+                        .configurationHash("a".repeat(64))
+                        .build();
+        AgentExecutionPlan subAgentPlan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+
+        RuntimeHandle started = runtime.start(subAgentPlan, event -> { });
+
+        assertSame(handle, started);
+        verify(kernel).start(eq(subAgentPlan), any(RuntimeEventSink.class),
+                eq(dialect), any(AgentCliProperties.Client.class), isNull());
+    }
+
     private AgentExecutionPlan codexPlanWithoutProfile() {
         String prompt = "hi";
         return new AgentExecutionPlan(

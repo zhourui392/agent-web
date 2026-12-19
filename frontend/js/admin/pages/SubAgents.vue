@@ -4,7 +4,7 @@
       <div class="page-heading">
         <div>
           <h2>可配置子 Agent</h2>
-          <p>管理员维护 Codex CLI 连接、模型、能力、hooks 和全局提示词；发布后按用户授权使用。</p>
+          <p>复用本机已安装的 Codex / Antigravity CLI，维护角色运行时、模型覆盖、能力、hooks 和全局提示词；发布后按用户授权使用。</p>
         </div>
         <div class="heading-actions">
           <el-button :loading="loading" @click="load">刷新</el-button>
@@ -27,6 +27,9 @@
               <strong>@{{ record.mentionName }}</strong>
               <small>{{ record.displayName }}</small>
             </span>
+            <el-tag size="small" effect="plain">
+              {{ runtimeTagLabel(record.agentType) }}
+            </el-tag>
             <el-tag size="small" :type="workspaceTagType(record.workspaceAccess)">
               {{ workspaceTagLabel(record.workspaceAccess) }}
             </el-tag>
@@ -53,6 +56,20 @@
           </template>
 
           <el-form label-position="top">
+            <el-form-item label="Agent 运行时" required>
+              <el-select
+                v-model="form.agentType"
+                data-test="sub-agent-agent-type"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in runtimeOptions"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+            </el-form-item>
             <div class="grid two">
               <el-form-item label="Mention 名称" required>
                 <el-input v-model="form.mentionName" maxlength="64" placeholder="例如 codex-reviewer" />
@@ -64,40 +81,46 @@
             <el-form-item label="说明">
               <el-input v-model="form.description" type="textarea" :rows="2" maxlength="2000" />
             </el-form-item>
-            <div class="grid two">
-              <el-form-item label="Codex CLI Gateway URL" required>
-                <el-input v-model="form.endpoint" maxlength="2048" placeholder="https://gateway.example.com/v1" />
-              </el-form-item>
-              <el-form-item label="API Key" :required="createMode">
+            <div :class="['grid', isCodex ? 'three' : 'two']">
+              <el-form-item label="模型">
                 <el-input
-                  v-model="form.apiKey"
-                  type="password"
-                  show-password
-                  maxlength="4096"
-                  autocomplete="new-password"
-                  :placeholder="createMode ? '创建时必填' : '留空保留当前 Key；填写后生成新版本'"
+                  v-model="form.model"
+                  clearable
+                  maxlength="256"
+                  :placeholder="`留空使用本机 ${runtimeDisplayName} 默认模型`"
+                  data-test="sub-agent-model"
                 />
               </el-form-item>
-            </div>
-            <div class="grid three">
-              <el-form-item label="模型" required>
-                <el-input v-model="form.model" maxlength="256" />
-              </el-form-item>
-              <el-form-item label="思考等级" required>
-                <el-select v-model="form.reasoningEffort" filterable allow-create default-first-option>
+              <el-form-item label="思考等级">
+                <el-select
+                  v-model="form.reasoningEffort"
+                  clearable
+                  filterable
+                  allow-create
+                  default-first-option
+                  :placeholder="`留空使用本机 ${runtimeDisplayName} 默认`"
+                  data-test="sub-agent-reasoning-effort"
+                  style="width: 100%"
+                >
                   <el-option v-for="level in reasoningLevels" :key="level" :label="level" :value="level" />
                 </el-select>
               </el-form-item>
-              <el-form-item label="上下文窗口 Token">
+              <el-form-item v-if="isCodex" label="上下文窗口 Token">
                 <el-input-number
                   v-model="form.contextWindowTokens"
                   :min="1"
                   :max="10000000"
                   :step="1000"
                   controls-position="right"
+                  placeholder="留空使用默认"
+                  data-test="sub-agent-context-window"
+                  style="width: 100%"
                 />
               </el-form-item>
             </div>
+            <small class="field-hint runtime-hint">
+              默认直接使用本机已安装的 Codex CLI（codex）或 Antigravity CLI（agy）登录态与配置；模型、思考等级均可留空，留空时使用对应 CLI 默认值。
+            </small>
 
             <el-form-item label="工作区访问分级" required>
               <el-select
@@ -114,7 +137,7 @@
               </el-select>
               <small class="field-hint">
                 READ_ONLY 强制只读沙箱；ISOLATED_WRITE 在独立 Git Worktree 分支修改代码并串行预检合入。
-                若本机开启 CODEX_SANDBOX_BYPASS=true，操作系统沙箱不会拦截跨目录写入。
+                若本机开启 CODEX_SANDBOX_BYPASS=true 或 ANTIGRAVITY_SANDBOX_BYPASS=true，操作系统沙箱不会拦截跨目录写入。
               </small>
             </el-form-item>
 
@@ -144,7 +167,7 @@
               </div>
             </section>
 
-            <section class="config-section">
+            <section v-if="isCodex" class="config-section">
               <div class="section-header">
                 <strong>Hooks</strong>
                 <el-button text type="primary" @click="form.hooks.push(emptyHook())">添加</el-button>
@@ -167,6 +190,9 @@
                 <el-button text type="danger" @click="form.hooks.splice(index, 1)">删除 Hook</el-button>
               </div>
             </section>
+            <div v-else class="field-hint hooks-disabled-hint">
+              Antigravity CLI 暂不支持 command hooks。
+            </div>
 
             <el-form-item label="全局提示词">
               <el-input
@@ -243,6 +269,7 @@ import {
   type SubAgentAdminView,
   type SubAgentCapabilityInput,
   type SubAgentHookInput,
+  type SubAgentRuntimeType,
   type SubAgentWorkspaceAccess,
 } from '../api/sub-agents.js';
 import { workspaceAccessLabel } from '../../lib/delegation-state.js';
@@ -266,7 +293,12 @@ const toggling = ref(false);
 const granting = ref(false);
 const validationMessage = ref('');
 const allowedUserIds = ref<string[]>([]);
-const reasoningLevels = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+const runtimeOptions: Array<{ value: SubAgentRuntimeType; label: string }> = [
+  { value: 'CODEX', label: 'Codex CLI（本机 codex）' },
+  { value: 'ANTIGRAVITY', label: 'Antigravity CLI（本机 agy）' },
+];
+const codexReasoningLevels = ['minimal', 'low', 'medium', 'high', 'xhigh'];
+const antigravityReasoningLevels = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
 const hookEvents = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse',
   'PostToolUse', 'Stop', 'Interrupt',
@@ -277,6 +309,9 @@ const workspaceAccessOptions: Array<{ value: SubAgentWorkspaceAccess; label: str
   { value: 'INHERIT_YOLO', label: '兼容旧模式（INHERIT_YOLO）' },
 ];
 const form = reactive<SubAgentAdminInput>(emptyInput());
+const isCodex = computed(() => form.agentType === 'CODEX');
+const runtimeDisplayName = computed(() => (isCodex.value ? 'Codex' : 'Antigravity'));
+const reasoningLevels = computed(() => (isCodex.value ? codexReasoningLevels : antigravityReasoningLevels));
 const selectedRecord = computed(() => records.value.find(value => value.id === selectedId.value) ?? null);
 
 async function load(): Promise<void> {
@@ -314,14 +349,13 @@ function selectRecord(record: SubAgentAdminView): void {
   createMode.value = false;
   selectedId.value = record.id;
   Object.assign(form, {
+    agentType: record.agentType || 'CODEX',
     mentionName: record.mentionName,
     displayName: record.displayName,
     description: record.description,
-    endpoint: record.endpoint,
-    apiKey: '',
-    model: record.model,
-    reasoningEffort: record.reasoningEffort,
-    contextWindowTokens: record.contextWindowTokens,
+    model: record.model || '',
+    reasoningEffort: record.reasoningEffort || '',
+    contextWindowTokens: record.contextWindowTokens ?? null,
     workspaceAccess: record.workspaceAccess || 'INHERIT_YOLO',
     skills: record.skills.map(value => ({ ...value })),
     mcpServers: record.mcpServers.map(value => ({ ...value })),
@@ -358,7 +392,7 @@ async function validateConfiguration(): Promise<void> {
     validationMessage.value = [
       '本地配置校验通过',
       '归档能力校验通过',
-      '真实网关连接未执行',
+      result.agentType === 'ANTIGRAVITY' ? '复用本机 Antigravity CLI' : '复用本机 Codex CLI',
     ].join(' · ');
   } catch (error) {
     validationMessage.value = '';
@@ -420,24 +454,25 @@ async function reloadAndSelect(id: string): Promise<void> {
 
 function payload(): SubAgentAdminInput {
   return {
+    agentType: form.agentType,
     mentionName: form.mentionName.trim(),
     displayName: form.displayName.trim(),
     description: form.description.trim(),
-    endpoint: form.endpoint.trim(),
-    apiKey: form.apiKey.trim(),
-    model: form.model.trim(),
-    reasoningEffort: form.reasoningEffort.trim(),
-    contextWindowTokens: form.contextWindowTokens,
+    model: (form.model || '').trim(),
+    reasoningEffort: (form.reasoningEffort || '').trim(),
+    contextWindowTokens: isCodex.value ? (form.contextWindowTokens ?? null) : null,
     workspaceAccess: form.workspaceAccess,
     skills: form.skills.map(normalizeCapability),
     mcpServers: form.mcpServers.map(normalizeCapability),
-    hooks: form.hooks.map(hook => ({
-      identifier: hook.identifier.trim(),
-      event: hook.event,
-      matcher: hook.matcher.trim() || '.*',
-      timeoutSeconds: hook.timeoutSeconds || 30,
-      script: hook.script,
-    })),
+    hooks: isCodex.value
+      ? form.hooks.map(hook => ({
+        identifier: hook.identifier.trim(),
+        event: hook.event,
+        matcher: hook.matcher.trim() || '.*',
+        timeoutSeconds: hook.timeoutSeconds || 30,
+        script: hook.script,
+      }))
+      : [],
     globalPrompt: form.globalPrompt,
   };
 }
@@ -452,13 +487,12 @@ function normalizeCapability(value: SubAgentCapabilityInput): SubAgentCapability
 
 function emptyInput(): SubAgentAdminInput {
   return {
+    agentType: 'CODEX',
     mentionName: '',
     displayName: '',
     description: '',
-    endpoint: '',
-    apiKey: '',
     model: '',
-    reasoningEffort: 'medium',
+    reasoningEffort: '',
     contextWindowTokens: null,
     workspaceAccess: 'READ_ONLY',
     skills: [],
@@ -474,6 +508,10 @@ function emptyCapability(): SubAgentCapabilityInput {
 
 function emptyHook(): SubAgentHookInput {
   return { identifier: '', event: 'PreToolUse', matcher: '.*', timeoutSeconds: 30, script: '' };
+}
+
+function runtimeTagLabel(agentType?: string): string {
+  return agentType === 'ANTIGRAVITY' ? 'Antigravity' : 'Codex';
 }
 
 function workspaceTagLabel(access?: string): string {
@@ -503,6 +541,8 @@ function formatTime(value: string): string {
 .page-heading h2 { margin: 0 0 6px; }
 .page-heading p, .muted { margin: 0; color: var(--el-text-color-secondary); }
 .field-hint { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); }
+.runtime-hint { margin: -8px 0 16px; }
+.hooks-disabled-hint { margin: 10px 0 14px; }
 .editor-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; }
 .list-card :deep(.el-card__body) { padding: 8px; }
 .list-title { padding: 8px; font-weight: 700; }

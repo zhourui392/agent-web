@@ -63,7 +63,13 @@ public class AntigravityCliAgentRuntime implements AgentRuntime {
     @Override
     public RuntimeHandle start(AgentExecutionPlan plan, RuntimeEventSink sink) {
         if (plan.getSubAgentBinding() != null) {
-            throw new IllegalStateException("sub-agent Runtime currently supports Codex CLI only");
+            if (plan.getRuntimeSelection().getProfileId() != null) {
+                throw new IllegalStateException("sub-agent Runtime must not use a Runtime Profile");
+            }
+            if (!plan.getSubAgentBinding().getHooks().isEmpty()) {
+                throw new IllegalStateException("Antigravity sub-agent does not support hooks");
+            }
+            return processRunner.start(plan, sink, dialect, cliProperties.getAntigravity(), null);
         }
         String apiKey = resolveProfileApiKey(plan.getRuntimeSelection().getProfileId());
         return processRunner.start(plan, sink, dialect, cliProperties.getAntigravity(), apiKey);

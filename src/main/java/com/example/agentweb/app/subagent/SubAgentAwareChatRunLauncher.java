@@ -211,8 +211,8 @@ public final class SubAgentAwareChatRunLauncher implements ChatRunLauncher {
                 case STOP_REQUESTED:
                     return;
                 case OUTPUT:
-                    coordinator.appendOutput(invocationId,
-                            output(event), event.getSequence());
+                    event.assistantChunk().ifPresent(
+                            text -> coordinator.appendOutput(invocationId, text, event.getSequence()));
                     return;
                 case TERMINATED:
                     RuntimeObservation observation = gateway.observe(handle);
@@ -229,10 +229,6 @@ public final class SubAgentAwareChatRunLauncher implements ChatRunLauncher {
                 default:
                     throw new IllegalArgumentException("unsupported Runtime event");
             }
-        }
-
-        private String output(RuntimeEvent event) {
-            return event.assistantText().orElse(event.getSafePayload());
         }
     }
 }

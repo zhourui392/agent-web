@@ -6,9 +6,13 @@ import com.example.agentweb.app.runtime.port.RuntimeEventSink;
 import com.example.agentweb.app.runtime.port.RuntimeEventType;
 import com.example.agentweb.app.runtime.port.RuntimeHandle;
 import com.example.agentweb.app.runtime.port.RuntimeSemanticEvent;
+import com.example.agentweb.app.runtime.port.RuntimeSelection;
 import com.example.agentweb.app.runtime.port.RuntimeState;
 import com.example.agentweb.app.runtime.port.RuntimeTerminationReason;
+import com.example.agentweb.app.runtime.port.SubAgentBinding;
 import com.example.agentweb.config.cli.AgentCliProperties;
+import com.example.agentweb.domain.shared.AgentType;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import com.example.agentweb.infra.cli.AntigravityCliDialect;
 import com.example.agentweb.support.RealTempDir;
 import org.junit.jupiter.api.AfterEach;
@@ -134,6 +138,57 @@ class CliDialectProcessRunnerTest {
         String dumped = Files.readString(envDump, StandardCharsets.UTF_8);
         assertTrue(dumped.contains("PATH="));
         assertTrue(!dumped.contains("AGENT_AUTH_BOOTSTRAP") && !dumped.contains("FEISHU_APP_SECRET="));
+    }
+
+    @Test
+    void start_antigravitySubAgent_shouldPrependDeveloperInstructionsStripCodexAndOrchEnvAndApplyYolo()
+            throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-agy-sub"));
+        Path capturedStdin = tempDir.resolve("agy-sub-stdin.txt");
+        Path capturedArgs = tempDir.resolve("agy-sub-args.txt");
+        Path envDump = tempDir.resolve("agy-sub-env.txt");
+        Path script = writeScript("agy-sub-stub.sh", "#!/bin/sh\n"
+                + "cat > " + capturedStdin + "\n"
+                + "printf '%s\\n' \"$@\" > " + capturedArgs + "\n"
+                + "env > " + envDump + "\n"
+                + "printf '%s\\n' '{\"event\":\"init\",\"conversation_id\":\"conv-sub\"}'\n"
+                + "printf '%s\\n' '{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,"
+                + "\"state\":\"DONE\",\"step_type\":\"agent_response\",\"text_delta\":\"ok\"}}'\n"
+                + "printf '%s\\n' '{\"event\":\"result\",\"result\":{\"conversation_id\":\"conv-sub\","
+                + "\"status\":\"SUCCESS\",\"response\":\"ok\"}}'\n");
+        AgentCliProperties.Client client = new AgentCliProperties.Client();
+        client.setExec(script.toString());
+        client.setSandboxBypass(false);
+        CliDialectProcessRunner runner = newRunner("runtime-agy-sub", new RuntimeProcessRegistry());
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-agy-sub", primary, Collections.singletonList(primary));
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agy-sub")
+                .revision(1)
+                .configurationHash("a".repeat(64))
+                .developerInstructions("Focus on security.")
+                .workspaceAccess(SubAgentWorkspaceAccess.INHERIT_YOLO)
+                .build();
+        RuntimeSelection selection = new RuntimeSelection(
+                AgentType.ANTIGRAVITY, base.getRuntimeSelection().getRuntimeVersionPolicy());
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), selection, base.getPromptPayload(),
+                base.getWorkspaceLayout(), base.getCapabilityBinding(),
+                base.getRuntimeLimits(), null, binding);
+        Events events = new Events();
+
+        RuntimeHandle handle = runner.start(plan, events, new AntigravityCliDialect(), client, null);
+        events.awaitTerminal();
+
+        assertEquals(RuntimeTerminationReason.COMPLETED,
+                runner.observe(handle).termination().orElseThrow(AssertionError::new).getReason());
+        String stdin = Files.readString(capturedStdin, StandardCharsets.UTF_8);
+        assertTrue(stdin.contains("<role_instructions>\\nFocus on security.\\n</role_instructions>"));
+        String args = Files.readString(capturedArgs, StandardCharsets.UTF_8);
+        assertTrue(args.contains("--dangerously-skip-permissions"));
+        String env = Files.readString(envDump, StandardCharsets.UTF_8);
+        assertTrue(!env.contains("AGENT_WEB_ORCH_TOKEN=") && !env.contains("OPENAI_API_KEY="));
+        assertTrue(events.semanticTypes().contains("provider_session"));
     }
 
     private CliDialectProcessRunner newRunner(String rootName, RuntimeProcessRegistry registry) {

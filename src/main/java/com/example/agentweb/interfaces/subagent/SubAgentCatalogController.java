@@ -2,6 +2,7 @@ package com.example.agentweb.interfaces.subagent;
 
 import com.example.agentweb.app.subagent.SubAgentQueryService;
 import com.example.agentweb.domain.auth.CurrentUserProvider;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import org.springframework.http.MediaType;
@@ -61,11 +62,13 @@ public class SubAgentCatalogController {
         SubAgentDraftConfig config = available.revision().getConfiguration();
         Map<String, Object> response = new LinkedHashMap<String, Object>();
         response.put("agentId", definition.getId());
+        response.put("agentType", config.getAgentType().name());
         response.put("mentionName", config.getMentionName());
         response.put("displayName", config.getDisplayName());
         response.put("description", config.getDescription());
         response.put("revision", available.revision().getRevision());
-        response.put("engine", "CODEX_CLI");
+        response.put("engine", config.getAgentType() == AgentType.ANTIGRAVITY
+                ? "ANTIGRAVITY_CLI" : "CODEX_CLI");
         response.put("workspaceAccess", config.getWorkspaceAccess().name());
         response.put("permissionMode", config.getWorkspaceAccess().permissionModeLabel());
         response.put("model", config.getModel());

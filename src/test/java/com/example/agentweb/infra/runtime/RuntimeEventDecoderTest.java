@@ -219,9 +219,14 @@ class RuntimeEventDecoderTest {
                 null, null, dialect);
 
         assertEquals("init", init.getProviderEventType());
+        assertEquals("provider_session", init.getEvent().getSemanticEvents().get(0).getEventType());
+        assertEquals("c1", init.getEvent().getSemanticEvents().get(0).getData().get("sessionId"));
+        assertFalse(init.getEvent().assistantChunk().isPresent());
         assertEquals("\n", nl.getEvent().getSemanticEvents().get(0).getData().get("content"));
+        assertEquals("\n", nl.getEvent().assistantChunk().get());
         assertFalse(nl.getEvent().assistantText().isPresent());
         assertEquals("hi", text.getEvent().assistantText().get());
+        assertEquals("hi", text.getEvent().assistantChunk().get());
         assertTrue(resultDup.getEvent().getSemanticEvents().isEmpty());
         assertEquals("only", resultFallback.getEvent().assistantText().get());
         assertEquals(RuntimeEventType.DIAGNOSTIC, resultError.getEvent().getType());

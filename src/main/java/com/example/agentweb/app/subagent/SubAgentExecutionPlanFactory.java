@@ -69,7 +69,7 @@ public class SubAgentExecutionPlanFactory {
                 config, parent.getCapabilityBinding(), parent.getRequiredSkillIds(),
                 parent.getRequiredMcpServerIds());
         RuntimeSelection selection = new RuntimeSelection(
-                null, AgentType.CODEX, config.getEndpoint(), config.getModel(),
+                null, config.getAgentType(), null, config.getModel(),
                 config.getReasoningEffort(), null,
                 parent.getRuntimeSelection().getRuntimeVersionPolicy());
         ExecutionIdentity identity = new ExecutionIdentity(
@@ -81,7 +81,7 @@ public class SubAgentExecutionPlanFactory {
                 .agentId(snapshot.agentId())
                 .revision(snapshot.revision())
                 .configurationHash(config.configurationHash())
-                .credentialReference(config.getCredentialReference())
+                .credentialReference(null)
                 .contextWindowTokens(config.getContextWindowTokens())
                 .developerInstructions(config.getGlobalPrompt())
                 .hooks(config.getHooks())

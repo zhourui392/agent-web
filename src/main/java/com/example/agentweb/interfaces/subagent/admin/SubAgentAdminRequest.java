@@ -1,6 +1,7 @@
 package com.example.agentweb.interfaces.subagent.admin;
 
 import com.example.agentweb.app.subagent.SubAgentDraftInput;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentCapabilitySelection;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
@@ -14,7 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 子 agent 草稿保存请求。API Key 只写，不进入响应。
+ * 子 agent 草稿保存请求。直接复用本机 Codex CLI，模型与思考等级可选。
  *
  * @author zhourui
  * @since 2026-11-07
@@ -24,6 +25,9 @@ import java.util.List;
 public class SubAgentAdminRequest {
 
     private static final int DEFAULT_HOOK_TIMEOUT_SECONDS = 30;
+
+    @Size(max = 32)
+    private String agentType;
 
     @NotBlank
     @Size(max = 64)
@@ -36,18 +40,9 @@ public class SubAgentAdminRequest {
     @Size(max = 2000)
     private String description;
 
-    @NotBlank
-    @Size(max = 2048)
-    private String endpoint;
-
-    @Size(max = 4096)
-    private String apiKey;
-
-    @NotBlank
     @Size(max = 256)
     private String model;
 
-    @NotBlank
     @Size(max = 64)
     private String reasoningEffort;
 
@@ -75,11 +70,11 @@ public class SubAgentAdminRequest {
      */
     public SubAgentDraftInput toInput() {
         return SubAgentDraftInput.builder()
+                .agentType(agentType == null || agentType.trim().isEmpty()
+                        ? AgentType.CODEX : AgentType.parseKnown(agentType))
                 .mentionName(mentionName)
                 .displayName(displayName)
                 .description(description)
-                .endpoint(endpoint)
-                .apiKey(apiKey)
                 .model(model)
                 .reasoningEffort(reasoningEffort)
                 .contextWindowTokens(contextWindowTokens)

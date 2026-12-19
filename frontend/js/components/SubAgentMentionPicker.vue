@@ -21,7 +21,7 @@
       >
         <strong>@{{ option.mentionName }}</strong>
         <span>{{ option.displayName }}</span>
-        <small>{{ option.model }} · {{ option.reasoningEffort }}</small>
+        <small>{{ formatSubAgentRuntimeSummary(option) }}</small>
       </button>
       <div v-if="!candidates.length" class="sub-agent-empty">没有可用子 agent</div>
     </div>
@@ -34,6 +34,7 @@ import {
   addSubAgentTarget,
   filterSubAgentOptions,
   findTrailingMention,
+  formatSubAgentRuntimeSummary,
   removeSubAgentTarget,
   removeTrailingMention,
   type SubAgentOption,

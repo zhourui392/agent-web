@@ -200,5 +200,21 @@ public final class AntigravityCapabilityStager {
             String safePrompt = prompt == null ? "" : prompt;
             return promptPrefix.isEmpty() ? safePrompt : promptPrefix + safePrompt;
         }
+
+        /**
+         * 将角色全局指令与暂存 Skill 清单依次拼在用户 Prompt 之前。
+         *
+         * @param prompt 原始最终 Prompt
+         * @param developerInstructions 可选角色全局指令
+         * @return 拼装后的 Prompt
+         */
+        public String prependTo(String prompt, String developerInstructions) {
+            String body = prependTo(prompt);
+            if (developerInstructions == null || developerInstructions.trim().isEmpty()) {
+                return body;
+            }
+            return "<role_instructions>\n" + developerInstructions.trim()
+                    + "\n</role_instructions>\n\n" + body;
+        }
     }
 }

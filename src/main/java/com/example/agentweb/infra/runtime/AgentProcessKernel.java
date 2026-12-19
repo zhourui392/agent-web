@@ -29,7 +29,6 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -209,21 +208,23 @@ public final class AgentProcessKernel implements AutoCloseable {
     }
 
 
+    /**
+     * 子 agent 直接复用本机已安装的 Codex CLI 登录态与配置；仅在配置了 hooks 时物化隔离 CODEX_HOME。
+     */
     private void materializeSubAgentEnvironment(
             AgentExecutionPlan plan,
             RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
-            Map<String, String> environment) throws IOException {
+            Map<String, String> environment) {
         if (plan.getSubAgentBinding() == null) {
             return;
         }
+        subAgentEnvironmentSanitizer.sanitizeForLocalSubAgent(environment);
+        if (plan.getSubAgentBinding().getHooks().isEmpty()) {
+            return;
+        }
         Path codexHome = workspace.getIsolatedHome().resolve(".codex");
-        Files.createDirectories(codexHome);
-        Files.setPosixFilePermissions(codexHome,
-                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         hookMaterializer.materialize(plan.getSubAgentBinding(), codexHome);
-        subAgentEnvironmentSanitizer.sanitizeForSubAgent(
-                environment, workspace.getIsolatedHome().toString(),
-                codexHome.toString());
+        environment.put("CODEX_HOME", codexHome.toString());
     }
 
     /**

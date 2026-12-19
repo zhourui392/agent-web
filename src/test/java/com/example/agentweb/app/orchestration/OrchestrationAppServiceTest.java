@@ -40,6 +40,7 @@ import com.example.agentweb.domain.orchestration.DelegationRepoWorktree;
 import com.example.agentweb.domain.orchestration.DelegationStatus;
 import com.example.agentweb.domain.orchestration.DelegationWorktree;
 import com.example.agentweb.domain.orchestration.DelegationWorktreeNamespace;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentRepository;
@@ -283,6 +284,72 @@ class OrchestrationAppServiceTest {
         assertEquals(DelegationCleanupStatus.ACTIVE, after.getCleanupStatus());
         assertNotNull(after.getWorktreeJson());
         assertNull(leaseStore.verify("any").orElse(null));
+    }
+
+    @Test
+    void spawnsLocalCodexRoleWithoutEndpointCredentialModelOrReasoning() {
+        SubAgentDraftConfig localConfig = SubAgentDraftConfig.builder()
+                .mentionName("local-helper")
+                .displayName("Local helper")
+                .description("Uses host codex defaults")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY)
+                .build();
+        SubAgentDefinition localRole = SubAgentDefinition.create("agent-local", localConfig, NOW);
+        localRole.publish(0L, localConfig, "admin", NOW);
+        localRole.replaceGrants(1L, Set.of("alice"), NOW);
+        when(subAgentRepo.findByMentionName("local-helper")).thenReturn(Optional.of(localRole));
+        List<AgentExecutionPlan> captured = new ArrayList<>();
+        when(executionGateway.start(any(AgentExecutionPlan.class), any(RuntimeEventSink.class)))
+                .thenAnswer(inv -> {
+                    AgentExecutionPlan plan = inv.getArgument(0);
+                    captured.add(plan);
+                    String delId = plan.getExecutionIdentity().getExecutionId();
+                    RuntimeHandle handle = new RuntimeHandle(delId, "h-" + handleSeq.incrementAndGet());
+                    handles.put(delId, handle);
+                    sinks.put(delId, inv.getArgument(1));
+                    return handle;
+                });
+
+        OrchestrationLease lease = issueLease(OrchestrationPolicy.builder().enabled(true).build()).lease();
+        McpToolResult result = appService.spawnRoleAgent(lease, SpawnDelegationCommand.builder()
+                .mentionName("local-helper").taskPrompt("Inspect repo").build());
+
+        assertFalse(result.error());
+        assertEquals(1, captured.size());
+        AgentExecutionPlan childPlan = captured.get(0);
+        assertNull(childPlan.getRuntimeSelection().getEndpoint());
+        assertNull(childPlan.getRuntimeSelection().getModel());
+        assertNull(childPlan.getRuntimeSelection().getReasoningEffort());
+        assertNull(childPlan.getSubAgentBinding().getCredentialReference());
+    }
+
+    @Test
+    void spawnsAntigravityRoleAgentWithAntigravitySelection() {
+        SubAgentDraftConfig config = SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY).mentionName("agy-helper").displayName("AGY")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY).build();
+        SubAgentDefinition role = SubAgentDefinition.create("agent-agy", config, NOW);
+        role.publish(0L, config, "admin", NOW);
+        role.replaceGrants(1L, Set.of("alice"), NOW);
+        when(subAgentRepo.findByMentionName("agy-helper")).thenReturn(Optional.of(role));
+        List<AgentExecutionPlan> captured = new ArrayList<>();
+        when(executionGateway.start(any(AgentExecutionPlan.class), any(RuntimeEventSink.class)))
+                .thenAnswer(inv -> {
+                    AgentExecutionPlan plan = inv.getArgument(0);
+                    captured.add(plan);
+                    String id = plan.getExecutionIdentity().getExecutionId();
+                    RuntimeHandle handle = new RuntimeHandle(id, "h-" + handleSeq.incrementAndGet());
+                    handles.put(id, handle);
+                    sinks.put(id, inv.getArgument(1));
+                    return handle;
+                });
+        OrchestrationLease lease = issueLease(OrchestrationPolicy.builder().enabled(true).build()).lease();
+        McpToolResult result = appService.spawnRoleAgent(lease, SpawnDelegationCommand.builder()
+                .mentionName("agy-helper").taskPrompt("Check code").build());
+        assertFalse(result.error());
+        assertEquals(AgentType.ANTIGRAVITY, captured.get(0).getRuntimeSelection().getAgentType());
+        assertNull(captured.get(0).getRuntimeSelection().getEndpoint());
+        assertNull(captured.get(0).getSubAgentBinding().getCredentialReference());
     }
 
     private void stubRolesAndPorts() {

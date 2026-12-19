@@ -95,6 +95,23 @@ class AntigravityCliDialectTest {
     }
 
     @Test
+    void buildCommand_withSandboxBypassOverride_shouldPassDangerouslySkipPermissions() {
+        config.setSandboxBypass(false);
+        BuildContext ctx = BuildContext.builder()
+                .config(config)
+                .userMessage("hi")
+                .sandboxMode(SandboxMode.READ_ONLY)
+                .sandboxBypassOverride(true)
+                .build();
+
+        List<String> cmd = dialect.buildCommand(ctx);
+
+        assertTrue(cmd.contains("--dangerously-skip-permissions"));
+        assertFalse(cmd.contains("--mode"));
+        assertFalse(cmd.contains("--sandbox"));
+    }
+
+    @Test
     void buildCommand_templateArgs_shouldRenderMessageAndSkipStreamJsonStdin() {
         config.setArgs(Arrays.asList("-p", "${MESSAGE}"));
         BuildContext ctx = BuildContext.builder()

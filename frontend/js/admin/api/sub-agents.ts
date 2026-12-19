@@ -19,14 +19,15 @@ export interface SubAgentHookInput {
   script: string;
 }
 
+export type SubAgentRuntimeType = 'CODEX' | 'ANTIGRAVITY';
+
 export type SubAgentWorkspaceAccess = 'READ_ONLY' | 'ISOLATED_WRITE' | 'INHERIT_YOLO';
 
 export interface SubAgentAdminInput {
+  agentType: SubAgentRuntimeType;
   mentionName: string;
   displayName: string;
   description: string;
-  endpoint: string;
-  apiKey: string;
   model: string;
   reasoningEffort: string;
   contextWindowTokens: number | null;
@@ -44,13 +45,12 @@ export interface SubAgentRevisionView {
   publishedAt: string;
 }
 
-export interface SubAgentAdminView extends Omit<SubAgentAdminInput, 'apiKey'> {
+export interface SubAgentAdminView extends SubAgentAdminInput {
   id: string;
   enabled: boolean;
   version: number;
   publishedRevision: number | null;
   configHash: string | null;
-  hasApiKey: boolean;
   allowedUserIds: string[];
   revisions: SubAgentRevisionView[];
   createdAt: string;
@@ -61,7 +61,8 @@ export interface SubAgentValidationView {
   valid: boolean;
   localConfiguration: 'PASSED';
   archivedCapabilities: 'PASSED';
-  gatewayConnection: 'NOT_RUN';
+  agentType: SubAgentRuntimeType;
+  runtime: 'LOCAL_CLI';
 }
 
 const BASE_URL = '/api/admin/sub-agents';

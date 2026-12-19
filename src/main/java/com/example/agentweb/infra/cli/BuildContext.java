@@ -23,6 +23,7 @@ public final class BuildContext {
     private final String endpoint;
     private final String reasoningEffort;
     private final boolean explicitApiKey;
+    private final boolean sandboxBypassOverride;
     private final List<String> additionalDirs;
     private final SandboxMode sandboxMode;
 
@@ -35,6 +36,7 @@ public final class BuildContext {
         this.endpoint = builder.endpoint;
         this.reasoningEffort = builder.reasoningEffort;
         this.explicitApiKey = builder.explicitApiKey;
+        this.sandboxBypassOverride = builder.sandboxBypassOverride;
         this.additionalDirs = builder.additionalDirs == null || builder.additionalDirs.isEmpty()
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<String>(builder.additionalDirs));
@@ -73,6 +75,10 @@ public final class BuildContext {
         return explicitApiKey;
     }
 
+    public boolean isSandboxBypassOverride() {
+        return sandboxBypassOverride;
+    }
+
     public List<String> getAdditionalDirs() {
         return additionalDirs;
     }
@@ -97,6 +103,7 @@ public final class BuildContext {
         private String endpoint;
         private String reasoningEffort;
         private boolean explicitApiKey;
+        private boolean sandboxBypassOverride;
         private List<String> additionalDirs = Collections.emptyList();
         private SandboxMode sandboxMode;
 
@@ -137,6 +144,11 @@ public final class BuildContext {
 
         public Builder explicitApiKey(boolean value) {
             this.explicitApiKey = value;
+            return this;
+        }
+
+        public Builder sandboxBypassOverride(boolean value) {
+            this.sandboxBypassOverride = value;
             return this;
         }
 

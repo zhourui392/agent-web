@@ -186,7 +186,7 @@ public class AntigravityCliDialect implements CliDialect {
         appendKeyValueIfPresent(cmd, MODEL_FLAG, resolveModel(cfg, ctx));
         appendKeyValueIfPresent(cmd, EFFORT_FLAG, ctx.getReasoningEffort());
 
-        if (cfg.isSandboxBypass()) {
+        if (cfg.isSandboxBypass() || ctx.isSandboxBypassOverride()) {
             cmd.add(DANGEROUSLY_SKIP_PERMISSIONS_FLAG);
         } else if (ctx.getSandboxMode() == SandboxMode.READ_ONLY) {
             cmd.add(MODE_FLAG);

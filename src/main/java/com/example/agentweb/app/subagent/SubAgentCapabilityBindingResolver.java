@@ -59,25 +59,28 @@ public class SubAgentCapabilityBindingResolver {
         }
         List<ResolvedMcpServerBinding> mcpBindings =
                 new ArrayList<ResolvedMcpServerBinding>();
+        String runtimeName = config.getAgentType().name();
         for (SubAgentCapabilitySelection selection : config.getMcpServers()) {
             McpServerDefinition definition = artifactRegistry.requireMcpServer(
                     selection.getIdentifier(), selection.getVersion(),
                     selection.getArtifactHash());
-            if (!definition.getCompatibleRuntimes().contains(AgentType.CODEX.name())
+            if (!definition.getCompatibleRuntimes().contains(runtimeName)
                     || definition.hasUnsupportedResourceCapability()) {
                 throw new IllegalStateException(
-                        "archived sub-agent MCP is incompatible with Codex CLI");
+                        "archived sub-agent MCP is incompatible with " + runtimeName);
             }
             mcpBindings.add(new ResolvedMcpServerBinding(
                     definition.getId(), definition.getVersion(),
                     definition.getConfigurationHash(), definition.getMaximumAccess(),
                     definition.getTransport().name()));
         }
+        String runtimePrefix = config.getAgentType() == AgentType.ANTIGRAVITY
+                ? "antigravity-cli/" : "codex-cli/";
         ResolvedCapabilityBinding agentBinding = ResolvedCapabilityBinding.resolve(
                 POLICY_VERSION, "sub-agent/" + agentId, String.valueOf(revision),
                 configurationHash, Collections.emptyList(), skillBindings,
                 mcpBindings, Collections.<RejectedCapability>emptyList(),
-                "codex-cli/" + runtimeCompatibility);
+                runtimePrefix + runtimeCompatibility);
         return constrainByParent(agentBinding, parentBinding,
                 requiredSkillIds == null ? Collections.emptySet() : requiredSkillIds,
                 requiredMcpServerIds == null
@@ -170,13 +173,14 @@ public class SubAgentCapabilityBindingResolver {
 
     private Map<String, SkillPackage> resolveSkills(SubAgentDraftConfig config) {
         Map<String, SkillPackage> result = new HashMap<String, SkillPackage>();
+        String runtimeName = config.getAgentType().name();
         for (SubAgentCapabilitySelection selection : config.getSkills()) {
             SkillPackage skill = artifactRegistry.requireSkill(
                     selection.getIdentifier(), selection.getVersion(),
                     selection.getArtifactHash());
-            if (!skill.getManifest().getCompatibleRuntimes().contains(AgentType.CODEX.name())) {
+            if (!skill.getManifest().getCompatibleRuntimes().contains(runtimeName)) {
                 throw new IllegalStateException(
-                        "archived sub-agent Skill is incompatible with Codex CLI");
+                        "archived sub-agent Skill is incompatible with " + runtimeName);
             }
             result.put(selection.getIdentifier(), skill);
         }

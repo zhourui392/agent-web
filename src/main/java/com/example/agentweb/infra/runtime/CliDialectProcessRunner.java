@@ -10,6 +10,7 @@ import com.example.agentweb.app.runtime.port.RuntimeState;
 import com.example.agentweb.app.runtime.port.RuntimeTerminationReason;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.config.cli.AgentCliProperties;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import com.example.agentweb.infra.cli.AntigravityExecutableResolver;
 import com.example.agentweb.infra.cli.BuildContext;
 import com.example.agentweb.infra.cli.CliDialect;
@@ -101,14 +102,19 @@ public class CliDialectProcessRunner {
             state.capabilities = capabilityMaterializer.materialize(plan, state.workspace);
             AntigravityCapabilityStager.StagedCapabilities staged =
                     capabilityStager.stage(state.workspace, state.capabilities);
-            String prompt = staged.prependTo(plan.getPromptPayload().getFinalPrompt());
+            String instructions = plan.getSubAgentBinding() == null ? null : plan.getSubAgentBinding().getDeveloperInstructions();
+            String prompt = staged.prependTo(plan.getPromptPayload().getFinalPrompt(), instructions);
             List<String> command = AntigravityExecutableResolver.resolveCommand(
                     buildCommand(new CommandSpec(plan, dialect, client, apiKey, prompt), state, staged));
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.directory(state.workspace.getPrimaryRepositoryRoot().toFile());
             builder.redirectErrorStream(true);
             state.environment = builder.environment();
-            environmentSanitizer.sanitize(state.environment);
+            if (plan.getSubAgentBinding() != null) {
+                environmentSanitizer.sanitizeForLocalSubAgent(state.environment, plan.getRuntimeSelection().getAgentType());
+            } else {
+                environmentSanitizer.sanitize(state.environment);
+            }
             applySecrets(state.environment, state.capabilities, dialect, apiKey, plan.getRuntimeSelection().getEndpoint());
             state.process = builder.start();
             clearSecrets(state.environment, state.capabilities, dialect);
@@ -173,14 +179,15 @@ public class CliDialectProcessRunner {
             dirs.add(staged.getAdditionalDir());
         }
         return spec.dialect.buildCommand(BuildContext.builder()
-                .config(spec.client).userMessage(spec.prompt)
-                .resumeId(spec.plan.getResumeId())
-                .workingDir(state.workspace.getPrimaryRepositoryRoot().toString())
-                .additionalDirs(dirs).sandboxMode(sandboxMode)
-                .model(spec.plan.getRuntimeSelection().getModel())
+                .config(spec.client).userMessage(spec.prompt).resumeId(spec.plan.getResumeId())
+                .workingDir(state.workspace.getPrimaryRepositoryRoot().toString()).additionalDirs(dirs)
+                .sandboxMode(sandboxMode).model(spec.plan.getRuntimeSelection().getModel())
                 .endpoint(spec.plan.getRuntimeSelection().getEndpoint())
                 .reasoningEffort(spec.plan.getRuntimeSelection().getReasoningEffort())
-                .explicitApiKey(spec.apiKey != null && !spec.apiKey.isBlank()).build());
+                .explicitApiKey(spec.apiKey != null && !spec.apiKey.isBlank())
+                .sandboxBypassOverride(spec.plan.getSubAgentBinding() != null
+                        && spec.plan.getSubAgentBinding().getWorkspaceAccess() == SubAgentWorkspaceAccess.INHERIT_YOLO)
+                .build());
     }
 
     private List<String> additionalDirs(RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
@@ -208,18 +215,10 @@ public class CliDialectProcessRunner {
     }
 
     private void clearSecrets(Map<String, String> env, RuntimeCapabilityMaterialization caps, CliDialect dialect) {
-        if (caps != null) {
-            caps.clearSecretEnvironment(env);
-        }
-        if (env == null) {
-            return;
-        }
-        if (dialect.credentialEnvironmentVariable() != null) {
-            env.remove(dialect.credentialEnvironmentVariable());
-        }
-        if (dialect.endpointEnvironmentVariable() != null) {
-            env.remove(dialect.endpointEnvironmentVariable());
-        }
+        if (caps != null) { caps.clearSecretEnvironment(env); }
+        if (env == null) { return; }
+        if (dialect.credentialEnvironmentVariable() != null) { env.remove(dialect.credentialEnvironmentVariable()); }
+        if (dialect.endpointEnvironmentVariable() != null) { env.remove(dialect.endpointEnvironmentVariable()); }
     }
 
     private void writeFormattedInput(Process process, String prompt, CliDialect dialect,
@@ -398,14 +397,8 @@ public class CliDialectProcessRunner {
     }
 
     private int exitCode(Process process) {
-        if (process == null || process.isAlive()) {
-            return -1;
-        }
-        try {
-            return process.exitValue();
-        } catch (IllegalThreadStateException ex) {
-            return -1;
-        }
+        if (process == null || process.isAlive()) { return -1; }
+        try { return process.exitValue(); } catch (IllegalThreadStateException ex) { return -1; }
     }
 
     /** 命令拼装参数包。 @since 2026-12-19 */

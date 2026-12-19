@@ -91,9 +91,6 @@ public final class SubAgentDefinition {
                                     String publisher, Instant now) {
         requireVersion(expectedVersion);
         Objects.requireNonNull(next, "published sub-agent configuration");
-        if (!next.hasCredentialReference()) {
-            throw new IllegalArgumentException("published sub-agent requires a credential reference");
-        }
         SubAgentRevision revision = new SubAgentRevision(
                 revisions.size() + 1, next, next.configurationHash(), publisher, now);
         revisions.add(revision);

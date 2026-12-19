@@ -18,6 +18,7 @@ import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.runtime.RunMode;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
+import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import com.example.agentweb.infra.cli.AntigravityCliDialect;
 import com.example.agentweb.infra.runtime.CliDialectProcessRunner;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfile;
@@ -98,7 +99,7 @@ class AntigravityCliAgentRuntimeTest {
     }
 
     @Test
-    void start_withMismatchedProfileOrSubAgent_shouldThrow() {
+    void start_withMismatchedProfileOrSubAgentWithProfileOrHooks_shouldThrow() {
         AgentRuntimeProfile codexProfile = new AgentRuntimeProfile(
                 "codex-only", AgentType.CODEX, null, null,
                 "gpt-5.6-sol", Set.of("gpt-5.6-sol"),
@@ -112,16 +113,45 @@ class AntigravityCliAgentRuntimeTest {
 
         assertThrows(IllegalStateException.class,
                 () -> runtime.start(plan("codex-only", null), event -> { }));
-        SubAgentBinding binding = SubAgentBinding.builder()
+        SubAgentBinding withHooks = SubAgentBinding.builder()
                 .agentId("sub-1")
                 .revision(1)
                 .configurationHash("a".repeat(64))
-                .credentialReference("secret:ref")
-                .contextWindowTokens(128000)
-                .developerInstructions("instructions")
+                .hooks(List.of(new SubAgentHookDefinition("g", "PreToolUse", "Bash", 30, "exit 0")))
                 .build();
         assertThrows(IllegalStateException.class,
-                () -> runtime.start(plan(null, binding), event -> { }));
+                () -> runtime.start(plan(null, withHooks), event -> { }));
+        SubAgentBinding plain = SubAgentBinding.builder()
+                .agentId("sub-2")
+                .revision(1)
+                .configurationHash("b".repeat(64))
+                .build();
+        assertThrows(IllegalStateException.class,
+                () -> runtime.start(plan("agy-profile", plain), event -> { }));
+    }
+
+    @Test
+    void start_withAntigravitySubAgent_shouldDelegateWithNullApiKey() {
+        CliDialectProcessRunner runner = mock(CliDialectProcessRunner.class);
+        AntigravityCliDialect dialect = new AntigravityCliDialect();
+        AgentCliProperties properties = new AgentCliProperties();
+        RuntimeHandle expected = new RuntimeHandle("inv-agy", "handle-agy");
+        when(runner.start(any(), any(), eq(dialect), eq(properties.getAntigravity()), isNull()))
+                .thenReturn(expected);
+        AntigravityCliAgentRuntime runtime = new AntigravityCliAgentRuntime(
+                properties, new AgentRuntimeProfileCatalog(List.of()), dialect, runner);
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("sub-agy")
+                .revision(1)
+                .configurationHash("c".repeat(64))
+                .developerInstructions("Be concise")
+                .build();
+
+        RuntimeHandle actual = runtime.start(plan(null, binding), event -> { });
+
+        assertSame(expected, actual);
+        verify(runner).start(any(AgentExecutionPlan.class), any(RuntimeEventSink.class),
+                eq(dialect), eq(properties.getAntigravity()), isNull());
     }
 
     private AgentExecutionPlan plan(String profileId, SubAgentBinding subAgentBinding) {

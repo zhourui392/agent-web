@@ -22,11 +22,7 @@ import java.util.UUID;
 @Service
 public class SubAgentAdminAppService {
 
-    private static final String VALIDATION_CREDENTIAL_REFERENCE =
-            "sub-agent-secret:VALIDATION";
-
     private final SubAgentRepository repository;
-    private final SubAgentSecretWriter secretWriter;
     private final SubAgentCapabilityPublisher capabilityPublisher;
     private final Clock clock;
 
@@ -34,17 +30,14 @@ public class SubAgentAdminAppService {
      * 构造子 agent 管理应用服务。
      *
      * @param repository 定义仓储
-     * @param secretWriter 秘密写入器
      * @param capabilityPublisher 能力归档器
      * @param clock 时钟
      */
     public SubAgentAdminAppService(
             SubAgentRepository repository,
-            SubAgentSecretWriter secretWriter,
             SubAgentCapabilityPublisher capabilityPublisher,
             Clock clock) {
         this.repository = repository;
-        this.secretWriter = secretWriter;
         this.capabilityPublisher = capabilityPublisher;
         this.clock = clock;
     }
@@ -80,12 +73,7 @@ public class SubAgentAdminAppService {
     @Transactional
     public SubAgentDefinition create(SubAgentDraftInput input, String administratorId) {
         requireUniqueMention(input.getMentionName(), null);
-        if (input.getApiKey() == null || input.getApiKey().trim().isEmpty()) {
-            throw new IllegalArgumentException("new sub-agent API Key is required");
-        }
-        config(input, VALIDATION_CREDENTIAL_REFERENCE);
-        String credentialReference = secretWriter.write(input.getApiKey().trim());
-        SubAgentDraftConfig config = config(input, credentialReference);
+        SubAgentDraftConfig config = config(input);
         SubAgentDefinition definition = SubAgentDefinition.create(
                 UUID.randomUUID().toString(), config, clock.instant());
         repository.save(definition);
@@ -107,9 +95,7 @@ public class SubAgentAdminAppService {
                                         String administratorId) {
         SubAgentDefinition definition = require(id);
         requireUniqueMention(input.getMentionName(), id);
-        config(input, VALIDATION_CREDENTIAL_REFERENCE);
-        String credentialReference = currentCredentialReference(definition, input);
-        SubAgentDraftConfig config = config(input, credentialReference);
+        SubAgentDraftConfig config = config(input);
         definition.saveDraft(expectedVersion, config, clock.instant());
         repository.save(definition);
         return definition;
@@ -203,27 +189,14 @@ public class SubAgentAdminAppService {
         });
     }
 
-    private String currentCredentialReference(SubAgentDefinition definition,
-                                              SubAgentDraftInput input) {
-        if (input.getApiKey() != null && !input.getApiKey().trim().isEmpty()) {
-            return secretWriter.write(input.getApiKey().trim());
-        }
-        if (definition.getDraft().hasCredentialReference()) {
-            return definition.getDraft().getCredentialReference();
-        }
-        if (definition.getPublishedRevision() != null) {
-            return definition.getPublishedRevision().getConfiguration().getCredentialReference();
-        }
-        throw new IllegalArgumentException("sub-agent API Key is required");
-    }
-
-    private SubAgentDraftConfig config(SubAgentDraftInput input, String credentialReference) {
+    private SubAgentDraftConfig config(SubAgentDraftInput input) {
         return SubAgentDraftConfig.builder()
+                .agentType(input.getAgentType())
                 .mentionName(input.getMentionName())
                 .displayName(input.getDisplayName())
                 .description(input.getDescription())
-                .endpoint(input.getEndpoint())
-                .credentialReference(credentialReference)
+                .endpoint(null)
+                .credentialReference(null)
                 .model(input.getModel())
                 .reasoningEffort(input.getReasoningEffort())
                 .contextWindowTokens(input.getContextWindowTokens())

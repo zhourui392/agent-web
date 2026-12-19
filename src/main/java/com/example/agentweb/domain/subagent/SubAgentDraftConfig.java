@@ -1,5 +1,6 @@
 package com.example.agentweb.domain.subagent;
 
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
 import com.example.agentweb.domain.shared.DomainText;
 import lombok.Getter;
@@ -36,6 +37,7 @@ public final class SubAgentDraftConfig {
     private static final int MAX_HOOKS = 50;
     private static final int MAX_GLOBAL_PROMPT_LENGTH = 32 * 1024;
 
+    private final AgentType agentType;
     private final String mentionName;
     private final String displayName;
     private final String description;
@@ -51,17 +53,18 @@ public final class SubAgentDraftConfig {
     private final SubAgentWorkspaceAccess workspaceAccess;
 
     private SubAgentDraftConfig(Builder builder) {
+        this.agentType = requireSupportedAgentType(builder.agentType);
         this.mentionName = requireMention(builder.mentionName);
         this.displayName = DomainText.require(
                 builder.displayName, "sub-agent display name", MAX_DISPLAY_NAME_LENGTH);
         this.description = optional(
                 builder.description, "sub-agent description", MAX_DESCRIPTION_LENGTH);
-        this.endpoint = requireEndpoint(builder.endpoint);
-        this.credentialReference = optional(
+        this.endpoint = optionalEndpoint(builder.endpoint);
+        this.credentialReference = optionalNullable(
                 builder.credentialReference, "sub-agent credential reference",
                 MAX_CREDENTIAL_REF_LENGTH);
-        this.model = DomainText.require(builder.model, "sub-agent model", MAX_MODEL_LENGTH);
-        this.reasoningEffort = requireReasoning(builder.reasoningEffort);
+        this.model = optional(builder.model, "sub-agent model", MAX_MODEL_LENGTH);
+        this.reasoningEffort = optionalReasoning(builder.reasoningEffort);
         this.contextWindowTokens = requireContextWindow(builder.contextWindowTokens);
         this.skills = selections(builder.skills, "sub-agent skills", MAX_SKILLS);
         this.mcpServers = selections(
@@ -71,6 +74,15 @@ public final class SubAgentDraftConfig {
                 builder.globalPrompt, "sub-agent global prompt", MAX_GLOBAL_PROMPT_LENGTH);
         this.workspaceAccess = builder.workspaceAccess == null
                 ? SubAgentWorkspaceAccess.INHERIT_YOLO : builder.workspaceAccess;
+        if (this.agentType == AgentType.ANTIGRAVITY) {
+            if (!this.hooks.isEmpty()) {
+                throw new IllegalArgumentException("Antigravity sub-agent does not support hooks");
+            }
+            if (this.contextWindowTokens != null) {
+                throw new IllegalArgumentException(
+                        "Antigravity sub-agent does not support context window override");
+            }
+        }
     }
 
     /**
@@ -89,6 +101,7 @@ public final class SubAgentDraftConfig {
      */
     public Builder toBuilder() {
         return builder()
+                .agentType(agentType)
                 .mentionName(mentionName)
                 .displayName(displayName)
                 .description(description)
@@ -125,12 +138,22 @@ public final class SubAgentDraftConfig {
     }
 
     /**
+     * 返回替换运行时类型后的配置副本。
+     *
+     * @param next 目标运行时类型；{@code null} 回退为 {@link AgentType#CODEX}
+     * @return 更新后的配置副本
+     */
+    public SubAgentDraftConfig withAgentType(AgentType next) {
+        return toBuilder().agentType(next).build();
+    }
+
+    /**
      * 判断当前配置是否已绑定服务端凭据引用。
      *
      * @return 已配置返回 {@code true}
      */
     public boolean hasCredentialReference() {
-        return credentialReference != null;
+        return credentialReference != null && !credentialReference.isEmpty();
     }
 
     /**
@@ -148,7 +171,7 @@ public final class SubAgentDraftConfig {
         CanonicalHashing.appendFramed(canonical, "description", description);
         CanonicalHashing.appendFramed(canonical, "endpoint", endpoint);
         CanonicalHashing.appendFramed(canonical, "credentialConfigured",
-                credentialReference != null);
+                hasCredentialReference());
         CanonicalHashing.appendFramed(canonical, "model", model);
         CanonicalHashing.appendFramed(canonical, "reasoningEffort", reasoningEffort);
         CanonicalHashing.appendFramed(canonical, "contextWindowTokens", contextWindowTokens);
@@ -161,6 +184,9 @@ public final class SubAgentDraftConfig {
         CanonicalHashing.appendFramed(canonical, "globalPrompt", globalPrompt);
         if (workspaceAccess != SubAgentWorkspaceAccess.INHERIT_YOLO) {
             CanonicalHashing.appendFramed(canonical, "workspaceAccess", workspaceAccess.name());
+        }
+        if (agentType != AgentType.CODEX) {
+            CanonicalHashing.appendFramed(canonical, "agentType", agentType.name());
         }
         return CanonicalHashing.sha256(canonical.toString());
     }
@@ -176,6 +202,16 @@ public final class SubAgentDraftConfig {
         }
     }
 
+    private static AgentType requireSupportedAgentType(AgentType value) {
+        if (value == null) {
+            return AgentType.CODEX;
+        }
+        if (value != AgentType.CODEX && value != AgentType.ANTIGRAVITY) {
+            throw new IllegalArgumentException("sub-agent supports CODEX and ANTIGRAVITY only");
+        }
+        return value;
+    }
+
     private static String requireMention(String value) {
         String normalized = DomainText.require(
                 value, "sub-agent mention name", MAX_MENTION_LENGTH);
@@ -186,7 +222,10 @@ public final class SubAgentDraftConfig {
         return normalized;
     }
 
-    private static String requireReasoning(String value) {
+    private static String optionalReasoning(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return "";
+        }
         String normalized = DomainText.require(
                 value, "sub-agent reasoning effort", MAX_REASONING_LENGTH);
         if (!REASONING.matcher(normalized).matches()) {
@@ -195,7 +234,10 @@ public final class SubAgentDraftConfig {
         return normalized;
     }
 
-    private static String requireEndpoint(String value) {
+    private static String optionalEndpoint(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return "";
+        }
         String normalized = DomainText.require(
                 value, "sub-agent endpoint", MAX_ENDPOINT_LENGTH);
         try {
@@ -265,6 +307,13 @@ public final class SubAgentDraftConfig {
         return DomainText.require(value, name, maximum);
     }
 
+    private static String optionalNullable(String value, String name, int maximum) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        return DomainText.require(value, name, maximum);
+    }
+
     /**
      * {@link SubAgentDraftConfig} 构建器。
      *
@@ -273,6 +322,7 @@ public final class SubAgentDraftConfig {
      */
     public static final class Builder {
 
+        private AgentType agentType = AgentType.CODEX;
         private String mentionName;
         private String displayName;
         private String description = "";
@@ -286,6 +336,16 @@ public final class SubAgentDraftConfig {
         private List<SubAgentHookDefinition> hooks = List.of();
         private String globalPrompt = "";
         private SubAgentWorkspaceAccess workspaceAccess = SubAgentWorkspaceAccess.INHERIT_YOLO;
+
+        /**
+         * 设置运行时类型（默认 {@link AgentType#CODEX}）。
+         * @param value 运行时类型
+         * @return 当前构建器
+         */
+        public Builder agentType(AgentType value) {
+            this.agentType = value;
+            return this;
+        }
 
         /**
          * 设置引用标识。

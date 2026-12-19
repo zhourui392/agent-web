@@ -1,5 +1,6 @@
 package com.example.agentweb.app.subagent;
 
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentCapabilitySelection;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
@@ -16,11 +17,10 @@ import java.util.List;
 @Getter
 public final class SubAgentDraftInput {
 
+    private final AgentType agentType;
     private final String mentionName;
     private final String displayName;
     private final String description;
-    private final String endpoint;
-    private final String apiKey;
     private final String model;
     private final String reasoningEffort;
     private final Integer contextWindowTokens;
@@ -31,11 +31,10 @@ public final class SubAgentDraftInput {
     private final SubAgentWorkspaceAccess workspaceAccess;
 
     private SubAgentDraftInput(Builder builder) {
+        this.agentType = builder.agentType == null ? AgentType.CODEX : builder.agentType;
         this.mentionName = builder.mentionName;
         this.displayName = builder.displayName;
         this.description = builder.description;
-        this.endpoint = builder.endpoint;
-        this.apiKey = builder.apiKey;
         this.model = builder.model;
         this.reasoningEffort = builder.reasoningEffort;
         this.contextWindowTokens = builder.contextWindowTokens;
@@ -64,11 +63,10 @@ public final class SubAgentDraftInput {
      */
     public static final class Builder {
 
+        private AgentType agentType = AgentType.CODEX;
         private String mentionName;
         private String displayName;
         private String description = "";
-        private String endpoint;
-        private String apiKey;
         private String model;
         private String reasoningEffort;
         private Integer contextWindowTokens;
@@ -77,6 +75,16 @@ public final class SubAgentDraftInput {
         private List<SubAgentHookDefinition> hooks = List.of();
         private String globalPrompt = "";
         private SubAgentWorkspaceAccess workspaceAccess = SubAgentWorkspaceAccess.INHERIT_YOLO;
+
+        /**
+         * 设置运行时类型（默认 {@link AgentType#CODEX}）。
+         * @param value 运行时类型
+         * @return 当前构建器
+         */
+        public Builder agentType(AgentType value) {
+            this.agentType = value;
+            return this;
+        }
 
         /**
          * 设置引用标识。
@@ -105,26 +113,6 @@ public final class SubAgentDraftInput {
          */
         public Builder description(String value) {
             this.description = value;
-            return this;
-        }
-
-        /**
-         * 设置网关地址。
-         * @param value 网关地址
-         * @return 当前构建器
-         */
-        public Builder endpoint(String value) {
-            this.endpoint = value;
-            return this;
-        }
-
-        /**
-         * 设置明文 API Key（仅写）。
-         * @param value API Key
-         * @return 当前构建器
-         */
-        public Builder apiKey(String value) {
-            this.apiKey = value;
             return this;
         }
 

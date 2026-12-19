@@ -90,6 +90,26 @@ public final class RuntimeEvent {
         return Optional.ofNullable(normalizedAssistantText);
     }
 
+    /**
+     * 返回助手输出文本增量（保留仅含空白字符的 {@code agent_chunk} 流式分片）。
+     *
+     * @return 非空输出增量
+     */
+    public Optional<String> assistantChunk() {
+        if (normalizedAssistantText != null) {
+            return Optional.of(normalizedAssistantText);
+        }
+        for (RuntimeSemanticEvent event : semanticEvents) {
+            if ("agent_chunk".equals(event.getEventType())) {
+                Object content = event.getData().get("content");
+                if (content instanceof String text && !text.isEmpty()) {
+                    return Optional.of(text);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     private boolean containsAgentChunk(
             List<RuntimeSemanticEvent> events) {
         for (RuntimeSemanticEvent event : events) {

@@ -42,9 +42,7 @@ public final class SubAgentBinding {
         }
         this.revision = builder.revision;
         this.configurationHash = requireConfigurationHash(builder.configurationHash);
-        this.credentialReference = DomainText.require(
-                builder.credentialReference, "sub-agent binding credential reference",
-                MAX_CREDENTIAL_REF_LENGTH);
+        this.credentialReference = optionalCredentialReference(builder.credentialReference);
         if (builder.contextWindowTokens != null && builder.contextWindowTokens < 1) {
             throw new IllegalArgumentException("sub-agent binding context window must be positive");
         }
@@ -61,6 +59,14 @@ public final class SubAgentBinding {
             throw new IllegalArgumentException("sub-agent binding hash is invalid");
         }
         return hash;
+    }
+
+    private static String optionalCredentialReference(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        return DomainText.require(
+                value, "sub-agent binding credential reference", MAX_CREDENTIAL_REF_LENGTH);
     }
 
     private static String normalizeInstructions(String value) {

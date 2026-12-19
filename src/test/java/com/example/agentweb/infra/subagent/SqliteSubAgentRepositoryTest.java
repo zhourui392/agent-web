@@ -1,5 +1,6 @@
 package com.example.agentweb.infra.subagent;
 
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentBatchOutcome;
 import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -112,6 +115,57 @@ class SqliteSubAgentRepositoryTest {
                 + "\"skills\":[],\"mcpServers\":[],\"hooks\":[],\"globalPrompt\":\"Review changes.\"}";
         SubAgentDraftConfig restoredLegacy = codec.readConfig(legacyJson);
         assertEquals(SubAgentWorkspaceAccess.INHERIT_YOLO, restoredLegacy.getWorkspaceAccess());
+        assertEquals(config().configurationHash(), restoredLegacy.configurationHash());
+    }
+
+    @Test
+    void roundTripsLocalCodexDefaultConfigWithoutEndpointCredentialModelOrReasoning() {
+        SubAgentDraftConfig localConfig = SubAgentDraftConfig.builder()
+                .mentionName("local-codex")
+                .displayName("Local Codex")
+                .description("Uses host codex defaults")
+                .globalPrompt("Be concise.")
+                .build();
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-local", localConfig, NOW);
+        definitionRepository.save(definition);
+        definition.publish(definition.getVersion(), localConfig, "admin-1", NOW.plusSeconds(1));
+        definitionRepository.save(definition);
+
+        SubAgentDefinition restored = definitionRepository.findById("agent-local").orElseThrow();
+        SubAgentDraftConfig published = restored.requireRevision(1).getConfiguration();
+
+        assertFalse(published.hasCredentialReference());
+        assertEquals("", published.getEndpoint());
+        assertEquals("", published.getModel());
+        assertEquals("", published.getReasoningEffort());
+        assertNull(published.getContextWindowTokens());
+        assertEquals(localConfig.configurationHash(), restored.requireRevision(1).getConfigurationHash());
+    }
+
+    @Test
+    void roundTripsAntigravityAgentTypeAndDefaultsLegacyJsonToCodex() {
+        SubAgentDraftConfig agyConfig = SubAgentDraftConfig.builder()
+                .agentType(AgentType.ANTIGRAVITY)
+                .mentionName("agy-local")
+                .displayName("AGY Local")
+                .description("Uses host agy defaults")
+                .build();
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-agy", agyConfig, NOW);
+        definitionRepository.save(definition);
+        definition.publish(definition.getVersion(), agyConfig, "admin-1", NOW.plusSeconds(1));
+        definitionRepository.save(definition);
+
+        SubAgentDefinition restored = definitionRepository.findById("agent-agy").orElseThrow();
+        assertEquals(AgentType.ANTIGRAVITY, restored.requireRevision(1).getConfiguration().getAgentType());
+        assertEquals(agyConfig.configurationHash(), restored.requireRevision(1).getConfigurationHash());
+
+        String legacyJson = "{\"mentionName\":\"reviewer\",\"displayName\":\"Reviewer\","
+                + "\"description\":\"description\",\"endpoint\":\"https://gateway.example/v1\","
+                + "\"credentialReference\":\"sub-agent-secret:TEST\",\"model\":\"gpt-5\","
+                + "\"reasoningEffort\":\"high\",\"contextWindowTokens\":128000,"
+                + "\"skills\":[],\"mcpServers\":[],\"hooks\":[],\"globalPrompt\":\"Review changes.\"}";
+        SubAgentDraftConfig restoredLegacy = codec.readConfig(legacyJson);
+        assertEquals(AgentType.CODEX, restoredLegacy.getAgentType());
         assertEquals(config().configurationHash(), restoredLegacy.configurationHash());
     }
 

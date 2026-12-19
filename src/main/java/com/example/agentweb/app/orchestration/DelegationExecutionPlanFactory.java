@@ -15,7 +15,6 @@ import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.orchestration.AgentDelegation;
 import com.example.agentweb.domain.orchestration.DelegationWorkspaceMode;
 import com.example.agentweb.domain.orchestration.DelegationWorktree;
-import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
@@ -75,7 +74,7 @@ public class DelegationExecutionPlanFactory {
                 config, parent.getCapabilityBinding(), parent.getRequiredSkillIds(),
                 parent.getRequiredMcpServerIds());
         RuntimeSelection selection = new RuntimeSelection(
-                null, AgentType.CODEX, config.getEndpoint(), config.getModel(),
+                null, config.getAgentType(), null, config.getModel(),
                 config.getReasoningEffort(), null,
                 parent.getRuntimeSelection().getRuntimeVersionPolicy());
         ExecutionIdentity identity = new ExecutionIdentity(
@@ -92,7 +91,7 @@ public class DelegationExecutionPlanFactory {
                 .agentId(snapshot.agentId())
                 .revision(snapshot.revision())
                 .configurationHash(config.configurationHash())
-                .credentialReference(config.getCredentialReference())
+                .credentialReference(null)
                 .contextWindowTokens(config.getContextWindowTokens())
                 .developerInstructions(config.getGlobalPrompt())
                 .hooks(config.getHooks())

@@ -222,6 +222,36 @@ class RuntimeCommandFactoryTest {
                 + skillFile.toAbsolutePath().normalize() + "\",enabled=false}]");
     }
 
+    @Test
+    void subAgentCommandOmitsModelReasoningAndContextWindowWhenUnconfigured() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-local-defaults"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-local-defaults", primary, Collections.singletonList(primary));
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-local")
+                .revision(1)
+                .configurationHash("e".repeat(64))
+                .build();
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-local-defaults"))
+                        .materialize(plan);
+
+        List<String> tokens = new RuntimeCommandFactory("codex").create(plan, workspace);
+
+        assertFalse(tokens.contains("--model"));
+        assertFalse(tokens.contains("--dangerously-bypass-hook-trust"));
+        assertTrue(optionValues(tokens, "-c").stream()
+                .noneMatch(value -> value.startsWith("model_reasoning_effort=")));
+        assertTrue(optionValues(tokens, "-c").stream()
+                .noneMatch(value -> value.startsWith("model_context_window=")));
+        assertTrue(optionValues(tokens, "-c").stream()
+                .noneMatch(value -> value.startsWith("developer_instructions=")));
+    }
+
     private void assertOrdered(List<String> tokens, String... expected) {
         int cursor = -1;
         for (String token : expected) {

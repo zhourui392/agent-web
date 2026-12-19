@@ -31,7 +31,7 @@ public final class SubAgentRevision {
         }
         this.revision = revision;
         this.configuration = Objects.requireNonNull(configuration, "sub-agent configuration");
-        if (!configuration.hasCredentialReference() || !configurationHash.equals(
+        if (configurationHash == null || !configurationHash.equals(
                 configuration.configurationHash())) {
             throw new IllegalArgumentException("published sub-agent configuration is incomplete or drifted");
         }
