@@ -31,6 +31,27 @@ public interface ScheduledTaskService {
     ScheduledTask update(String id, String name, String cronExpr, String prompt, String workingDir);
 
     /**
+     * 基于命令对象创建定时任务（支持指定执行 Agent）。
+     * @param command 任务创建命令
+     * @return 已创建的任务聚合根
+     */
+    default ScheduledTask create(ScheduledTaskCommand command) {
+        return create(command.getName(), command.getCronExpr(),
+                command.getPrompt(), command.getWorkingDir());
+    }
+
+    /**
+     * 基于命令对象更新定时任务（支持更新执行 Agent）。
+     * @param id 任务 ID
+     * @param command 任务更新命令
+     * @return 更新后的任务聚合根
+     */
+    default ScheduledTask update(String id, ScheduledTaskCommand command) {
+        return update(id, command.getName(), command.getCronExpr(),
+                command.getPrompt(), command.getWorkingDir());
+    }
+
+    /**
      * 删除定时任务,同时注销已注册的触发.
      * @param id 任务 ID
      */

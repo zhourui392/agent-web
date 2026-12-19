@@ -14,19 +14,20 @@ import com.example.agentweb.app.chatrun.DefaultChatRunRuntimeTerminationReconcil
 import com.example.agentweb.app.chatrun.RunOriginRoutingChatRunLauncher;
 import com.example.agentweb.app.runtime.ExecutionPlanProvider;
 import com.example.agentweb.app.runtime.ExecutionPlanProviderRegistry;
+import com.example.agentweb.config.ModeConfiguration;
+import com.example.agentweb.config.capability.CapabilityCatalogProperties;
+import com.example.agentweb.domain.capability.CapabilityArtifactRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.agentweb.app.runtime.port.AgentExecutionGateway;
 import com.example.agentweb.app.runtime.port.RuntimePreflightGateway;
+import com.example.agentweb.app.subagent.SubAgentSecretWriter;
 import com.example.agentweb.domain.capability.McpServerCatalog;
 import com.example.agentweb.domain.capability.SkillCatalog;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.chatrun.ChatRunRepository;
 import com.example.agentweb.domain.chatrun.RunOrigin;
-import com.example.agentweb.domain.workbench.WorkbenchRepository;
-import com.example.agentweb.domain.workbench.WorkbenchStageRunPromptPayloadRepository;
-import com.example.agentweb.domain.workbench.WorkbenchStageRunSnapshotRepository;
 import com.example.agentweb.infra.chatrun.SqliteChatRunRuntimeOutputQuery;
 import com.example.agentweb.infra.agentrun.RoutingAgentGateway;
-import com.example.agentweb.infra.runtime.EnvironmentRuntimeSecretResolver;
 import com.example.agentweb.infra.runtime.RuntimeCapabilityMaterializer;
 import com.example.agentweb.infra.runtime.RuntimeSecretResolver;
 import com.example.agentweb.infra.runtime.SqliteChatRunRuntimeHandleStore;
@@ -37,10 +38,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.example.agentweb.app.orchestration.OrchestrationCapacityGuard;
 import java.time.Clock;
 import java.util.Collections;
-import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -57,10 +60,12 @@ class CommonRuntimeConfigurationTest {
             new ApplicationContextRunner()
                     .withUserConfiguration(
                             RuntimeTestDependencies.class,
+                            ModeConfiguration.class,
+                            CapabilityCatalogProperties.class,
                             CommonRuntimeConfiguration.class);
 
     @Test
-    void disabledByDefaultShouldRouteOrdinaryChatToLegacyAndNeverExposeWorkbenchLegacyFallback() {
+    void assemblesTheOrdinaryChatRuntimeAndOneSecretStore() {
         contextRunner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getBean(ChatRunLauncher.class))
@@ -74,7 +79,10 @@ class CommonRuntimeConfigurationTest {
                     .isInstanceOf(RoutingAgentGateway.class);
             assertThat(context).hasSingleBean(RuntimePreflightGateway.class);
             assertThat(context).hasSingleBean(RuntimeCapabilityMaterializer.class);
+            assertThat(context).hasSingleBean(CapabilityArtifactRegistry.class);
             assertThat(context).hasSingleBean(RuntimeSecretResolver.class);
+            assertThat(context.getBean(RuntimeSecretResolver.class))
+                    .isSameAs(context.getBean(SubAgentSecretWriter.class));
             assertThat(context).hasSingleBean(ChatRunRecoveryService.class);
             assertThat(context).hasSingleBean(
                     DefaultChatRunRuntimeTerminationReconciler.class);
@@ -86,42 +94,42 @@ class CommonRuntimeConfigurationTest {
     }
 
     @Test
-    void enabledWorkbenchRuntimeShouldKeepOrdinaryChatLegacyAndRegisterOneProviderPerOrigin() {
-        contextRunner.withPropertyValues(
-                        "agent.runtime.workbench-enabled=true")
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    assertThat(context.getBean(ChatRunLauncher.class))
-                            .isInstanceOf(
-                                    RunOriginRoutingChatRunLauncher.class);
-                    assertThat(context).hasSingleBean(ChatRunExecutor.class);
-                    assertThat(context).hasSingleBean(
-                            ChatRunRuntimeLauncher.class);
-                    assertThat(context.getBean(
-                            CommonRuntimeProperties.class)
-                            .isChatEnabled()).isFalse();
-                    assertThat(context.getBean(
-                            CommonRuntimeProperties.class)
-                            .isWorkbenchEnabled()).isTrue();
-                    assertThat(context).hasSingleBean(
-                            ExecutionPlanProviderRegistry.class);
-                    Map<String, ExecutionPlanProvider> providers =
-                            context.getBeansOfType(ExecutionPlanProvider.class);
-                    assertThat(providers).hasSize(RunOrigin.values().length);
-                    for (RunOrigin origin : RunOrigin.values()) {
-                        assertThat(providers.values().stream()
-                                .filter(provider -> provider.supports(origin))
-                                .count()).isEqualTo(1L);
+    void enabledChatRuntimeRegistersOnlyTheChatPlanProvider() {
+        contextRunner.withPropertyValues("agent.runtime.chat-enabled=true").run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(CommonRuntimeProperties.class).isChatEnabled()).isTrue();
+            assertThat(context).hasSingleBean(ExecutionPlanProvider.class);
+            ExecutionPlanProvider provider = context.getBean(ExecutionPlanProvider.class);
+            assertThat(provider.supports(RunOrigin.CHAT)).isTrue();
+            assertThat(provider.supports(RunOrigin.WORKBENCH)).isFalse();
+        });
+    }
+
+    @Test
+    void monitorExecutorRunsFiveConcurrentBlockingTasksAndCapacityGuardIsWired() {
+        contextRunner.withPropertyValues("agent.runtime.max-concurrent-sub-processes=4").run(context -> {
+            assertThat(context).hasNotFailed();
+            Executor monitor = context.getBean("commonRuntimeMonitorExecutor", Executor.class);
+            CountDownLatch started = new CountDownLatch(5);
+            CountDownLatch release = new CountDownLatch(1);
+            for (int i = 0; i < 5; i++) {
+                monitor.execute(() -> {
+                    started.countDown();
+                    try {
+                        release.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
                     }
-                    assertThat(context).hasSingleBean(
-                            AgentExecutionGateway.class);
-                    assertThat(context).hasSingleBean(
-                            RuntimePreflightGateway.class);
-                    assertThat(context).hasSingleBean(
-                            RuntimeCapabilityMaterializer.class);
-                    assertThat(context).hasSingleBean(
-                            ChatRunRecoveryService.class);
                 });
+            }
+            boolean allStarted = started.await(2, TimeUnit.SECONDS);
+            release.countDown();
+            assertThat(allStarted).isTrue();
+
+            OrchestrationCapacityGuard guard = context.getBean(OrchestrationCapacityGuard.class);
+            assertThat(guard.maxCapacity()).isEqualTo(4);
+            assertThat(guard.availablePermits()).isEqualTo(4);
+        });
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -129,7 +137,6 @@ class CommonRuntimeConfigurationTest {
             ChatRunExecutor.class,
             ChatRunRecoveryService.class,
             DefaultChatRunRuntimeTerminationReconciler.class,
-            EnvironmentRuntimeSecretResolver.class,
             SqliteChatRunRuntimeOutputQuery.class,
             SqliteChatRunRuntimeHandleStore.class
     })
@@ -146,8 +153,8 @@ class CommonRuntimeConfigurationTest {
         }
 
         @Bean
-        com.example.agentweb.domain.capability.CapabilityArtifactRegistry capabilityArtifactRegistry() {
-            return mock(com.example.agentweb.domain.capability.CapabilityArtifactRegistry.class);
+        ObjectMapper objectMapper() {
+            return new ObjectMapper();
         }
 
         @Bean
@@ -188,22 +195,6 @@ class CommonRuntimeConfigurationTest {
         @Bean
         ChatRunRepository chatRunRepository() {
             return mock(ChatRunRepository.class);
-        }
-
-        @Bean
-        WorkbenchStageRunSnapshotRepository workbenchStageRunSnapshotRepository() {
-            return mock(WorkbenchStageRunSnapshotRepository.class);
-        }
-
-        @Bean
-        WorkbenchStageRunPromptPayloadRepository
-                workbenchStageRunPromptPayloadRepository() {
-            return mock(WorkbenchStageRunPromptPayloadRepository.class);
-        }
-
-        @Bean
-        WorkbenchRepository workbenchRepository() {
-            return mock(WorkbenchRepository.class);
         }
 
         @Bean

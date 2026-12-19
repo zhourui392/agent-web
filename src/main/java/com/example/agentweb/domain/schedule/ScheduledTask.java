@@ -1,5 +1,6 @@
 package com.example.agentweb.domain.schedule;
 
+import com.example.agentweb.domain.shared.AgentType;
 import lombok.Getter;
 
 import java.time.Instant;
@@ -20,6 +21,7 @@ public final class ScheduledTask {
     private CronExpression cronExpression;
     private String prompt;
     private String workingDir;
+    private AgentType agentType = AgentType.CODEX;
     private boolean enabled;
     private final Instant createdAt;
     private Instant updatedAt;
@@ -110,6 +112,33 @@ public final class ScheduledTask {
     public void recordRun(String sessionId, Instant ranAt) {
         this.lastSessionId = requireText(sessionId, "执行会话 ID 不能为空");
         this.lastRunAt = requireTime(ranAt);
+    }
+
+    /**
+     * 指定定时任务执行所用的 CLI Agent（支持 CODEX / ANTIGRAVITY）。
+     *
+     * @param target 目标 Agent 类型
+     * @param changedAt 变更时间
+     */
+    public void assignAgentType(AgentType target, Instant changedAt) {
+        this.agentType = requireSupportedAgent(target);
+        this.updatedAt = requireTime(changedAt);
+    }
+
+    /**
+     * 从持久化行回填执行 Agent 类型，空值回退为 {@link AgentType#CODEX}。
+     *
+     * @param restored 持久化读取的 Agent 类型
+     */
+    public void restoreAgentType(AgentType restored) {
+        this.agentType = restored == null ? AgentType.CODEX : requireSupportedAgent(restored);
+    }
+
+    private static AgentType requireSupportedAgent(AgentType target) {
+        if (target != AgentType.CODEX && target != AgentType.ANTIGRAVITY) {
+            throw new IllegalArgumentException("定时任务仅支持 CODEX 或 ANTIGRAVITY Agent");
+        }
+        return target;
     }
 
     private static String requireText(String value, String message) {

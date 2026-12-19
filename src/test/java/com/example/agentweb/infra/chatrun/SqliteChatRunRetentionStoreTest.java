@@ -40,6 +40,9 @@ class SqliteChatRunRetentionStoreTest {
         insertRun("active-old", "s2", "k2", "RUNNING", old, old);
         insertRun("terminal-recent", "s3", "k3", "SUCCEEDED", recent, recent);
         insertRun("terminal-event", "s4", "k4", "CANCELLED", old, old);
+        insertRun("terminal-legacy", "s5", "k5", "FAILED", old, old);
+        jdbc.update("UPDATE chat_run SET run_origin='WORKBENCH', "
+                + "origin_reference='stage', execution_context_id=id WHERE id='terminal-legacy'");
         jdbc.update("INSERT INTO chat_run_event "
                         + "(run_id, seq, event_type, payload, payload_size, created_at) VALUES (?,?,?,?,?,?)",
                 "terminal-event", 1L, "terminal", "{}", 2, old);
@@ -52,6 +55,7 @@ class SqliteChatRunRetentionStoreTest {
         assertEquals(1, count("active-old"));
         assertEquals(1, count("terminal-recent"));
         assertEquals(1, count("terminal-event"));
+        assertEquals(1, count("terminal-legacy"));
     }
 
     private void insertRun(String id, String sessionId, String key, String status,

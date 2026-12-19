@@ -84,6 +84,9 @@ public class NativeDiagnosisProperties {
                                      NativeDiagnosisProperties configuration,
                                      EnvProperties publicEnvironments,
                                      boolean requireConnection) {
+        if (configuration.provider != LlmProvider.OPENAI) {
+            throw invalid("agent.native provider must be OPENAI");
+        }
         if (configuration.environments != null && !configuration.environments.isEmpty()) {
             throw invalid("nested NATIVE environment groups are not allowed");
         }

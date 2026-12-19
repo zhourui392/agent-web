@@ -1,6 +1,7 @@
 package com.example.agentweb.app.chatrun;
 
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
@@ -166,10 +167,12 @@ class ChatRunSubscriptionServiceTest {
     }
 
     private ChatSession workbenchSession() {
-        return ChatSession.createWorkbenchStage(
-                "stage-session-1", AgentType.CODEX, "/workspace",
-                "workbench-1:stage-implementation",
-                "owner-1", "Alex", now);
+        ChatSession session = new ChatSession(
+                "stage-session-1", AgentType.CODEX, "/workspace", now,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
+        return session;
     }
 
     private ChatRun workbenchRun() {

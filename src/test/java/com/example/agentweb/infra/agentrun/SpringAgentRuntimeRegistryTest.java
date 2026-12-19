@@ -28,6 +28,8 @@ class SpringAgentRuntimeRegistryTest {
         List<AgentRuntimeAvailability> availability = registry.availability();
 
         assertEquals(2, availability.size());
+        assertTrue(availability.stream().anyMatch(a -> a.getType() == AgentType.CODEX));
+        assertTrue(availability.stream().anyMatch(a -> a.getType() == AgentType.ANTIGRAVITY));
         assertFalse(availability.stream().anyMatch(a -> a.getType() == AgentType.NATIVE));
     }
 

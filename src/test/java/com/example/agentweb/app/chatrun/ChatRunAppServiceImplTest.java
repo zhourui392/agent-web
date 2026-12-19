@@ -8,6 +8,7 @@ import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
 import com.example.agentweb.app.runtime.port.RuntimeHandle;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.chatrun.ActiveChatRunExistsException;
@@ -437,9 +438,9 @@ class ChatRunAppServiceImplTest {
     private AgentRuntimeProfile codexProfile() {
         return new AgentRuntimeProfile("codex-local", AgentType.CODEX, null, null,
                 "gpt-5.6-sol", Set.of("gpt-5.6-sol"), "high", Set.of("high"),
-                null, Set.of(AgentRuntimeSurface.CHAT, AgentRuntimeSurface.WORKBENCH),
-                Set.of(com.example.agentweb.domain.workbench.RunMode.DISCUSS_READ_ONLY,
-                        com.example.agentweb.domain.workbench.RunMode.MODIFY_WORKSPACE),
+                null, Set.of(AgentRuntimeSurface.CHAT),
+                Set.of(com.example.agentweb.domain.runtime.RunMode.DISCUSS_READ_ONLY,
+                        com.example.agentweb.domain.runtime.RunMode.MODIFY_WORKSPACE),
                 true);
     }
 
@@ -471,10 +472,11 @@ class ChatRunAppServiceImplTest {
     }
 
     private ChatSession workbenchSession(String id) {
-        ChatSession session = ChatSession.createWorkbenchStage(
-                id, AgentType.CODEX, "/workspace",
-                "workbench-1:stage-implementation",
-                "owner-1", "Alex", NOW);
+        ChatSession session = new ChatSession(
+                id, AgentType.CODEX, "/workspace", NOW,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
         session.setEnv("local");
         return session;
     }

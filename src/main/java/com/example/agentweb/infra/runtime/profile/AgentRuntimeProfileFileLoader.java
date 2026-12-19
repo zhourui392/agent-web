@@ -2,7 +2,7 @@ package com.example.agentweb.infra.runtime.profile;
 
 import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 
@@ -55,20 +57,33 @@ public final class AgentRuntimeProfileFileLoader {
         }
         List<AgentRuntimeProfile> profiles = new ArrayList<>();
         for (String id : ids) {
-            profiles.add(profile(properties, id));
+            availableProfile(properties, id).ifPresent(profiles::add);
         }
         return new AgentRuntimeProfileCatalog(profiles);
     }
 
-    private static AgentRuntimeProfile profile(Properties properties, String id) {
+    private static Optional<AgentRuntimeProfile> availableProfile(Properties properties, String id) {
         String prefix = PREFIX + id + ".";
         AgentType agentType = AgentType.parseKnown(required(properties, prefix + "agent-type"));
+        if (agentType.isHistoricalOnly()) {
+            return Optional.empty();
+        }
+        Set<AgentRuntimeSurface> supportedSurfaces = surfaces(
+                properties.getProperty(prefix + "supported-surfaces", "CHAT"));
+        if (supportedSurfaces.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(profile(properties, id, agentType, supportedSurfaces));
+    }
+
+    private static AgentRuntimeProfile profile(
+            Properties properties, String id, AgentType agentType,
+            Set<AgentRuntimeSurface> supportedSurfaces) {
+        String prefix = PREFIX + id + ".";
         // endpoint 可选：缺省时 Runtime 继承 CLI 本机默认 endpoint 与登录态
         String endpoint = properties.getProperty(prefix + "endpoint");
         String model = required(properties, prefix + "default-model");
         String reasoning = required(properties, prefix + "default-reasoning-effort");
-        String surfaces = properties.getProperty(prefix + "supported-surfaces",
-                agentType == AgentType.NATIVE ? "CHAT" : "CHAT,WORKBENCH");
         String modes = properties.getProperty(prefix + "supported-run-modes",
                 "DISCUSS_READ_ONLY,MODIFY_WORKSPACE");
         return new AgentRuntimeProfile(id, agentType, endpoint,
@@ -77,7 +92,7 @@ public final class AgentRuntimeProfileFileLoader {
                 reasoning,
                 csv(properties.getProperty(prefix + "allowed-reasoning-efforts"), reasoning),
                 properties.getProperty(prefix + "runtime-environment"),
-                surfaces(surfaces), modes(modes),
+                supportedSurfaces, modes(modes),
                 Boolean.parseBoolean(properties.getProperty(prefix + "enabled", "true")));
     }
 
@@ -103,7 +118,10 @@ public final class AgentRuntimeProfileFileLoader {
     private static Set<AgentRuntimeSurface> surfaces(String value) {
         EnumSet<AgentRuntimeSurface> result = EnumSet.noneOf(AgentRuntimeSurface.class);
         for (String entry : value.split(",")) {
-            result.add(AgentRuntimeSurface.valueOf(entry.trim().toUpperCase()));
+            String surface = entry.trim().toUpperCase(Locale.ROOT);
+            if (!"WORKBENCH".equals(surface)) {
+                result.add(AgentRuntimeSurface.valueOf(surface));
+            }
         }
         return result;
     }

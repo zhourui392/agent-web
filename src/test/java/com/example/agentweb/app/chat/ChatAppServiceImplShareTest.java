@@ -4,6 +4,7 @@ import com.example.agentweb.app.files.UploadFileStorage;
 import com.example.agentweb.app.files.UploadPicStorage;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
 import com.example.agentweb.domain.chat.SessionCache;
 import com.example.agentweb.domain.chat.SessionRepository;
@@ -82,10 +83,11 @@ public class ChatAppServiceImplShareTest {
 
     @Test
     public void shareSessionShouldHideWorkbenchSessionWithoutCreatingToken() {
-        ChatSession session = ChatSession.createWorkbenchStage(
-                "stage-session", AgentType.CODEX, "/tmp/wd",
-                "workbench-1:stage-implementation", "owner-1", "Alex",
-                Instant.parse("2026-08-01T10:00:00Z"));
+        ChatSession session = new ChatSession(
+                "stage-session", AgentType.CODEX, "/tmp/wd", Instant.parse("2026-08-01T10:00:00Z"),
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
         when(sessionRepository.findById("stage-session")).thenReturn(session);
 
         assertThrows(ChatSessionNotFoundException.class,

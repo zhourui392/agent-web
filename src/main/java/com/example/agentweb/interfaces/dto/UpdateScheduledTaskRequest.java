@@ -13,4 +13,5 @@ public class UpdateScheduledTaskRequest {
     private String cronExpr;
     private String prompt;
     private String workingDir;
+    private String agentType;
 }

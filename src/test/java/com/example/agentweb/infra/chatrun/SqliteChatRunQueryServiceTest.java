@@ -161,24 +161,28 @@ class SqliteChatRunQueryServiceTest {
         jdbc.update("UPDATE chat_run SET status='SUCCEEDED', assistant_message_id=99, "
                 + "finished_at=1784714401000 WHERE id='r3'");
 
-        assertEquals(2L, queryService.countActiveRuns());
+        assertEquals(1L, queryService.countActiveRuns());
     }
 
     @Test
-    void active_run_ids_should_return_all_orphans_without_user_filter() {
+    void recoveryShouldOnlyScanOrdinaryChatRunsAcrossUsers() {
         insertSession("s1", "user-1");
         insertSession("s2", "user-2", "WORKBENCH_STAGE");
         insertSession("s3", "user-1");
+        insertSession("s4", "user-2");
         insertMessage("s1", "user", "q1");
         insertMessage("s2", "user", "q2");
         insertMessage("s3", "user", "q3");
+        insertMessage("s4", "user", "q4");
         insertRun("run-pending", "s1", 1L, "PENDING", 0L, 1);
         insertRun("run-running", "s2", 2L, "RUNNING", 0L, 1, "WORKBENCH");
         insertRun("run-finished", "s3", 3L, "PENDING", 0L, 1);
+        insertRun("run-other-user", "s4", 4L, "RUNNING", 0L, 1);
         jdbc.update("UPDATE chat_run SET status='SUCCEEDED', assistant_message_id=99, "
                 + "started_at=1784714400000, finished_at=1784714401000 WHERE id='run-finished'");
 
-        assertEquals(Arrays.asList("run-pending", "run-running"), queryService.findActiveRunIds());
+        assertEquals(List.of("run-other-user", "run-pending"),
+                queryService.findActiveRunIds());
     }
 
     @Test

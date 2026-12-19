@@ -64,15 +64,30 @@ public class AdminSettingsControllerTest {
 
     @Test
     public void get_should_return_current_models_and_options() throws Exception {
-        when(runtimeAgentSettings.getChatDefaultAgent()).thenReturn(AgentType.CLAUDE);
+        when(runtimeAgentSettings.getChatDefaultAgent()).thenReturn(AgentType.CODEX);
         when(agentCatalogService.currentCatalog()).thenReturn(defaultCatalog());
 
         mvc.perform(get("/api/admin-settings/agent-models"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.chatDefaultAgent").value("CLAUDE"))
+                .andExpect(jsonPath("$.chatDefaultAgent").value("CODEX"))
                 .andExpect(jsonPath("$.options.length()").value(2))
                 .andExpect(jsonPath("$.options[0]").value("CODEX"))
-                .andExpect(jsonPath("$.options[1]").value("CLAUDE"));
+                .andExpect(jsonPath("$.options[1]").value("ANTIGRAVITY"));
+    }
+
+    @Test
+    public void put_antigravity_should_persist_and_return_updated() throws Exception {
+        when(agentCatalogService.requireDefaultEligible(AgentType.ANTIGRAVITY))
+                .thenReturn(AgentType.ANTIGRAVITY);
+        when(agentCatalogService.currentCatalog()).thenReturn(defaultCatalog());
+
+        mvc.perform(put("/api/admin-settings/agent-models")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"chatDefaultAgent\":\"ANTIGRAVITY\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.chatDefaultAgent").value("ANTIGRAVITY"));
+
+        verify(runtimeAgentSettings).setChatDefaultAgent(AgentType.ANTIGRAVITY);
     }
 
     @Test
@@ -113,6 +128,7 @@ public class AdminSettingsControllerTest {
     private AgentCatalog defaultCatalog() {
         return new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE)));
     }
 

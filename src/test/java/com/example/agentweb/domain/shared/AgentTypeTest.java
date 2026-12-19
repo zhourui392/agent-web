@@ -18,6 +18,7 @@ class AgentTypeTest {
     void parseKnown_validCaseInsensitiveWithWhitespace_shouldReturnType() {
         assertEquals(AgentType.CLAUDE, AgentType.parseKnown("CLAUDE"));
         assertEquals(AgentType.CODEX, AgentType.parseKnown("codex"));
+        assertEquals(AgentType.ANTIGRAVITY, AgentType.parseKnown("Antigravity"));
         assertEquals(AgentType.NATIVE, AgentType.parseKnown(" native "));
     }
 

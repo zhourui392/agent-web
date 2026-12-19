@@ -369,7 +369,7 @@ class RuntimeCapabilityMaterializerTest {
                 ? Collections.<ResolvedSkillBinding>emptyList()
                 : Collections.singletonList(new ResolvedSkillBinding(
                         skill.getManifest().getId(), skill.getManifest().getVersion(),
-                        "WORKBENCH_STAGE_ARTIFACT", skill.getPackageHash(),
+                        "CHAT_MODE_SNAPSHOT", skill.getPackageHash(),
                         skill.getManifest().getTrustSource().name()));
         List<ResolvedMcpServerBinding> servers = mcp == null
                 ? Collections.<ResolvedMcpServerBinding>emptyList()
@@ -377,7 +377,7 @@ class RuntimeCapabilityMaterializerTest {
                         mcp.getId(), mcp.getVersion(), mcp.getConfigurationHash(),
                         CapabilityAccess.READ, "STDIO"));
         return ResolvedCapabilityBinding.resolve(
-                "workbench-stage-policy@1", "workbench-stage/analysis", "1.0.0",
+                "chat-mode-policy@1", "workbench-stage/analysis", "1.0.0",
                 CanonicalHashing.sha256("profile"),
                 Collections.emptyList(), skills, servers,
                 Collections.emptyList(), "CODEX");

@@ -55,7 +55,7 @@ public class RefineryProperties {
         private double scoreThreshold = 0.5;
         /** below-threshold 会话是否落 chat_rag_discarded 留痕, 供管理台"已丢弃(低分)"展示与阈值校准. */
         private boolean persistDiscarded = true;
-        /** 评分专用模型, 空 = 用 session CLI 默认模型 (与主对话一致). 高频评分可指定廉价模型如 claude-haiku-4-5-20251001. */
+        /** 评分专用 Codex 模型。留空时使用会话默认模型。 */
         private String model = "";
         private Retry retry = new Retry();
     }

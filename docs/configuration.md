@@ -39,7 +39,6 @@ server:
 agent:
   default-type: CODEX
   cli:
-    claude: { ... }
     codex: { ... }
   envs:
     - { key: test, label: 测试环境 }
@@ -55,20 +54,13 @@ agent:
   refinery:
     enabled: false
   runtime:
-    workbench-enabled: <见 application.yml>
     chat-enabled: <见 application.yml>
-  workbench:
-    enabled: <见 application.yml>
-    create-enabled: <见 application.yml>
-    write-run-enabled: <见 application.yml>
 ```
 
 关键语义：
 
 - `agent.default-type` 只是数据库尚无值时的首启种子，落库后以管理后台设置为准。
-- Claude 默认使用 `stream-json`；Codex `args` 为空时使用真实 `codex exec --json`，填写模板时回退 legacy 文本路径。
-- `agent.runtime.workbench-enabled` 与 `agent.runtime.chat-enabled` 分别控制 Workbench 和普通 Chat 是否使用公共进程 Runtime，二者互不隐式开启。
-- Workbench 页面、创建、写 Run 和公共 Workbench Runtime 使用独立开关分级发布，默认值以当前 `application.yml` 为准。
+- Codex `args` 为空时使用真实 `codex exec --json`，填写模板时回退 legacy 文本路径。
 - Knowledge Refinery 与 NATIVE 默认关闭。
 
 ## NATIVE 进程内诊断 Agent
@@ -113,7 +105,15 @@ agent.native.base-url=<NATIVE OpenAI-compatible base URL>
 AGENT_BOOTSTRAP_ADMIN_PASSWORD=<仅首次公网启动使用的新管理员密码>
 ```
 
-外部环境变量优先级更高。普通 Codex CLI 和 Claude Code 不读取该文件中的认证配置，仍使用各自的本机默认登录态；不得读取、复制或改写用户级 `~/.codex`、`~/.claude` 认证目录。`AGENT_BOOTSTRAP_ADMIN_PASSWORD` 只用于首次替换种子密码，启动成功后应立即从文件或进程环境中移除。
+外部环境变量优先级更高。未配置独立连接的 Codex CLI / Antigravity CLI 使用各自本机默认登录态。应用禁止读取、复制或改写用户级 CLI 认证目录（`~/.codex`、`~/.claude`、`~/.gemini`）。旧 Claude Profile 会被忽略。NATIVE 诊断只接受 OpenAI 连接。`AGENT_BOOTSTRAP_ADMIN_PASSWORD` 只用于首次替换种子密码，启动成功后应立即从文件或进程环境中移除。
+
+### Antigravity 订阅合规边界
+
+依据 Google Antigravity Additional Terms of Service 与官方 FAQ：
+
+- **允许**：通过受支持的官方未修改接口（如 `agy` headless `stream-json` 模式）启动子进程，并由 Web UI 封装调用。
+- **禁止**：提取或复用 `~/.gemini` OAuth 凭据到官方 runtime 之外；将 `agy` 改造成通用原始模型推理代理；在多人共享部署中复用或池化个人订阅额度。
+- **部署建议**：单用户本机自托管可使用个人登录态；多人/团队服务应使用按席位计费的 Google Workspace Team / Workspace PAYG / Gemini Enterprise，或在 Profile 中显式配置 `GEMINI_API_KEY` 走按量计费。
 
 ## 常用环境变量
 
@@ -121,9 +121,12 @@ AGENT_BOOTSTRAP_ADMIN_PASSWORD=<仅首次公网启动使用的新管理员密码
 
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
-| `CLAUDE_CLI_CMD` | `claude` | Claude CLI 可执行路径 |
 | `CODEX_CMD` | `codex` | Codex CLI 可执行路径 |
 | `CODEX_SANDBOX_BYPASS` | `true` | 普通 Codex CLI 是否绕过 sandbox；公网或多人环境必须显式设为 `false` |
+| `ANTIGRAVITY_CMD` | `agy` | Antigravity CLI 可执行路径（配置位于 `agent.cli.antigravity`） |
+| `ANTIGRAVITY_SANDBOX_BYPASS` | `false` | Antigravity CLI 是否追加 `--dangerously-skip-permissions`；默认关闭 |
+| `GEMINI_API_KEY` | 无 | Antigravity Profile 显式 API Key 模式鉴权；配合会话级 `--settings '{"modelProvider":"gemini"}'` 生效，不改写用户级配置 |
+| `GOOGLE_GEMINI_BASE_URL` | Provider 默认值 | Antigravity Profile 可选自定义 Gemini 兼容 endpoint |
 | `SERVER_ADDRESS` | `127.0.0.1` | 应用监听地址；同机 Caddy 通过 loopback 访问 18092 |
 | `SERVER_FORWARD_HEADERS_STRATEGY` | `framework` | 识别代理传入的 HTTPS 和客户端地址；仅在代理受信且后端端口隔离时使用 |
 | `CODEX_HOME` | `~/.codex` | Codex 配置与鉴权目录 |
@@ -158,16 +161,11 @@ AGENT_BOOTSTRAP_ADMIN_PASSWORD=<仅首次公网启动使用的新管理员密码
 | `AGENT_RUN_WORKSPACE_CONTEXT_ENABLED` | `true` | AgentRun workspace context 注入总开关 |
 | `AGENT_RUN_WORKSPACE_KNOWLEDGE_ENABLED` | `true` | AgentRun workspace 知识预召回开关 |
 | `AGENT_RUN_RECALL_TOP_K` | `8` | AgentRun 召回 top-K |
-| `AGENT_WORKBENCH_ENABLED` | 见 `application.yml` | Workbench 页面和 API 总开关；关闭时下级开关也必须关闭 |
-| `AGENT_WORKBENCH_CREATE_ENABLED` / `AGENT_WORKBENCH_WRITE_RUN_ENABLED` | 见 `application.yml` | Workbench 创建和写 Run 分级发布开关 |
-| `AGENT_COMMON_RUNTIME_WORKBENCH_ENABLED` | 见 `application.yml` | Workbench 使用公共 Codex Runtime 的独立开关，不改变普通 Chat 路径 |
-| `AGENT_WORKBENCH_RUN_TIMEOUT_SECONDS` / `AGENT_WORKBENCH_RUN_MAX_OUTPUT_BYTES` | `1800` / `8388608` | Workbench 单次 Run 超时和输出上限 |
-| `AGENT_WORKBENCH_ATTACHMENT_STORAGE_ROOT` | `data/workbench/uploads` | 浏览器上传附件的 Git 忽略受控根，不写入 Repository Scope |
-| `AGENT_WORKBENCH_ATTACHMENT_MAXIMUM_BYTES` / `AGENT_WORKBENCH_ATTACHMENT_MAXIMUM_AVAILABLE` | `10485760` / `16` | 单附件大小和每阶段会话可用附件数上限 |
-| `AGENT_CAPABILITY_RULE_ROOT` | `src/main/resources/capability/rules` | Workbench 可信 Rule Catalog 根 |
-| `AGENT_CAPABILITY_SKILL_ROOT` | `src/main/resources/capability/skills` | Workbench 平台可信 Skill Catalog 根 |
-| `AGENT_CAPABILITY_MCP_ROOT` | `src/main/resources/capability/mcp-servers` | Workbench 管理员可信 MCP Catalog 根 |
+| `AGENT_CAPABILITY_SKILL_ROOT` | `src/main/resources/capability/skills` | 平台可信 Skill Catalog 根 |
+| `AGENT_CAPABILITY_MCP_ROOT` | `src/main/resources/capability/mcp-servers` | 管理员可信 MCP Catalog 根 |
 | `CODEX_STREAM_IDLE_TIMEOUT_SECONDS` / `CLAUDE_STREAM_IDLE_TIMEOUT_SECONDS` | `900` | 流式聊天无 stdout 活动的终止期限；`0` 表示禁用 |
 | `CODEX_STREAM_MAX_RUNTIME_SECONDS` / `CLAUDE_STREAM_MAX_RUNTIME_SECONDS` | `7200` | 流式聊天绝对运行上限；`0` 表示禁用 |
+| `ANTIGRAVITY_STREAM_IDLE_TIMEOUT_SECONDS` | `900` | Antigravity 流式聊天无 stdout 活动的终止期限；`0` 表示禁用 |
+| `ANTIGRAVITY_STREAM_MAX_RUNTIME_SECONDS` | `7200` | Antigravity 流式聊天绝对运行上限；`0` 表示禁用 |
 
 生产部署的网络、密码和 Cookie 配置见[公网 HTTPS 部署](public-deployment.md)，整体安全边界见[安全指南](security.md)。

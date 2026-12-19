@@ -1,0 +1,187 @@
+package com.example.agentweb.interfaces.subagent.admin;
+
+import com.example.agentweb.app.subagent.SubAgentAdminAppService;
+import com.example.agentweb.domain.auth.LoginUser;
+import com.example.agentweb.domain.auth.UserContext;
+import com.example.agentweb.domain.subagent.SubAgentCapabilitySelection;
+import com.example.agentweb.domain.subagent.SubAgentDefinition;
+import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
+import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
+import com.example.agentweb.domain.subagent.SubAgentRevision;
+import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 管理员子 agent 配置接口。
+ *
+ * @author alex
+ * @since 2026-11-07
+ */
+@RestController
+@RequestMapping(path = "/api/admin/sub-agents", produces = MediaType.APPLICATION_JSON_VALUE)
+public class AdminSubAgentController {
+
+    private final SubAgentAdminAppService appService;
+    private final UserContext userContext;
+
+    public AdminSubAgentController(SubAgentAdminAppService appService,
+                                   UserContext userContext) {
+        this.appService = appService;
+        this.userContext = userContext;
+    }
+
+    @GetMapping
+    public List<Map<String, Object>> findAll() {
+        return appService.findAll().stream().map(this::response).toList();
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, Object> findOne(@PathVariable("id") String id) {
+        return response(appService.find(id));
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> create(@Valid @RequestBody SubAgentAdminRequest request) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.create(request.toInput(), administrator.getUserId()));
+    }
+
+    @PutMapping(path = "/{id}/draft", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> saveDraft(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion,
+            @Valid @RequestBody SubAgentAdminRequest request) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.saveDraft(
+                id, expectedVersion, request.toInput(), administrator.getUserId()));
+    }
+
+    @PostMapping("/{id}/publish")
+    public Map<String, Object> publish(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.publish(id, expectedVersion, administrator.getUserId()));
+    }
+
+    @PostMapping("/{id}/validate")
+    public Map<String, Object> validate(@PathVariable("id") String id) {
+        requireAdministrator();
+        appService.validate(id);
+        Map<String, Object> response = new LinkedHashMap<String, Object>();
+        response.put("valid", true);
+        response.put("localConfiguration", "PASSED");
+        response.put("archivedCapabilities", "PASSED");
+        response.put("gatewayConnection", "NOT_RUN");
+        return response;
+    }
+
+    @PostMapping("/{id}/enable")
+    public Map<String, Object> enable(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.setEnabled(
+                id, expectedVersion, true, administrator.getUserId()));
+    }
+
+    @PostMapping("/{id}/disable")
+    public Map<String, Object> disable(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.setEnabled(
+                id, expectedVersion, false, administrator.getUserId()));
+    }
+
+    @PutMapping(path = "/{id}/grants", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Map<String, Object> grants(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion,
+            @Valid @RequestBody SubAgentGrantRequest request) {
+        LoginUser administrator = requireAdministrator();
+        return response(appService.replaceGrants(
+                id, expectedVersion, request.getUserIds(), administrator.getUserId()));
+    }
+
+    private LoginUser requireAdministrator() {
+        return userContext.currentUser().filter(LoginUser::isAdmin)
+                .orElseThrow(() -> new IllegalStateException("administrator is required"));
+    }
+
+    private Map<String, Object> response(SubAgentDefinition definition) {
+        SubAgentDraftConfig config = definition.getDraft();
+        Map<String, Object> response = new LinkedHashMap<String, Object>();
+        response.put("id", definition.getId());
+        response.put("mentionName", config.getMentionName());
+        response.put("displayName", config.getDisplayName());
+        response.put("description", config.getDescription());
+        response.put("enabled", definition.isEnabled());
+        response.put("version", definition.getVersion());
+        response.put("publishedRevision", definition.getPublishedRevision() == null
+                ? null : definition.getPublishedRevision().getRevision());
+        response.put("configHash", definition.getPublishedRevision() == null
+                ? null : definition.getPublishedRevision().getConfigurationHash());
+        response.put("endpoint", config.getEndpoint());
+        response.put("hasApiKey", config.hasCredentialReference());
+        response.put("model", config.getModel());
+        response.put("reasoningEffort", config.getReasoningEffort());
+        response.put("contextWindowTokens", config.getContextWindowTokens());
+        response.put("skills", capabilities(config.getSkills()));
+        response.put("mcpServers", capabilities(config.getMcpServers()));
+        response.put("hooks", hooks(config.getHooks()));
+        response.put("globalPrompt", config.getGlobalPrompt());
+        response.put("allowedUserIds", definition.getAllowedUserIds());
+        response.put("revisions", definition.getRevisions().stream()
+                .map(this::revision).toList());
+        response.put("createdAt", definition.getCreatedAt());
+        response.put("updatedAt", definition.getUpdatedAt());
+        return response;
+    }
+
+    private List<Map<String, Object>> capabilities(
+            List<SubAgentCapabilitySelection> selections) {
+        return selections.stream().map(value -> {
+            Map<String, Object> response = new LinkedHashMap<String, Object>();
+            response.put("identifier", value.getIdentifier());
+            response.put("version", value.getVersion());
+            response.put("required", value.isRequired());
+            response.put("artifactHash", value.getArtifactHash());
+            return response;
+        }).toList();
+    }
+
+    private List<Map<String, Object>> hooks(List<SubAgentHookDefinition> values) {
+        return values.stream().map(value -> {
+            Map<String, Object> response = new LinkedHashMap<String, Object>();
+            response.put("identifier", value.getIdentifier());
+            response.put("event", value.getEvent());
+            response.put("matcher", value.getMatcher());
+            response.put("timeoutSeconds", value.getTimeoutSeconds());
+            response.put("script", value.getScript());
+            response.put("packageHash", value.getPackageHash());
+            return response;
+        }).toList();
+    }
+
+    private Map<String, Object> revision(SubAgentRevision revision) {
+        Map<String, Object> response = new LinkedHashMap<String, Object>();
+        response.put("revision", revision.getRevision());
+        response.put("configHash", revision.getConfigurationHash());
+        response.put("publishedBy", revision.getPublishedBy());
+        response.put("publishedAt", revision.getPublishedAt());
+        return response;
+    }
+}

@@ -4,6 +4,7 @@ import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.DomainText;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.Setter;
@@ -12,7 +13,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -33,7 +33,7 @@ public class ChatSession {
     @Getter
     private final String contextId;
     @Getter
-    private Instant retiredAt;
+    private final Instant retiredAt;
     private final List<ChatMessage> messages;
     @Getter @Setter
     private String resumeId;
@@ -102,39 +102,6 @@ public class ChatSession {
     }
 
     /**
-     * 由可信服务端事实创建动态 Workbench Stage 会话。
-     */
-    public static ChatSession createWorkbenchStage(
-            String id, AgentType agentType, String workingDir,
-            String contextId, String ownerId, String ownerName,
-            Instant now) {
-        return createWorkbenchConversation(
-                id, agentType, workingDir, contextId, ownerId, ownerName, now);
-    }
-
-    private static ChatSession createWorkbenchConversation(
-            String id, AgentType agentType, String workingDir,
-            String contextId, String ownerId, String ownerName,
-            Instant now) {
-        String stableId = DomainText.require(id, "session id", 128);
-        if (agentType == null) {
-            throw new IllegalArgumentException("agent type must not be null");
-        }
-        String resolvedWorkingDir = DomainText.require(workingDir, "working directory", 4096);
-        String stageContextId = DomainText.require(
-                contextId, "session context id", 512);
-        String resolvedOwnerId = DomainText.require(ownerId, "session owner id", 128);
-        String resolvedOwnerName = DomainText.require(ownerName, "session owner name", 256);
-        Instant createdAt = DomainText.requireTime(now, "session created at");
-        ChatSession session = new ChatSession(
-                stableId, agentType, resolvedWorkingDir, createdAt, null,
-                SessionKind.WORKBENCH_STAGE, stageContextId, null);
-        session.setUserId(resolvedOwnerId);
-        session.setUserName(resolvedOwnerName);
-        return session;
-    }
-
-    /**
      * 创建期绑定模式快照；仅允许绑定一次，重复绑定视为破坏"会话内能力稳定"不变量。
      */
     public void bindMode(com.example.agentweb.domain.mode.ModeSnapshot snapshot) {
@@ -195,82 +162,22 @@ public class ChatSession {
     }
 
     /**
-     * 退役 Workbench Stage 会话并保留只读历史；重复退役不改写首次时间。
-     *
-     * @return 本次是否首次退役
-     */
-    public boolean retire(Instant now) {
-        if (sessionKind == SessionKind.CHAT) {
-            throw new IllegalStateException(
-                    "Only Workbench conversations can be retired");
-        }
-        Instant retirementTime = DomainText.requireTime(now, "session retired at");
-        if (retirementTime.isBefore(createdAt)) {
-            throw new IllegalArgumentException("session retired at must not be before created at");
-        }
-        if (retiredAt != null) {
-            return false;
-        }
-        retiredAt = retirementTime;
-        return true;
-    }
-
-    /**
      * 要求当前聚合属于普通 Chat 边界；其他来源统一伪装为会话不存在。
      */
     public void requireOrdinaryChat() {
-        if (sessionKind != SessionKind.CHAT) {
+        if (!isOrdinaryChat()) {
             throw new ChatSessionNotFoundException(id);
         }
     }
 
     /**
-     * 一次核验动态 Stage Conversation 的全部稳定事实。
+     * 判断会话能否进入当前聊天链路。
+     *
+     * @return 普通聊天会话返回 true
      */
-    public void requireActiveWorkbenchStage(
-            String expectedSessionId, AgentType expectedAgentType,
-            String expectedWorkingDir, String expectedEnvironment,
-            String expectedContextId, String expectedOwnerId,
-            String expectedOwnerName, Instant expectedCreatedAt) {
-        requireActiveWorkbenchConversation(
-                expectedSessionId,
-                expectedAgentType, expectedWorkingDir, expectedEnvironment,
-                expectedContextId, expectedOwnerId, expectedOwnerName,
-                expectedCreatedAt);
-    }
-
-    private void requireActiveWorkbenchConversation(
-            String expectedSessionId,
-            AgentType expectedAgentType, String expectedWorkingDir,
-            String expectedEnvironment, String expectedContextId,
-            String expectedOwnerId, String expectedOwnerName,
-            Instant expectedCreatedAt) {
-        String stableSessionId = DomainText.require(
-                expectedSessionId, "expected session id", 128);
-        if (expectedAgentType == null) {
-            throw new IllegalArgumentException("expected agent type must not be null");
-        }
-        String stableWorkingDir = DomainText.require(
-                expectedWorkingDir, "expected working directory", 4096);
-        String stableContextId = DomainText.require(
-                expectedContextId, "expected session context id", 512);
-        String stableOwnerId = DomainText.require(expectedOwnerId, "expected owner id", 128);
-        String stableOwnerName = DomainText.require(expectedOwnerName, "expected owner name", 256);
-        Instant stableCreatedAt = DomainText.requireTime(
-                expectedCreatedAt, "expected session created at");
-        if (sessionKind != SessionKind.WORKBENCH_STAGE
-                || retiredAt != null
-                || !Objects.equals(id, stableSessionId)
-                || agentType != expectedAgentType
-                || !Objects.equals(workingDir, stableWorkingDir)
-                || !Objects.equals(env, expectedEnvironment)
-                || !Objects.equals(contextId, stableContextId)
-                || !Objects.equals(userId, stableOwnerId)
-                || !Objects.equals(userName, stableOwnerName)
-                || !createdAt.equals(stableCreatedAt)) {
-            throw new IllegalStateException(
-                    "Workbench conversation facts do not match");
-        }
+    @JsonIgnore
+    public boolean isOrdinaryChat() {
+        return sessionKind == SessionKind.CHAT;
     }
 
     private static String requireConsistentContext(SessionKind sessionKind, String contextId) {

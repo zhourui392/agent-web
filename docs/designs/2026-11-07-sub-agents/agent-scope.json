@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "repositories": [
+    {
+      "name": "agent-web",
+      "root": "/Users/vv/study/agent-web",
+      "allow": [
+        "AGENTS.md",
+        "docs/designs/2026-11-07-sub-agents/**",
+        "docs/README.md",
+        "docs/features.md",
+        "docs/api.md",
+        "frontend/**",
+        "tests/**",
+        "src/main/java/com/example/agentweb/**",
+        "src/main/resources/**",
+        "src/test/java/com/example/agentweb/**"
+      ],
+      "deny": [
+        "data/**",
+        "logs/**",
+        "target/**"
+      ]
+    }
+  ]
+}

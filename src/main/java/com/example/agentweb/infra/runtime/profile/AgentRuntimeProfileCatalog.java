@@ -5,7 +5,7 @@ import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
 import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 
 import java.util.ArrayList;
 import java.util.Collections;

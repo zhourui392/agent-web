@@ -11,6 +11,7 @@ import com.anthropic.agentkit.domain.diagnosis.ReadinessStatus;
 import com.anthropic.agentkit.domain.diagnosis.ServiceRef;
 import com.anthropic.agentkit.domain.permission.PermissionMode;
 import com.anthropic.agentkit.infrastructure.config.AppConfig;
+import com.anthropic.agentkit.infrastructure.config.LlmProvider;
 import com.anthropic.agentkit.infrastructure.diagnosis.DiagnosisBackendConfig;
 import com.anthropic.agentkit.infrastructure.diagnosis.DiagnosisToolBackends;
 import com.anthropic.agentkit.infrastructure.diagnosis.DiagnosisToolBackendsFactory;
@@ -305,7 +306,7 @@ public class NativeDiagnosisConfiguration {
         String normalizedBaseUrl = textOrNull(baseUrl);
         return new AppConfig(apiKey, model,
                 properties.getMaxTokens(), normalizedBaseUrl, PermissionMode.DEFAULT,
-                properties.getProvider());
+                LlmProvider.OPENAI);
     }
 
     private AgentBudget budget(NativeDiagnosisProperties properties) {

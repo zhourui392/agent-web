@@ -17,7 +17,8 @@ import org.springframework.stereotype.Component;
 @Setter
 public class CapabilityCatalogProperties {
 
-    private String ruleRoot = "src/main/resources/capability/rules";
+    /** 冻结 Skill 的存储目录，默认沿用旧目录以读取已归档版本。 */
+    private String artifactRoot = "data/workbench/capability-artifacts";
     private String platformSkillRoot = "src/main/resources/capability/skills";
     private String approvedUserSkillRoot;
     private String workspaceSkillRoot;

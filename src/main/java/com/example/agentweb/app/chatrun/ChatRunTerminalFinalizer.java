@@ -12,7 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 原子编排 ChatRun 首次终态的来源参与者、RuntimeHandle 删除与 terminal event。
+ * 原子编排 ChatRun 首次终态的 RuntimeHandle 删除与 terminal event。
  *
  * @author alex
  * @since 2026-08-01
@@ -22,15 +22,12 @@ public final class ChatRunTerminalFinalizer {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private final ChatRunTerminalParticipantRegistry participantRegistry;
     private final ChatRunRuntimeHandleStore handleStore;
     private final ChatRunEventAppender eventAppender;
 
     public ChatRunTerminalFinalizer(
-            ChatRunTerminalParticipantRegistry participantRegistry,
             ChatRunRuntimeHandleStore handleStore,
             ChatRunEventAppender eventAppender) {
-        this.participantRegistry = participantRegistry;
         this.handleStore = handleStore;
         this.eventAppender = eventAppender;
     }
@@ -41,7 +38,6 @@ public final class ChatRunTerminalFinalizer {
                     "chat run and terminal time must not be null");
         }
         run.requireTerminal();
-        participantRegistry.onFirstTerminal(run, terminalAt);
         handleStore.delete(run.getId());
         eventAppender.appendToExistingRun(run, Collections.singletonList(
                 new ChatRunEventDraft("terminal", terminalPayload(run))), terminalAt);

@@ -7,9 +7,10 @@ import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.runtime.RuntimeCommandAssessment;
 import com.example.agentweb.domain.runtime.RuntimeCommandClass;
 import com.example.agentweb.domain.runtime.RuntimeCommandPolicy;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
-import com.example.agentweb.infra.cli.CodexEventNormalizer;
 import com.example.agentweb.infra.cli.CliDialect;
+import com.example.agentweb.infra.cli.CodexEventNormalizer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.Getter;
@@ -19,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,6 +42,15 @@ public final class RuntimeEventDecoder {
     private static final String ITEM_COMPLETED = "item.completed";
     private static final String MCP_TOOL_CALL = "mcp_tool_call";
     private static final String FILE_CHANGE = "file_change";
+    private static final String AGY_EVENT_INIT = "init";
+    private static final String AGY_EVENT_STEP_UPDATE = "step_update";
+    private static final String AGY_EVENT_RESULT = "result";
+    private static final String AGY_STEP_AGENT_RESPONSE = "agent_response";
+    private static final String AGY_STEP_TOOL = "tool";
+    private static final String AGY_TOOL_RUN_COMMAND = "run_command";
+    private static final String AGY_STATE_ACTIVE = "ACTIVE";
+    private static final String AGY_STATE_DONE = "DONE";
+    private static final double MILLIS_PER_SECOND = 1000.0d;
     private static final Pattern SAFE_EVENT_TYPE =
             Pattern.compile("[A-Za-z0-9_.-]{1,80}");
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -49,17 +58,8 @@ public final class RuntimeEventDecoder {
     private final RuntimeOutputRedactor outputRedactor;
     private final RuntimeCommandPolicy commandPolicy;
     private final CodexEventNormalizer codexNormalizer;
-    private final Map<String, Map<String, String>> claudeToolNamesByExecution =
-            new ConcurrentHashMap<String, Map<String, String>>();
-    private final Map<String, Set<String>> claudeToolInputsByExecution =
-            new ConcurrentHashMap<String, Set<String>>();
-    private final Map<String, Map<Integer, String>> claudeToolIdsByBlockExecution =
-            new ConcurrentHashMap<String, Map<Integer, String>>();
-    private final Map<String, Map<String, StringBuilder>> claudeToolInputFragmentsByExecution =
-            new ConcurrentHashMap<String, Map<String, StringBuilder>>();
-    private final Set<String> claudeStreamingTextExecutions =
+    private final Set<String> antigravityStreamedTextExecutions =
             ConcurrentHashMap.newKeySet();
-
     public RuntimeEventDecoder(RuntimeOutputRedactor outputRedactor) {
         this(outputRedactor, RuntimeCommandPolicy.classify(),
                 new CodexEventNormalizer());
@@ -100,36 +100,26 @@ public final class RuntimeEventDecoder {
                 workspaceLayout, null);
     }
 
-    /** Decode using the selected CLI dialect; non-Codex CLI output is projected generically. */
+    /**
+     * 按选定 CLI 方言解码单行输出；未指定方言或方言为 Codex 时沿用既有 Codex 解码逻辑。
+     *
+     * @param executionId 执行标识
+     * @param sequence 单调事件序号
+     * @param providerLine 原始输出行
+     * @param capabilities 已物化能力上下文（可空）
+     * @param workspaceLayout 工作区布局（可空）
+     * @param dialect 当前 CLI 方言（可空）
+     * @return 解码结果
+     */
     public DecodedEvent decode(
             String executionId, long sequence, String providerLine,
             RuntimeCapabilityMaterialization capabilities,
-            WorkspaceLayout workspaceLayout, CliDialect dialect) {
+            WorkspaceLayout workspaceLayout,
+            CliDialect dialect) {
         Objects.requireNonNull(providerLine, "providerLine");
-        if (dialect != null && dialect.type() != com.example.agentweb.domain.shared.AgentType.CODEX) {
-            List<String> normalized = dialect.normalizeChunk(providerLine);
-            if (normalized == null || normalized.isEmpty()) {
-                return DecodedEvent.skipped();
-            }
-            JsonNode root = parseObject(providerLine);
-            String type = providerEventType(root);
-            RuntimeEventType eventType = "result".equals(type)
-                    && root != null && "error".equals(root.path("subtype").asText())
-                    ? RuntimeEventType.DIAGNOSTIC : RuntimeEventType.OUTPUT;
-            String assistantText = claudeAssistantText(executionId, root);
-            List<RuntimeSemanticEvent> semanticEvents = claudeSemantics(
-                    executionId, root, capabilities);
-            if ("result".equals(type)) {
-                claudeToolNamesByExecution.remove(executionId);
-                claudeToolInputsByExecution.remove(executionId);
-                claudeToolIdsByBlockExecution.remove(executionId);
-                claudeToolInputFragmentsByExecution.remove(executionId);
-                claudeStreamingTextExecutions.remove(executionId);
-            }
-            return new DecodedEvent(new RuntimeEvent(
-                    executionId, sequence, eventType,
-                    type.isEmpty() ? "cli output" : type, assistantText,
-                    semanticEvents), type, eventType == RuntimeEventType.DIAGNOSTIC);
+        if (dialect != null && dialect.type() == AgentType.ANTIGRAVITY) {
+            return decodeAntigravity(executionId, sequence, providerLine,
+                    capabilities, workspaceLayout);
         }
         JsonNode root = parseObject(providerLine);
         String providerEventType = providerEventType(root);
@@ -160,276 +150,297 @@ public final class RuntimeEventDecoder {
                 providerEventType, turnFailed);
     }
 
-    private String claudeAssistantText(String executionId, JsonNode root) {
-        if (root == null) {
-            return null;
-        }
-        if ("assistant".equals(root.path("type").asText())) {
-            if (claudeStreamingTextExecutions.contains(executionId)) {
-                return null;
-            }
-            JsonNode content = root.path("message").path("content");
-            if (content.isArray()) {
-                for (JsonNode block : content) {
-                    if ("text".equals(block.path("type").asText())
-                            && !block.path("text").asText().isBlank()) {
-                        return outputRedactor.boundEvidenceLine(
-                                block.path("text").asText(), RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH);
-                    }
-                }
-            }
-        }
-        if ("stream_event".equals(root.path("type").asText())
-                && "text_delta".equals(root.path("event").path("delta").path("type").asText())) {
-            String text = root.path("event").path("delta").path("text").asText("");
-            if (text.isBlank()) {
-                return null;
-            }
-            claudeStreamingTextExecutions.add(executionId);
-            return outputRedactor.boundEvidenceLine(
-                    text, RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH);
-        }
-        return null;
-    }
-
-    private List<RuntimeSemanticEvent> claudeSemantics(
-            String executionId, JsonNode root,
-            RuntimeCapabilityMaterialization capabilities) {
-        if (root == null) {
-            return Collections.emptyList();
-        }
-        if ("stream_event".equals(root.path("type").asText())) {
-            JsonNode event = root.path("event");
-            if ("content_block_start".equals(event.path("type").asText())
-                    && "tool_use".equals(event.path("content_block").path("type").asText())) {
-                rememberClaudeToolBlock(executionId, event);
-                return claudeToolStarted(executionId, event.path("content_block"), capabilities);
-            }
-            if ("content_block_delta".equals(event.path("type").asText())
-                    && "input_json_delta".equals(event.path("delta").path("type").asText())) {
-                return claudeToolInputDelta(executionId, event, capabilities);
-            }
-            if (!"content_block_start".equals(event.path("type").asText())
-                    || !"tool_use".equals(event.path("content_block").path("type").asText())) {
-                return Collections.emptyList();
-            }
-        }
-        if ("assistant".equals(root.path("type").asText())) {
-            return claudeAssistantToolStarts(executionId, root.path("message").path("content"),
-                    capabilities);
-        }
-        if (!"user".equals(root.path("type").asText())
-                || !root.path("message").path("content").isArray()) {
-            return Collections.emptyList();
-        }
-        List<RuntimeSemanticEvent> events = new ArrayList<RuntimeSemanticEvent>();
-        for (JsonNode block : root.path("message").path("content")) {
-            if (!"tool_result".equals(block.path("type").asText())) {
-                continue;
-            }
-            String callId = identifier(block.get("tool_use_id"));
-            if (callId == null) {
-                continue;
-            }
-            String tool = claudeToolName(executionId, callId);
-            JsonNode content = block.get("content");
-            if ((content == null || content.isNull())
-                    && root.path("tool_use_result").isTextual()) {
-                content = root.path("tool_use_result");
-            }
-            String output = safeClaudeResult(content, capabilities);
-            String status = block.path("is_error").asBoolean(false)
-                    ? "FAILED" : "SUCCEEDED";
-            events.add(RuntimeSemanticEvent.toolFinished(
-                    tool, callId, status, output));
-        }
-        return events;
-    }
-
-    private List<RuntimeSemanticEvent> claudeAssistantToolStarts(
-            String executionId, JsonNode content,
-            RuntimeCapabilityMaterialization capabilities) {
-        if (!content.isArray()) {
-            return Collections.emptyList();
-        }
-        List<RuntimeSemanticEvent> events = new ArrayList<RuntimeSemanticEvent>();
-        for (JsonNode block : content) {
-            if ("tool_use".equals(block.path("type").asText())) {
-                RuntimeSemanticEvent started = claudeToolStarted(
-                        executionId, block, capabilities).stream().findFirst().orElse(null);
-                if (started != null) {
-                    events.add(started);
-                }
-            }
-        }
-        return events;
-    }
-
-    private List<RuntimeSemanticEvent> claudeToolStarted(
-            String executionId, JsonNode block,
-            RuntimeCapabilityMaterialization capabilities) {
-        String callId = identifier(block.get("id"));
-        String tool = identifier(block.get("name"));
-        if (callId == null || tool == null) {
-            return Collections.emptyList();
-        }
-        Map<String, String> names = claudeToolNamesByExecution.computeIfAbsent(
-                executionId, ignored -> new ConcurrentHashMap<String, String>());
-        boolean firstObservation = names.putIfAbsent(callId, tool) == null;
-        String input = safeClaudeInput(tool, block.get("input"), capabilities);
-        if (!firstObservation && input == null) {
-            return Collections.emptyList();
-        }
-        if (input != null) {
-            if (!markClaudeInputProjected(executionId, callId)) {
-                return Collections.emptyList();
-            }
-        }
-        RuntimeSemanticEvent event = input == null
-                ? RuntimeSemanticEvent.toolStarted(tool, callId, "RUNNING")
-                : RuntimeSemanticEvent.toolStarted(tool, callId, "RUNNING", input);
-        return Collections.singletonList(event);
-    }
-
-    private List<RuntimeSemanticEvent> claudeToolInputDelta(
-            String executionId, JsonNode event,
-            RuntimeCapabilityMaterialization capabilities) {
-        JsonNode delta = event.path("delta");
-        String callId = identifier(delta.get("tool_use_id"));
-        Integer blockIndex = integer(event.get("index"));
-        if (callId == null && blockIndex != null) {
-            Map<Integer, String> calls = claudeToolIdsByBlockExecution.get(executionId);
-            callId = calls == null ? null : calls.get(blockIndex);
-        }
-        if (callId == null) {
-            return Collections.emptyList();
-        }
-        Map<String, String> names = claudeToolNamesByExecution.get(executionId);
-        String tool = names == null ? null : names.get(callId);
-        String partial = textual(delta.get("partial_json"));
-        if (tool == null || partial == null || partial.isEmpty()) {
-            return Collections.emptyList();
-        }
-        Map<String, StringBuilder> fragments = claudeToolInputFragmentsByExecution.computeIfAbsent(
-                executionId, ignored -> new ConcurrentHashMap<String, StringBuilder>());
-        StringBuilder accumulated = fragments.computeIfAbsent(
-                callId, ignored -> new StringBuilder());
-        if (partial.length() > RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH
-                || accumulated.length()
-                > RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH - partial.length()) {
-            fragments.remove(callId);
-            return Collections.emptyList();
-        }
-        accumulated.append(partial);
-        JsonNode input = parseObject(accumulated.toString());
-        if (input == null || !input.isObject()) {
-            return Collections.emptyList();
-        }
-        fragments.remove(callId);
-        String command = safeClaudeInput(tool, input, capabilities);
-        if (command == null || !markClaudeInputProjected(executionId, callId)) {
-            return Collections.emptyList();
-        }
-        return Collections.singletonList(RuntimeSemanticEvent.toolStarted(
-                tool, callId, "RUNNING", command));
-    }
-
-    private boolean markClaudeInputProjected(String executionId, String callId) {
-        Set<String> projectedInputs = claudeToolInputsByExecution.computeIfAbsent(
-                executionId, ignored -> ConcurrentHashMap.newKeySet());
-        return projectedInputs.add(callId);
-    }
-
-    private void rememberClaudeToolBlock(String executionId, JsonNode event) {
-        Integer index = integer(event.get("index"));
-        String callId = identifier(event.path("content_block").get("id"));
-        if (index == null || callId == null) {
-            return;
-        }
-        Map<Integer, String> calls = claudeToolIdsByBlockExecution.computeIfAbsent(
-                executionId, ignored -> new ConcurrentHashMap<Integer, String>());
-        calls.put(index, callId);
-    }
-
-    private String claudeToolName(String executionId, String callId) {
-        Map<String, String> names = claudeToolNamesByExecution.get(executionId);
-        if (names == null) {
-            return "claude_tool";
-        }
-        String tool = names.remove(callId);
-        if (names.isEmpty()) {
-            claudeToolNamesByExecution.remove(executionId, names);
-        }
-        Set<String> projectedInputs = claudeToolInputsByExecution.get(executionId);
-        if (projectedInputs != null) {
-            projectedInputs.remove(callId);
-            if (projectedInputs.isEmpty()) {
-                claudeToolInputsByExecution.remove(executionId, projectedInputs);
-            }
-        }
-        return tool == null ? "claude_tool" : tool;
-    }
-
-    private String safeClaudeInput(
-            String tool, JsonNode input,
-            RuntimeCapabilityMaterialization capabilities) {
-        if (input == null || input.isNull() || input.isEmpty()) {
-            return null;
-        }
-        JsonNode command = input.path("command");
-        String value = "Bash".equalsIgnoreCase(tool) && command.isTextual()
-                ? command.asText()
-                : input.isTextual() ? input.asText() : input.toString();
-        return safeClaudeText(value,
-                capabilities, RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH);
-    }
-
-    private String safeClaudeResult(
-            JsonNode content, RuntimeCapabilityMaterialization capabilities) {
-        if (content == null || content.isNull()) {
-            return "";
-        }
-        StringBuilder result = new StringBuilder();
-        if (content.isArray()) {
-            for (JsonNode block : content) {
-                if (block.isTextual()) {
-                    result.append(block.asText());
-                } else if (block.path("text").isTextual()) {
-                    result.append(block.path("text").asText());
-                } else {
-                    result.append(block);
-                }
-            }
-        } else if (content.isTextual()) {
-            result.append(content.asText());
-        } else {
-            result.append(content);
-        }
-        return safeClaudeText(result.toString(), capabilities,
-                RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH);
-    }
-
-    private String safeClaudeText(
-            String value, RuntimeCapabilityMaterialization capabilities,
-            int maxLength) {
-        String redacted = capabilities == null
-                ? value : capabilities.redact(value, outputRedactor);
-        return outputRedactor.boundEvidenceLine(
-                outputRedactor.sanitizeDisplayText(redacted), maxLength);
-    }
-
     public String providerEventType(String providerLine) {
         return providerEventType(parseObject(providerLine));
     }
 
-    void clearExecution(String executionId) {
+    /**
+     * 释放指定执行在解码器内的临时状态（防止异常/取消/超时时泄漏）。
+     *
+     * @param executionId 执行标识
+     */
+    public void releaseExecution(String executionId) {
         if (executionId != null) {
-            claudeToolNamesByExecution.remove(executionId);
-            claudeToolInputsByExecution.remove(executionId);
-            claudeToolIdsByBlockExecution.remove(executionId);
-            claudeToolInputFragmentsByExecution.remove(executionId);
-            claudeStreamingTextExecutions.remove(executionId);
+            antigravityStreamedTextExecutions.remove(executionId);
         }
+    }
+
+    private DecodedEvent decodeAntigravity(
+            String executionId, long sequence, String providerLine,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkspaceLayout workspaceLayout) {
+        JsonNode root = parseObject(providerLine);
+        String event = safeTextField(root, "event");
+        if (event.isEmpty()) {
+            return DecodedEvent.skipped();
+        }
+        if (AGY_EVENT_INIT.equals(event)) {
+            return new DecodedEvent(new RuntimeEvent(
+                    executionId, sequence, RuntimeEventType.OUTPUT, AGY_EVENT_INIT),
+                    AGY_EVENT_INIT, false);
+        }
+        if (AGY_EVENT_STEP_UPDATE.equals(event)) {
+            return decodeAntigravityStepUpdate(
+                    executionId, sequence, root.get("step_update"),
+                    capabilities, workspaceLayout);
+        }
+        if (AGY_EVENT_RESULT.equals(event)) {
+            return decodeAntigravityResult(
+                    executionId, sequence, root.get("result"), capabilities);
+        }
+        return DecodedEvent.skipped();
+    }
+
+    private DecodedEvent decodeAntigravityStepUpdate(
+            String executionId, long sequence, JsonNode step,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkspaceLayout workspaceLayout) {
+        if (step == null || !step.isObject()) {
+            return DecodedEvent.skipped();
+        }
+        String stepType = textual(step.get("step_type"));
+        if (AGY_STEP_AGENT_RESPONSE.equals(stepType)) {
+            return decodeAntigravityAgentResponse(executionId, sequence, step, capabilities);
+        }
+        if (AGY_STEP_TOOL.equals(stepType)) {
+            return decodeAntigravityToolStep(
+                    executionId, sequence, step, capabilities, workspaceLayout);
+        }
+        return DecodedEvent.skipped();
+    }
+
+    private DecodedEvent decodeAntigravityAgentResponse(
+            String executionId, long sequence, JsonNode step,
+            RuntimeCapabilityMaterialization capabilities) {
+        String textDelta = textual(step.get("text_delta"));
+        if (textDelta == null || textDelta.isEmpty()) {
+            return DecodedEvent.skipped();
+        }
+        String safeDelta = redactAndBoundText(textDelta, capabilities);
+        if (safeDelta.isEmpty()) {
+            return DecodedEvent.skipped();
+        }
+        antigravityStreamedTextExecutions.add(executionId);
+        // RuntimeEvent 禁止空白 normalizedAssistantText，仅含换行/空格的增量直接封装为 agent_chunk。
+        if (safeDelta.trim().isEmpty()) {
+            return new DecodedEvent(new RuntimeEvent(
+                    executionId, sequence, RuntimeEventType.OUTPUT,
+                    AGY_EVENT_STEP_UPDATE, null,
+                    Collections.singletonList(RuntimeSemanticEvent.agentChunk(safeDelta))),
+                    AGY_EVENT_STEP_UPDATE, false);
+        }
+        return new DecodedEvent(new RuntimeEvent(
+                executionId, sequence, RuntimeEventType.OUTPUT,
+                AGY_EVENT_STEP_UPDATE, safeDelta),
+                AGY_EVENT_STEP_UPDATE, false);
+    }
+
+    private DecodedEvent decodeAntigravityToolStep(
+            String executionId, long sequence, JsonNode step,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkspaceLayout workspaceLayout) {
+        String state = textual(step.get("state"));
+        JsonNode toolInfo = step.get("tool_info");
+        String toolName = identifierOrFallback(
+                textual(step.get("tool_name")),
+                toolInfo == null ? null : textual(toolInfo.get("name")),
+                "tool");
+        String callId = identifierOrFallback(
+                toolInfo == null ? null : textual(toolInfo.get("id")),
+                step.has("step_index") ? "step-" + step.path("step_index").asLong() : null,
+                "step-tool");
+        if (toolName == null || callId == null) {
+            return DecodedEvent.skipped();
+        }
+        List<RuntimeSemanticEvent> events;
+        if (AGY_STATE_ACTIVE.equals(state)) {
+            events = antigravityToolStartedEvents(
+                    toolName, callId, toolInfo, capabilities, workspaceLayout);
+        } else if (AGY_STATE_DONE.equals(state)) {
+            events = antigravityToolFinishedEvents(
+                    step, toolName, callId, toolInfo, capabilities, workspaceLayout);
+        } else {
+            return DecodedEvent.skipped();
+        }
+        return new DecodedEvent(new RuntimeEvent(
+                executionId, sequence, RuntimeEventType.OUTPUT,
+                AGY_EVENT_STEP_UPDATE, null, events),
+                AGY_EVENT_STEP_UPDATE, false);
+    }
+
+    private List<RuntimeSemanticEvent> antigravityToolStartedEvents(
+            String toolName, String callId, JsonNode toolInfo,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkspaceLayout workspaceLayout) {
+        List<RuntimeSemanticEvent> events = new ArrayList<RuntimeSemanticEvent>();
+        String rawInput = extractAntigravityToolInput(toolName, toolInfo);
+        if (rawInput == null || rawInput.isEmpty()) {
+            events.add(RuntimeSemanticEvent.toolStarted(toolName, callId, "RUNNING"));
+        } else {
+            events.add(RuntimeSemanticEvent.toolStarted(
+                    toolName, callId, "RUNNING",
+                    safeCommandContent(rawInput, capabilities)));
+        }
+        if (AGY_TOOL_RUN_COMMAND.equals(toolName)
+                && rawInput != null && !rawInput.isEmpty()
+                && workspaceLayout != null) {
+            String repoKey = new RuntimeRepositoryPathResolver(workspaceLayout)
+                    .repositoryKeyForWorkingDirectory(
+                            workspaceLayout.getPrimaryRepositoryRoot().toString());
+            RuntimeCommandClass commandClass = commandPolicy.assess(rawInput).getCommandClass();
+            events.add(RuntimeSemanticEvent.commandStarted(repoKey, commandClass.name()));
+            addProgress(events, repoKey, commandClass, "RUNNING", "命令已启动");
+        }
+        return events;
+    }
+
+    private List<RuntimeSemanticEvent> antigravityToolFinishedEvents(
+            JsonNode step, String toolName, String callId, JsonNode toolInfo,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkspaceLayout workspaceLayout) {
+        List<RuntimeSemanticEvent> events = new ArrayList<RuntimeSemanticEvent>();
+        JsonNode errorNode = toolInfo != null && toolInfo.isObject()
+                ? toolInfo.get("error") : null;
+        boolean isError = errorNode != null && !errorNode.isNull();
+        String status = isError ? "FAILED" : "SUCCEEDED";
+        String rawOutput = extractAntigravityToolOutput(toolInfo, errorNode, isError);
+        String safeOutput = safeRawOutput(rawOutput, capabilities);
+        RuntimeSemanticEvent finished = RuntimeSemanticEvent.toolFinished(
+                toolName, callId, status, safeOutput);
+        Long durationMs = extractDurationMs(step);
+        if (durationMs != null
+                && durationMs.longValue() <= RuntimeSemanticEvent.MAX_TOOL_DURATION_MILLIS) {
+            finished = finished.withDurationMs(durationMs.longValue());
+        }
+        events.add(finished);
+        String rawCommand = extractAntigravityToolInput(toolName, toolInfo);
+        if (AGY_TOOL_RUN_COMMAND.equals(toolName)
+                && rawCommand != null && !rawCommand.isEmpty()
+                && workspaceLayout != null) {
+            String repoKey = new RuntimeRepositoryPathResolver(workspaceLayout)
+                    .repositoryKeyForWorkingDirectory(
+                            workspaceLayout.getPrimaryRepositoryRoot().toString());
+            RuntimeCommandClass commandClass = commandPolicy.assess(rawCommand).getCommandClass();
+            events.add(RuntimeSemanticEvent.commandFinished(
+                    repoKey, commandClass.name(), null, status));
+            addProgress(events, repoKey, commandClass,
+                    isError ? "FAILED" : "PASSED",
+                    isError ? "命令执行失败" : "命令已完成");
+        }
+        return events;
+    }
+
+    private DecodedEvent decodeAntigravityResult(
+            String executionId, long sequence, JsonNode resultNode,
+            RuntimeCapabilityMaterialization capabilities) {
+        boolean alreadyStreamed = antigravityStreamedTextExecutions.remove(executionId);
+        String status = resultNode != null && resultNode.isObject()
+                ? textual(resultNode.get("status")) : null;
+        if ("SUCCESS".equalsIgnoreCase(status)) {
+            String response = resultNode == null ? null : textual(resultNode.get("response"));
+            String fallbackText = !alreadyStreamed
+                    && response != null && !response.trim().isEmpty()
+                    ? redactAndBoundText(response, capabilities)
+                    : null;
+            if (fallbackText != null && fallbackText.trim().isEmpty()) {
+                fallbackText = null;
+            }
+            return new DecodedEvent(new RuntimeEvent(
+                    executionId, sequence, RuntimeEventType.OUTPUT,
+                    AGY_EVENT_RESULT, fallbackText),
+                    AGY_EVENT_RESULT, false);
+        }
+        return new DecodedEvent(new RuntimeEvent(
+                executionId, sequence, RuntimeEventType.DIAGNOSTIC, AGY_EVENT_RESULT),
+                AGY_EVENT_RESULT, true);
+    }
+
+    private String safeTextField(JsonNode root, String fieldName) {
+        JsonNode value = root == null ? null : root.get(fieldName);
+        if (value != null && value.isTextual()
+                && SAFE_EVENT_TYPE.matcher(value.asText()).matches()) {
+            return value.asText();
+        }
+        return "";
+    }
+
+    private String redactAndBoundText(
+            String raw, RuntimeCapabilityMaterialization capabilities) {
+        String safe = capabilities == null ? raw : capabilities.redact(raw, outputRedactor);
+        return outputRedactor.boundEvidenceLine(safe, RuntimeEvent.MAX_SAFE_PAYLOAD_LENGTH);
+    }
+
+    private String safeRawOutput(
+            String output, RuntimeCapabilityMaterialization capabilities) {
+        String source = output == null ? "" : output;
+        String redacted = capabilities == null
+                ? source : capabilities.redact(source, outputRedactor);
+        return outputRedactor.sanitizeDisplayText(redacted);
+    }
+
+    private String extractAntigravityToolInput(String toolName, JsonNode toolInfo) {
+        if (toolInfo == null || !toolInfo.isObject()) {
+            return null;
+        }
+        JsonNode parameters = toolInfo.get("parameters");
+        if (parameters == null || parameters.isNull()) {
+            return null;
+        }
+        if (AGY_TOOL_RUN_COMMAND.equals(toolName) && parameters.isObject()) {
+            String cmd = textual(parameters.get("CommandLine"));
+            if (cmd == null || cmd.isEmpty()) {
+                cmd = textual(parameters.get("command"));
+            }
+            if (cmd != null && !cmd.isEmpty()) {
+                return cmd;
+            }
+        }
+        return parameters.isObject() && parameters.isEmpty() ? null : parameters.toString();
+    }
+
+    private String extractAntigravityToolOutput(
+            JsonNode toolInfo, JsonNode errorNode, boolean isError) {
+        if (isError) {
+            String message = errorNode.isObject() ? textual(errorNode.get("message")) : null;
+            if (message != null && !message.isEmpty()) {
+                return message;
+            }
+            return errorNode.isTextual() ? errorNode.asText() : errorNode.toString();
+        }
+        if (toolInfo == null || !toolInfo.isObject()) {
+            return "";
+        }
+        JsonNode output = toolInfo.get("output");
+        if (output == null || output.isNull()) {
+            return "";
+        }
+        return output.isTextual() ? output.asText() : output.toString();
+    }
+
+    private Long extractDurationMs(JsonNode step) {
+        JsonNode duration = step == null ? null : step.get("duration_seconds");
+        if (duration == null || !duration.isNumber()) {
+            return null;
+        }
+        double seconds = duration.asDouble();
+        if (Double.isNaN(seconds) || Double.isInfinite(seconds) || seconds < 0.0d) {
+            return null;
+        }
+        return Long.valueOf(Math.round(seconds * MILLIS_PER_SECOND));
+    }
+
+    private String identifierOrFallback(String primary, String secondary, String defaultValue) {
+        String first = primary == null ? null : primary.trim();
+        if (first != null && !first.isEmpty()
+                && first.length() <= 256 && !containsControlCharacter(first)) {
+            return first;
+        }
+        String second = secondary == null ? null : secondary.trim();
+        if (second != null && !second.isEmpty()
+                && second.length() <= 256 && !containsControlCharacter(second)) {
+            return second;
+        }
+        return defaultValue;
     }
 
     private boolean isWorkbenchSpecificEvent(

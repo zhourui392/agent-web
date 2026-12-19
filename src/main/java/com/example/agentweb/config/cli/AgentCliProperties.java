@@ -19,12 +19,12 @@ import java.util.List;
 public class AgentCliProperties {
 
     private final Client codex = new Client();
-    private final Client claude = new Client();
+    private final Client antigravity = new Client();
 
     @Getter
     @Setter
     public static class Client {
-        /** Executable path, e.g. "codex" or "/usr/local/bin/claude" */
+        /** Codex executable path, e.g. "codex" or "/usr/local/bin/codex". */
         private String exec;
         /** Arguments template; use ${MESSAGE} placeholder for user message if needed.
          *  当为空时，方言可按内置规则拼装命令（例如 CodexCliDialect 会走真实 codex exec 路径）。 */
@@ -40,7 +40,6 @@ public class AgentCliProperties {
         /** 单次运行最多接收的 stdout 字节数，防止无界内存与持久化增长。 */
         private long maxOutputBytes = 10L * 1024L * 1024L;
 
-        // ── Codex 专属字段；Claude 方言不读取 ──
         /** Codex --model 参数；为空则不下发该 flag */
         private String model;
         /** Codex --dangerously-bypass-approvals-and-sandbox 开关，默认关闭。 */

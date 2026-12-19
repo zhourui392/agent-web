@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
  * <p>YAML:
  * <pre>
  * agent:
- *   default-type: CODEX   # 或 CLAUDE
+ *   default-type: CODEX
  * </pre>
- * 未配置时使用 {@link AgentType#CODEX} 兜底. Claude 通道已废弃隐藏(不下线), 仅存量会话续用.</p>
+ * 未配置时使用 {@link AgentType#CODEX} 兜底。</p>
  *
  * @author zhourui(V33215020)
  * @since 2026-05-14

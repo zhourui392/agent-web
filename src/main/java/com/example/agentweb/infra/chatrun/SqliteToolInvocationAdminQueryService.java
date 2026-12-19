@@ -65,6 +65,7 @@ public class SqliteToolInvocationAdminQueryService implements ToolInvocationAdmi
         result.put("total", count("1=1"));
         result.put("claude", count("provider='CLAUDE'"));
         result.put("codex", count("provider='CODEX'"));
+        result.put("antigravity", count("provider='ANTIGRAVITY'"));
         result.put("commandExecutions", count("invocation_kind='COMMAND_EXECUTION'"));
         result.put("skills", count("invocation_kind='SKILL'"));
         result.put("failed", count("status='FAILED'"));

@@ -141,7 +141,7 @@ public class ConversationRefinery {
             return cliInvoker.invokeSync(
                     view.getAgentType(), view.getWorkingDir(), prompt, timeout);
         }
-        // 配了评分专用模型 (如 claude-haiku-4-5-20251001): 仅本次调用覆盖, 不影响主对话
+        // 仅为当前评分调用覆盖 Codex 模型。
         return cliInvoker.invokeSync(
                 view.getAgentType(), view.getWorkingDir(), prompt, timeout, model);
     }

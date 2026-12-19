@@ -1,6 +1,9 @@
 package com.example.agentweb.app.chatrun;
 
+import com.example.agentweb.domain.subagent.SubAgentInvocationTarget;
 import lombok.Getter;
+
+import java.util.List;
 
 /**
  * Authenticated command to submit one chat run.
@@ -19,6 +22,7 @@ public final class SubmitChatRunCommand {
     private final String profileId;
     private final String model;
     private final String reasoningEffort;
+    private final List<SubAgentInvocationTarget> subAgents;
 
     public SubmitChatRunCommand(String sessionId, String message, String resumeId,
                                 boolean recallEnabled, String idempotencyKey) {
@@ -29,6 +33,14 @@ public final class SubmitChatRunCommand {
     public SubmitChatRunCommand(String sessionId, String message, String resumeId,
                                 boolean recallEnabled, String idempotencyKey,
                                 String profileId, String model, String reasoningEffort) {
+        this(sessionId, message, resumeId, recallEnabled, idempotencyKey,
+                profileId, model, reasoningEffort, List.of());
+    }
+
+    public SubmitChatRunCommand(String sessionId, String message, String resumeId,
+                                boolean recallEnabled, String idempotencyKey,
+                                String profileId, String model, String reasoningEffort,
+                                List<SubAgentInvocationTarget> subAgents) {
         if (sessionId == null || sessionId.trim().isEmpty()) {
             throw new IllegalArgumentException("session id must not be blank");
         }
@@ -47,6 +59,7 @@ public final class SubmitChatRunCommand {
         this.profileId = normalize(profileId);
         this.model = normalize(model);
         this.reasoningEffort = normalize(reasoningEffort);
+        this.subAgents = subAgents == null ? List.of() : List.copyOf(subAgents);
     }
 
     private String normalize(String value) {

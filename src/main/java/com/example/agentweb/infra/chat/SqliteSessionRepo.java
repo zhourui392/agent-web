@@ -289,7 +289,7 @@ public class SqliteSessionRepo implements SessionRepository {
         return jdbc.query(
                 "SELECT s.id FROM chat_session s "
                         + "LEFT JOIN chat_session_rag_state r ON r.session_id = s.id "
-                        + "WHERE s.last_message_at IS NOT NULL AND s.last_message_at < ? "
+                        + "WHERE s.session_kind='CHAT' AND s.last_message_at < ? "
                         + "AND ("
                         + "  r.session_id IS NULL "                                       // 从未评过
                         + "  OR r.last_message_at_seen / 1000 <> s.last_message_at / 1000 " // 有新消息 (秒级)
@@ -307,7 +307,7 @@ public class SqliteSessionRepo implements SessionRepository {
     public List<String> findIdsWithLastMessageAfter(long afterMs) {
         return jdbc.query(
                 "SELECT id FROM chat_session "
-                        + "WHERE last_message_at IS NOT NULL AND last_message_at >= ? "
+                        + "WHERE session_kind='CHAT' AND last_message_at >= ? "
                         + "ORDER BY last_message_at ASC",
                 (rs, rowNum) -> rs.getString("id"),
                 afterMs

@@ -24,8 +24,8 @@ import java.io.IOException;
  */
 public class AdminAuthFilter implements Filter {
 
-    private static final String REQUIRED_ADMIN_WORKBENCH_PREFIX =
-            "/api/admin/workbenches";
+    private static final String REQUIRED_SUB_AGENT_PREFIX =
+            "/api/admin/sub-agents";
 
     private final UserContext userContext;
     private final AdminProperties properties;
@@ -65,7 +65,7 @@ public class AdminAuthFilter implements Filter {
 
     /** URI 命中任一受保护前缀即需口令把关;前缀集合来自 {@link AdminProperties}。 */
     private boolean matchesProtected(String uri) {
-        if (matchesPrefix(uri, REQUIRED_ADMIN_WORKBENCH_PREFIX)) {
+        if (matchesPrefix(uri, REQUIRED_SUB_AGENT_PREFIX)) {
             return true;
         }
         for (String prefix : properties.getProtectedPrefixes()) {

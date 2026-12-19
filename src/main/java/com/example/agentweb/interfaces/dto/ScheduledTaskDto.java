@@ -15,6 +15,7 @@ public class ScheduledTaskDto {
     private String cronExpr;
     private String prompt;
     private String workingDir;
+    private String agentType;
     private boolean enabled;
     private String createdAt;
     private String updatedAt;
@@ -34,6 +35,7 @@ public class ScheduledTaskDto {
         dto.cronExpr = task.getCronExpr();
         dto.prompt = task.getPrompt();
         dto.workingDir = task.getWorkingDir();
+        dto.agentType = task.getAgentType() != null ? task.getAgentType().name() : null;
         dto.enabled = task.isEnabled();
         dto.createdAt = task.getCreatedAt() != null ? task.getCreatedAt().toString() : null;
         dto.updatedAt = task.getUpdatedAt() != null ? task.getUpdatedAt().toString() : null;

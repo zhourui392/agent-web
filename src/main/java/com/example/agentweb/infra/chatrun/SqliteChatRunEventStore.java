@@ -78,6 +78,7 @@ public class SqliteChatRunEventStore implements ChatRunEventStore {
         return jdbc.update("DELETE FROM chat_run_event WHERE rowid IN ("
                         + "SELECT e.rowid FROM chat_run_event e JOIN chat_run r ON r.id=e.run_id "
                         + "WHERE e.created_at<? AND r.status NOT IN ('PENDING','RUNNING','CANCEL_REQUESTED') "
+                        + "AND r.run_origin='CHAT' "
                         + "ORDER BY e.created_at ASC LIMIT ?)",
                 cutoff.toEpochMilli(), limit);
     }

@@ -83,7 +83,6 @@ class ChatRunLifecycleTransactionTest {
         ChatRunLifecycleService service = new ChatRunLifecycleService(runRepository,
                 sessionRepository, failingCheckpointRepository, eventAppender,
                 mock(ChatRunTerminalFinalizer.class),
-                mock(ChatRunStartParticipantRegistry.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
         AgentExecutionResult result = new AgentExecutionResult(
                 AgentStreamResult.completed(0),

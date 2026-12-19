@@ -8,8 +8,10 @@ import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
 import com.example.agentweb.app.runtime.port.RuntimeHandle;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
 import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.subagent.SubAgentBatchSubmissionService;
+import com.example.agentweb.app.subagent.SubAgentInvocationAppService;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
@@ -62,6 +64,8 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
     private final ChatRunRuntimeHandleStore handleStore;
     private final RuntimeProfileSelector profileSelector;
     private final ChatRunRuntimeSelectionStore selectionStore;
+    private final SubAgentBatchSubmissionService subAgentBatchSubmissionService;
+    private final SubAgentInvocationAppService subAgentInvocationAppService;
 
     /**
      * Source-compatible legacy construction path. The gateway is intentionally ignored;
@@ -106,7 +110,6 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
                 null, null);
     }
 
-    @Autowired
     public ChatRunAppServiceImpl(SessionRepository sessionRepository,
                                  ChatRunRepository runRepository,
                                  ChatRunEventStore eventStore,
@@ -124,6 +127,32 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
                                  ChatRunRuntimeHandleStore handleStore,
                                  RuntimeProfileSelector profileSelector,
                                  ChatRunRuntimeSelectionStore selectionStore) {
+        this(sessionRepository, runRepository, eventStore, eventAppender, launcher,
+                queryService, idGenerator, clock, settings, activityGuard,
+                submissionExecutor, agentCatalogService, terminalFinalizer,
+                executionGateway, handleStore, profileSelector, selectionStore, null, null);
+    }
+
+    @Autowired
+    public ChatRunAppServiceImpl(SessionRepository sessionRepository,
+                                 ChatRunRepository runRepository,
+                                 ChatRunEventStore eventStore,
+                                 ChatRunEventAppender eventAppender,
+                                 ChatRunLauncher launcher,
+                                 ChatRunQueryService queryService,
+                                 ChatRunIdGenerator idGenerator,
+                                 Clock clock,
+                                 ChatRunStreamSettings settings,
+                                 ChatRunActivityGuard activityGuard,
+                                 ChatRunSubmissionExecutor submissionExecutor,
+                                 AgentCatalogService agentCatalogService,
+                                 ChatRunTerminalFinalizer terminalFinalizer,
+                                 AgentExecutionGateway executionGateway,
+                                 ChatRunRuntimeHandleStore handleStore,
+                                 RuntimeProfileSelector profileSelector,
+                                 ChatRunRuntimeSelectionStore selectionStore,
+                                 SubAgentBatchSubmissionService subAgentBatchSubmissionService,
+                                 SubAgentInvocationAppService subAgentInvocationAppService) {
         this.sessionRepository = sessionRepository;
         this.runRepository = runRepository;
         this.eventStore = eventStore;
@@ -141,6 +170,8 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         this.handleStore = handleStore;
         this.profileSelector = profileSelector;
         this.selectionStore = selectionStore;
+        this.subAgentBatchSubmissionService = subAgentBatchSubmissionService;
+        this.subAgentInvocationAppService = subAgentInvocationAppService;
     }
 
     /**
@@ -209,7 +240,13 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         }
         eventAppender.appendToNewRun(run, Collections.singletonList(
                 new ChatRunEventDraft("run_status", statusPayload(run))), now);
-        if (pendingSelection != null) {
+        if (subAgentBatchSubmissionService != null && !command.getSubAgents().isEmpty()) {
+            subAgentBatchSubmissionService.submitChat(
+                    run.getId().getValue(), command.getSubAgents(),
+                    command.getProfileId(), command.getModel(),
+                    command.getReasoningEffort(), Collections.emptySet(), false);
+        }
+        if (pendingSelection != null && command.getSubAgents().isEmpty()) {
             selectionStore.save(run.getId(), pendingSelection);
         }
         eventAppender.afterCommit(new Runnable() {
@@ -266,7 +303,11 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         Optional<RuntimeHandle> handle = handleStore.find(runId);
         if (handle.isPresent()) {
             executionGateway.requestStop(handle.get());
-        } else {
+        }
+        if (subAgentInvocationAppService != null) {
+            subAgentInvocationAppService.stopAll(runId.getValue());
+        }
+        if (!handle.isPresent()) {
             LOG.debug("Runtime handle is not bound yet; launcher will reconcile cancellation, "
                     + "runId={}", runId.getValue());
         }

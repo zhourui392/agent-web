@@ -201,4 +201,24 @@ class ScheduledTaskControllerTest {
         verify(agentExecutor, times(1)).execute(any(Runnable.class));
         verify(taskService, never()).executeTask(any());
     }
+
+    @Test
+    void create_should_pass_antigravity_agent_type_and_return_it_in_dto() throws Exception {
+        ScheduledTask agyTask = task("id-agy", "agy-job", true);
+        agyTask.assignAgentType(com.example.agentweb.domain.shared.AgentType.ANTIGRAVITY,
+                Instant.parse("2026-05-26T09:00:00Z"));
+        when(taskService.create(any(com.example.agentweb.app.schedule.ScheduledTaskCommand.class)))
+                .thenReturn(agyTask);
+
+        String body = "{\"name\":\"agy-job\",\"cronExpr\":\"0 0 * * * *\","
+                + "\"prompt\":\"check logs\",\"workingDir\":\"/tmp/work\","
+                + "\"agentType\":\"ANTIGRAVITY\"}";
+
+        mvc.perform(post("/api/tasks")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value("id-agy"))
+                .andExpect(jsonPath("$.agentType").value("ANTIGRAVITY"));
+    }
 }

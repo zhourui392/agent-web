@@ -10,6 +10,5 @@ public enum AgentSurface {
     CHAT,
     DEFAULT,
     SCHEDULE,
-    WORKBENCH,
     REFINERY
 }

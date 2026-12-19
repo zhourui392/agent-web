@@ -44,7 +44,8 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
                         + sum("invocation_kind='SKILL'") + ",COALESCE(SUM(input_truncated),0),"
                         + "COALESCE(SUM(output_truncated),0)," + sum("source='LIVE'") + ","
                         + sum("source='HISTORY_MIGRATION'") + ","
-                        + sum("source='LIVE' AND started_at IS NOT NULL AND completed_at>=started_at")
+                        + sum("source='LIVE' AND started_at IS NOT NULL AND completed_at>=started_at") + ","
+                        + sum("provider='ANTIGRAVITY'")
                         + " FROM chat_tool_invocation" + sql.where,
                 (rs, rowNum) -> mapOverview(rs), sql.arguments.toArray());
     }
@@ -55,11 +56,13 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
         List<DailyPoint> found = jdbc.query("SELECT date(started_at/1000,'unixepoch','localtime') day,COUNT(*),"
                         + "COUNT(DISTINCT session_id)," + sum("status='SUCCEEDED'") + ","
                         + sum("status='FAILED'") + "," + sum("status='INCOMPLETE'") + ","
-                        + sum("provider='CLAUDE'") + "," + sum("provider='CODEX'")
+                        + sum("provider='CLAUDE'") + "," + sum("provider='CODEX'") + ","
+                        + sum("provider='ANTIGRAVITY'")
                         + " FROM chat_tool_invocation" + sql.where + " GROUP BY day ORDER BY day",
                 (rs, n) -> DailyPoint.builder().date(rs.getString(1)).invocationCount(rs.getLong(2))
                         .conversationCount(rs.getLong(3)).succeededCount(rs.getLong(4)).failedCount(rs.getLong(5))
-                        .incompleteCount(rs.getLong(6)).claudeCount(rs.getLong(7)).codexCount(rs.getLong(8)).build(),
+                        .incompleteCount(rs.getLong(6)).claudeCount(rs.getLong(7)).codexCount(rs.getLong(8))
+                        .antigravityCount(rs.getLong(9)).build(),
                 sql.arguments.toArray());
         if (filter.getStartedAfter() == null || filter.getStartedBefore() == null) return found;
         Map<String, DailyPoint> byDate = new HashMap<>();
@@ -175,7 +178,8 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
                 .incompleteRate(rate(incomplete,terminal)).claudeCount(rs.getLong(8)).codexCount(rs.getLong(9))
                 .nativeCount(rs.getLong(10)).toolUseCount(rs.getLong(11)).commandExecutionCount(rs.getLong(12))
                 .skillCount(rs.getLong(13)).inputTruncatedCount(rs.getLong(14)).outputTruncatedCount(rs.getLong(15))
-                .liveCount(rs.getLong(16)).historyMigrationCount(rs.getLong(17)).durationAvailableCount(rs.getLong(18)).build();
+                .liveCount(rs.getLong(16)).historyMigrationCount(rs.getLong(17)).durationAvailableCount(rs.getLong(18))
+                .antigravityCount(rs.getLong(19)).build();
     }
     private RankingRow ranking(String name,String kind,long count,long conversations,long success,long failed,long incomplete,
                                long unknown,long inputTruncated,long outputTruncated) {

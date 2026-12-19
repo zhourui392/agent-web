@@ -36,7 +36,7 @@ public class ChatViewBuilder {
 
     public Optional<ConversationView> build(String sessionId) {
         ChatSession session = sessionRepo.findById(sessionId);
-        if (session == null) {
+        if (session == null || !session.isOrdinaryChat()) {
             return Optional.empty();
         }
         List<ChatMessage> messages = session.getMessages();

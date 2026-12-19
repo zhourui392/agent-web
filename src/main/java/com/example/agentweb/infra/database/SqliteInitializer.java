@@ -8,7 +8,6 @@ import org.springframework.util.StreamUtils;
 import jakarta.annotation.PostConstruct;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * @author zhourui(V33215020)
@@ -17,7 +16,6 @@ import java.util.Locale;
 public class SqliteInitializer {
 
     private static final String SQL_STATEMENT_DELIMITER = ";";
-    private static final String CHAT_SESSION_TABLE = "chat_session";
 
     private final JdbcTemplate jdbc;
 
@@ -105,7 +103,6 @@ public class SqliteInitializer {
         } catch (Exception ignored) {
             // column already exists
         }
-        requireStageOnlyChatSessionSchema();
         migrateChatRunOrigin();
         // Migration: drop user suggestion table (建议反馈功能已移除，清理存量表)
         try {
@@ -166,55 +163,11 @@ public class SqliteInitializer {
         }
         migrateChatRecallObservation();
         createToolInvocationStatisticsIndexes();
-        migrateWorkbenchWorktree();
         migrateChatModeUnification();
-        migrateWorkbenchStageRevisionContractColumns();
-        migrateWorkbenchDeliveryIndexes();
     }
 
     /**
-     * 托管交付表由 schema.sql CREATE IF NOT EXISTS 兜底；此处只补存量库索引。
-     */
-    private void migrateWorkbenchDeliveryIndexes() {
-        for (String statement : new String[]{
-                "CREATE INDEX IF NOT EXISTS idx_workbench_context_candidate_stage "
-                        + "ON workbench_context_candidate("
-                        + "workbench_id, source_stage_instance_identifier, "
-                        + "created_at DESC)",
-                "CREATE INDEX IF NOT EXISTS idx_workbench_stage_run_input_generation "
-                        + "ON workbench_stage_run_input("
-                        + "workbench_id, target_stage_instance_identifier, "
-                        + "target_conversation_generation)",
-                "CREATE INDEX IF NOT EXISTS idx_workbench_delivery_collection_retry "
-                        + "ON workbench_delivery_collection("
-                        + "status, next_retry_at, run_id)"}) {
-            try {
-                jdbc.execute(statement);
-            } catch (Exception ignored) {
-                // index already exists or table not yet present on broken DB
-            }
-        }
-    }
-
-    /**
-     * Stage 发布表增量：hash_schema 默认 @1，新字段 SQL NULL 表示旧行。
-     */
-    private void migrateWorkbenchStageRevisionContractColumns() {
-        for (String column : new String[]{
-                "hash_schema TEXT NOT NULL DEFAULT 'workbench-stage-revision@1'",
-                "execution_defaults_json TEXT",
-                "delivery_contract_json TEXT"}) {
-            try {
-                jdbc.execute("ALTER TABLE workbench_stage_definition_revision "
-                        + "ADD COLUMN " + column);
-            } catch (Exception ignored) {
-                // column already exists
-            }
-        }
-    }
-
-    /**
-     * 统一 Chat/Workbench：chat_session 追加模式绑定与切换血缘列（全部可空，
+     * chat_session 追加模式绑定与切换血缘列（全部可空，
      * NULL = 原纯 Chat 行为）；chat_mode / handoff_document 系列表由 schema.sql
      * 的 CREATE TABLE IF NOT EXISTS 兜底，此处只补存量库的列。
      */
@@ -234,34 +187,6 @@ public class SqliteInitializer {
             jdbc.execute("CREATE INDEX IF NOT EXISTS idx_chat_session_switched_from "
                     + "ON chat_session(switched_from_session_id)");
         } catch (Exception ignored) {
-        }
-    }
-
-    private void migrateWorkbenchWorktree() {
-        for (String column : new String[]{
-                "use_worktree INTEGER NOT NULL DEFAULT 0",
-                "worktree_path TEXT",
-                "worktree_branch TEXT"}) {
-            try {
-                jdbc.execute("ALTER TABLE workbench ADD COLUMN " + column);
-            } catch (Exception ignored) {
-                // column already exists
-            }
-        }
-    }
-
-    private void requireStageOnlyChatSessionSchema() {
-        String tableDefinition = jdbc.queryForObject(
-                "SELECT sql FROM sqlite_master WHERE type='table' AND name=?",
-                String.class, CHAT_SESSION_TABLE);
-        String normalized = tableDefinition == null
-                ? ""
-                : tableDefinition.toUpperCase(Locale.ROOT);
-        if (!normalized.contains("'WORKBENCH_STAGE'")
-                || normalized.contains("'WORKBENCH_PHASE'")) {
-            throw new IllegalStateException(
-                    "Stage-only chat_session schema is required; "
-                            + "automatic Workbench migration is disabled");
         }
     }
 

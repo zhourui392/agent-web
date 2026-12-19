@@ -87,7 +87,7 @@ class ModeSwitchAppServiceImplTest {
                 modeRepository, handoffRepository, activityGuard,
                 transcriptQueryService, handoffFilePort, currentUserProvider,
                 properties, transactionTemplate);
-        sourceSession = new ChatSession("s1", AgentType.CLAUDE, "/tmp/wd",
+        sourceSession = new ChatSession("s1", AgentType.CODEX, "/tmp/wd",
                 Instant.now(), new ArrayList<>());
         sourceSession.setUserId("u1");
         when(sessionRepository.findById("s1")).thenReturn(sourceSession);

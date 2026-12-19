@@ -24,6 +24,11 @@ import java.util.Optional;
 @Component
 public class SqliteChatRunQueryService implements ChatRunQueryService {
 
+    private static final String ACTIVE_CHAT_RUNS =
+            "FROM chat_run r JOIN chat_session s ON s.id=r.session_id "
+                    + "WHERE r.status IN ('PENDING','RUNNING','CANCEL_REQUESTED') "
+                    + "AND r.run_origin='CHAT' AND s.session_kind='CHAT'";
+
     private final JdbcTemplate jdbc;
     private final CurrentUserProvider currentUserProvider;
     private final SqliteTransientLockRetry lockRetry;
@@ -51,17 +56,16 @@ public class SqliteChatRunQueryService implements ChatRunQueryService {
 
     @Override
     public long countActiveRuns() {
-        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM chat_run "
-                + "WHERE status IN ('PENDING','RUNNING','CANCEL_REQUESTED')", Long.class);
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) " + ACTIVE_CHAT_RUNS, Long.class);
         return count == null ? 0L : count.longValue();
     }
 
     @Override
     public List<String> findActiveRunIds() {
-        return lockRetry.execute(() -> jdbc.queryForList("SELECT id FROM chat_run "
-                                + "WHERE status IN ('PENDING','RUNNING','CANCEL_REQUESTED') "
-                                + "ORDER BY created_at ASC, id ASC",
-                        String.class));
+        return lockRetry.execute(() -> jdbc.queryForList(
+                "SELECT r.id " + ACTIVE_CHAT_RUNS + " ORDER BY r.created_at ASC, r.id ASC",
+                String.class));
     }
 
     @Override

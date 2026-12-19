@@ -1,4 +1,4 @@
-# E2E profile: 用 echo stub 替换 Claude CLI,关闭飞书轮询/issue-log LLM 精炼,独立 db。
+# E2E profile: 使用 Codex CLI 输出桩并关闭飞书轮询和 issue-log LLM 精炼。
 # 激活方式 (Windows): -Dspring-boot.run.profiles=e2e
 # 激活方式 (Linux/Mac): -Dspring-boot.run.profiles=e2e,e2e-linux (叠加 application-e2e-linux.yml 覆盖 cli exec/args)
 # Playwright 的 webServer 已按 process.platform 自动拼好 profile, 手动启动 mvn 时才需要关心
@@ -13,7 +13,6 @@ management:
 agent:
   # e2e 的 chat 链路依赖 Codex JSON stub(输出"诊断结论"); 前端现会「强制全员跟随」服务端
   # 对话默认模型(/api/chat/agent-default → 此 default-type), 故 e2e 默认须为 CODEX,
-  # 否则 UI 走 Claude=echo 路径, chat/share/conversations 等 UI 用例拿不到 stub 结论。
   default-type: CODEX
   # 管理数据接口复用 user_account 会话，再校验 ADMIN 角色。
   admin:
@@ -22,7 +21,7 @@ agent:
       - /api/admin-users
       - /api/admin-settings
       - /api/refinery
-  # 斜杠命令固定指向仓库内 fixtures, 让 e2e 命令补全确定可复现, 不受开发机 ~/.claude 影响。
+  # 斜杠命令固定指向仓库内 fixtures, 让 e2e 命令补全确定可复现。
   # 相对路径会同时拼到 workingDir(=仓库根)与 user.home; 仓库根下命中 3 个占位命令。
   slash-command:
     command-dirs:
@@ -34,23 +33,22 @@ agent:
       - "${user.dir}"
       - "${java.io.tmpdir}"
   cli:
-    claude:
-      # Windows: cmd /c echo
-      exec: cmd
-      args:
-        - /c
-        - echo
-        - Echo ${MESSAGE}
-      stdin: false           # 关键: 走 args 占位符替换,不走 stdin
-      timeout-seconds: 0
-      stream-idle-timeout-seconds: 0
-      stream-max-runtime-seconds: 0
     codex:
       # JSON stub: 输出固定 NDJSON 事件序列, 供 diagnose E2E 走通 CodexEventNormalizer
       exec: cmd
       args:
         - /c
         - ${user.dir}\tests\e2e\fixtures\codex-json-stub.cmd
+      stdin: false
+      timeout-seconds: 0
+      stream-idle-timeout-seconds: 0
+      stream-max-runtime-seconds: 0
+    antigravity:
+      # JSON stub: 输出固定 Antigravity stream-json NDJSON 事件序列
+      exec: cmd
+      args:
+        - /c
+        - ${user.dir}\tests\e2e\fixtures\antigravity-json-stub.cmd
       stdin: false
       timeout-seconds: 0
       stream-idle-timeout-seconds: 0

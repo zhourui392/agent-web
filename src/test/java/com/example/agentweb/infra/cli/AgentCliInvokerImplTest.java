@@ -40,18 +40,18 @@ public class AgentCliInvokerImplTest {
     @BeforeEach
     public void setUp() {
         props = new AgentCliProperties();
-        // Claude 客户端不写 stdin 以便 echo 类命令立即结束
-        props.getClaude().setStdin(false);
-        props.getClaude().setExec("dummy");
+        // 测试客户端不写 stdin 以便 echo 类命令立即结束
+        props.getCodex().setStdin(false);
+        props.getCodex().setExec("dummy");
     }
 
     @Test
     public void normal_exit_should_return_extracted_plain_text(@TempDir Path workingDir) {
-        StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE,
+        StubCliDialect dialect = new StubCliDialect(AgentType.CODEX,
                 echoCmd("{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"hello-from-stub\"}"));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
-        String text = invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(),
+        String text = invoker.invokeSync(AgentType.CODEX, workingDir.toString(),
                 "ignored prompt", 10L);
 
         assertEquals("hello-from-stub", text.trim());
@@ -63,11 +63,11 @@ public class AgentCliInvokerImplTest {
         // @TempDir 的严格删除会偶发失败 (与 JDK 版本无关)。自管目录 + 容忍式清理, 与超时断言解耦。
         Path workingDir = Files.createTempDirectory("agent-cli-invoker-timeout");
         try {
-            StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE, sleepCmd(5));
+            StubCliDialect dialect = new StubCliDialect(AgentType.CODEX, sleepCmd(5));
             AgentCliInvokerImpl invoker = newInvoker(dialect);
 
             CliInvokeException ex = assertThrows(CliInvokeException.class,
-                    () -> invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(),
+                    () -> invoker.invokeSync(AgentType.CODEX, workingDir.toString(),
                             "p", 1L));
             assertEquals(CliInvokeException.Reason.TIMEOUT, ex.getReason());
         } finally {
@@ -94,11 +94,11 @@ public class AgentCliInvokerImplTest {
 
     @Test
     public void non_zero_exit_code_should_throw_NON_ZERO_EXIT(@TempDir Path workingDir) {
-        StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE, exitCmd(7));
+        StubCliDialect dialect = new StubCliDialect(AgentType.CODEX, exitCmd(7));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
         CliInvokeException ex = assertThrows(CliInvokeException.class,
-                () -> invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(),
+                () -> invoker.invokeSync(AgentType.CODEX, workingDir.toString(),
                         "p", 5L));
         assertEquals(CliInvokeException.Reason.NON_ZERO_EXIT, ex.getReason());
         assertNotNull(ex.getMessage());
@@ -110,7 +110,7 @@ public class AgentCliInvokerImplTest {
                 Collections.<CliDialect>emptyList(), props, new StreamOutputExtractor());
 
         CliInvokeException ex = assertThrows(CliInvokeException.class,
-                () -> invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(),
+                () -> invoker.invokeSync(AgentType.CODEX, workingDir.toString(),
                         "p", 5L));
         assertEquals(CliInvokeException.Reason.IO_FAILURE, ex.getReason());
     }
@@ -119,10 +119,10 @@ public class AgentCliInvokerImplTest {
     public void stdout_with_stream_json_assistant_text_should_be_extracted(@TempDir Path workingDir) {
         // 用 ASCII 避免 Windows cmd GBK 与 Java UTF-8 解码冲突
         String streamJson = "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"final-conclusion\"}";
-        StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE, echoCmd(streamJson));
+        StubCliDialect dialect = new StubCliDialect(AgentType.CODEX, echoCmd(streamJson));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
-        String text = invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(), "p", 10L);
+        String text = invoker.invokeSync(AgentType.CODEX, workingDir.toString(), "p", 10L);
 
         assertTrue(text.contains("final-conclusion"), "should extract final result: " + text);
     }
@@ -136,7 +136,7 @@ public class AgentCliInvokerImplTest {
     @Test
     public void raw_NDJSON_should_pass_through_normalize_chunk_before_extraction(@TempDir Path workingDir) {
         String rawCodexLine = "{\"type\":\"turn.completed\",\"payload\":\"opaque\"}";
-        StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE, echoCmd(rawCodexLine)) {
+        StubCliDialect dialect = new StubCliDialect(AgentType.CODEX, echoCmd(rawCodexLine)) {
             @Override
             public List<String> normalizeChunk(String stdoutLine) {
                 return Collections.singletonList(
@@ -145,7 +145,7 @@ public class AgentCliInvokerImplTest {
         };
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
-        String text = invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(), "p", 10L);
+        String text = invoker.invokeSync(AgentType.CODEX, workingDir.toString(), "p", 10L);
 
         assertEquals("normalized-payload", text.trim(),
                 "invoker should pipe stdout through dialect.normalizeChunk before extraction");
@@ -153,23 +153,23 @@ public class AgentCliInvokerImplTest {
 
     @Test
     public void five_arg_version_should_propagate_model_into_build_context(@TempDir Path workingDir) {
-        CapturingDialect dialect = new CapturingDialect(AgentType.CLAUDE,
+        CapturingDialect dialect = new CapturingDialect(AgentType.CODEX,
                 echoCmd("{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}"));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
-        invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(), "p", 10L,
-                "claude-haiku-4-5-20251001");
+        invoker.invokeSync(AgentType.CODEX, workingDir.toString(), "p", 10L,
+                "gpt-5.6-mini");
 
-        assertEquals("claude-haiku-4-5-20251001", dialect.lastModel);
+        assertEquals("gpt-5.6-mini", dialect.lastModel);
     }
 
     @Test
     public void four_arg_version_should_delegate_to_five_arg_with_null_model(@TempDir Path workingDir) {
-        CapturingDialect dialect = new CapturingDialect(AgentType.CLAUDE,
+        CapturingDialect dialect = new CapturingDialect(AgentType.CODEX,
                 echoCmd("{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"ok\"}"));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
-        invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(), "p", 10L);
+        invoker.invokeSync(AgentType.CODEX, workingDir.toString(), "p", 10L);
 
         assertNull(dialect.lastModel, "四参版不应下发 model");
     }
@@ -178,12 +178,12 @@ public class AgentCliInvokerImplTest {
     public void non_zero_exit_overlong_output_exception_message_should_be_truncated_keeping_error_line(@TempDir Path workingDir) {
         // 模拟真实场景: 子进程先吐一大段 init JSON (上千字符), 末尾才是真正的错误行, 然后非零退出。
         // 异常消息应截尾 (含 "chars omitted" 标记 + 末尾错误行), 不把整段刷进日志。
-        StubCliDialect dialect = new StubCliDialect(AgentType.CLAUDE,
+        StubCliDialect dialect = new StubCliDialect(AgentType.CODEX,
                 longThenFailCmd(2000, "AUTH_FAILED_real_error_line"));
         AgentCliInvokerImpl invoker = newInvoker(dialect);
 
         CliInvokeException ex = assertThrows(CliInvokeException.class,
-                () -> invoker.invokeSync(AgentType.CLAUDE, workingDir.toString(), "p", 10L));
+                () -> invoker.invokeSync(AgentType.CODEX, workingDir.toString(), "p", 10L));
 
         assertEquals(CliInvokeException.Reason.NON_ZERO_EXIT, ex.getReason());
         String msg = ex.getMessage();
@@ -193,6 +193,28 @@ public class AgentCliInvokerImplTest {
                 "超长输出应被截尾标记: " + msg);
         // 截尾后异常消息远小于原始 2000+ 字符输出
         assertTrue(msg.length() < 1200, "截尾后消息长度应受控: len=" + msg.length());
+    }
+
+    @Test
+    public void antigravity_invokeSync_shouldFormatNdjsonStdinAndExtractResult(@TempDir Path workingDir) {
+        props.getAntigravity().setStdin(true);
+        props.getAntigravity().setExec("agy");
+        List<String> cmd = IS_WINDOWS
+                ? Arrays.asList("cmd", "/c", "echo {\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"agy-ok\"}}")
+                : Arrays.asList("sh", "-c",
+                        "cat > " + shellQuote(workingDir.resolve("in.txt").toString())
+                                + "; printf '%s\\n' '{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"agy-ok\"}}'");
+        AntigravityCliDialect dialect = new AntigravityCliDialect() {
+            @Override
+            public List<String> buildCommand(BuildContext ctx) {
+                return cmd;
+            }
+        };
+        AgentCliInvokerImpl invoker = newInvoker(dialect);
+
+        String text = invoker.invokeSync(AgentType.ANTIGRAVITY, workingDir.toString(), "ping", 10L);
+
+        assertEquals("agy-ok", text.trim());
     }
 
     private AgentCliInvokerImpl newInvoker(CliDialect dialect) {

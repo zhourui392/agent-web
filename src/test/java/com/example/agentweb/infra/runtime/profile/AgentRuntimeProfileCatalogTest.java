@@ -2,7 +2,7 @@ package com.example.agentweb.infra.runtime.profile;
 
 import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

@@ -133,7 +133,22 @@ class ChatExecutionPlanProviderTest {
     }
 
     @Test
-    void should_KeepClaudeCliCompatibility_When_OnlyCodexProfileExists() {
+    void should_SupportAntigravityWithoutProfile() {
+        ChatRun run = chatRun(false);
+        ChatRunExecutionContext context = context(AgentType.ANTIGRAVITY, null, false);
+        when(queryService.findExecutionContext("chat-run-1"))
+                .thenReturn(Optional.of(context));
+        when(promptBuilder.prepareDetailed(context, "question"))
+                .thenReturn(new PreparedChatRunPrompt("assembled prompt", null));
+
+        AgentExecutionPlan plan = provider.prepare(run);
+
+        assertEquals(AgentType.ANTIGRAVITY, plan.getRuntimeSelection().getAgentType());
+        assertEquals("assembled prompt", plan.getPromptPayload().getFinalPrompt());
+    }
+
+    @Test
+    void should_RejectStoredClaudeRun_When_OnlyCodexProfileExists() {
         provider = new ChatExecutionPlanProvider(
                 queryService, promptBuilder, capabilityBinding, runtimeLimits,
                 new AgentRuntimeProfileCatalog(List.of(codexProfile())), null);
@@ -142,15 +157,9 @@ class ChatExecutionPlanProviderTest {
                 AgentType.CLAUDE, null, false);
         when(queryService.findExecutionContext("chat-run-1"))
                 .thenReturn(Optional.of(context));
-        when(promptBuilder.prepareDetailed(context, "question"))
-                .thenReturn(new PreparedChatRunPrompt("assembled prompt", null));
 
-        AgentExecutionPlan plan = provider.prepare(run);
-
-        assertEquals(AgentType.CLAUDE, plan.getRuntimeSelection().getAgentType());
-        assertEquals(null, plan.getRuntimeSelection().getProfileId());
-        assertEquals(RuntimeVersionPolicy.Mode.CONFIGURED,
-                plan.getRuntimeSelection().getRuntimeVersionPolicy().getMode());
+        assertThrows(com.example.agentweb.domain.agentrun.AgentPolicyViolationException.class,
+                () -> provider.prepare(run));
     }
 
     @Test
@@ -233,9 +242,9 @@ class ChatExecutionPlanProviderTest {
     private AgentRuntimeProfile codexProfile() {
         return new AgentRuntimeProfile("codex-local", AgentType.CODEX, null, null,
                 "gpt-5.6-sol", Set.of("gpt-5.6-sol"), "high", Set.of("high"),
-                null, Set.of(AgentRuntimeSurface.CHAT, AgentRuntimeSurface.WORKBENCH),
-                Set.of(com.example.agentweb.domain.workbench.RunMode.DISCUSS_READ_ONLY,
-                        com.example.agentweb.domain.workbench.RunMode.MODIFY_WORKSPACE),
+                null, Set.of(AgentRuntimeSurface.CHAT),
+                Set.of(com.example.agentweb.domain.runtime.RunMode.DISCUSS_READ_ONLY,
+                        com.example.agentweb.domain.runtime.RunMode.MODIFY_WORKSPACE),
                 true);
     }
 

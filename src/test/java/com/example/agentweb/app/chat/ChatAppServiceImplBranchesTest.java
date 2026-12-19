@@ -3,6 +3,7 @@ package com.example.agentweb.app.chat;
 import com.example.agentweb.app.files.UploadFileStorage;
 import com.example.agentweb.app.files.UploadPicStorage;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
 import com.example.agentweb.domain.chat.SessionCache;
@@ -289,7 +290,7 @@ class ChatAppServiceImplBranchesTest {
     }
 
     private StartSessionCommand startCommand(String workingDir, String env) {
-        return new StartSessionCommand("CLAUDE", workingDir, env);
+        return new StartSessionCommand("CODEX", workingDir, env);
     }
 
     private ChatSession session(String id, String workingDir) {
@@ -298,10 +299,12 @@ class ChatAppServiceImplBranchesTest {
     }
 
     private ChatSession workbenchSession(String id) {
-        return ChatSession.createWorkbenchStage(
-                id, AgentType.CODEX, "/tmp/wd",
-                "workbench-1:stage-implementation",
-                "owner-1", "Alex", Instant.now());
+        ChatSession session = new ChatSession(
+                id, AgentType.CODEX, "/tmp/wd", Instant.now(),
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
+        return session;
     }
 
     private ChatSession sessionWithMessages(String id, String workingDir, ChatMessage... messages) {

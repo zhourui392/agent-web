@@ -4,6 +4,7 @@ import com.example.agentweb.app.chatrun.RecoveredRuntimeOutput;
 import com.example.agentweb.app.runtime.port.RuntimeHandle;
 import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.example.agentweb.infra.database.SqliteInitializer;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,6 +83,7 @@ class SqliteChatRunRuntimeOutputQueryTest {
         insert("run-shell", 2L, "tool_finished",
                 "{\"runtimeSequence\":2,\"tool\":\"shell\","
                         + "\"callId\":\"tool-1\",\"status\":\"SUCCEEDED\","
+                        + "\"durationMs\":18,"
                         + "\"outputContent\":\"Tests run: 12\\n... (已截断)\","
                         + "\"outputTruncated\":true}");
         SqliteChatRunRuntimeOutputQuery query =
@@ -96,13 +98,37 @@ class SqliteChatRunRuntimeOutputQueryTest {
         assertTrue(result.isComplete());
         String[] events = result.getContent().split("\\n");
         assertEquals(3, events.length);
+        ObjectMapper mapper = new ObjectMapper();
         assertEquals("{\"command\":\"mvn -q test\"}",
-                new com.fasterxml.jackson.databind.ObjectMapper()
-                        .readTree(events[1]).path("event").path("delta")
+                mapper.readTree(events[1]).path("event").path("delta")
                         .path("partial_json").asText());
+        var finished = mapper.readTree(events[2]);
         assertEquals("Tests run: 12\n... (已截断)",
-                new com.fasterxml.jackson.databind.ObjectMapper()
-                        .readTree(events[2]).path("tool_use_result").asText());
+                finished.path("tool_use_result").asText());
+        var toolResult = finished.path("message").path("content").path(0);
+        assertEquals("shell", toolResult.path("name").asText());
+        assertEquals("SUCCEEDED", toolResult.path("status").asText());
+        assertEquals(18, toolResult.path("durationMs").asInt());
+    }
+
+    @Test
+    void shouldPreserveOutputThatOnlyFitsWithoutOptionalToolDetails() {
+        insert("run-limit", 1L, "tool_finished",
+                "{\"runtimeSequence\":1,\"tool\":\"shell\","
+                        + "\"callId\":\"tool-1\",\"status\":\"SUCCEEDED\",\"durationMs\":18}");
+        insert("run-limit", 2L, "agent_chunk", chunkPayload(2L, "done"));
+        String previousProjection = "{\"type\":\"user\",\"message\":{\"content\":["
+                + "{\"type\":\"tool_result\",\"tool_use_id\":\"tool-1\",\"content\":\"SUCCEEDED\"}]}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"index\":0,"
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"done\"}}}";
+        SqliteChatRunRuntimeOutputQuery query = new SqliteChatRunRuntimeOutputQuery(
+                jdbc, previousProjection.getBytes(StandardCharsets.UTF_8).length);
+
+        RecoveredRuntimeOutput recovered = query.load(ChatRunId.of("run-limit"),
+                new RuntimeHandle("run-limit", "handle-limit"));
+
+        assertTrue(recovered.isComplete());
+        assertEquals(previousProjection, recovered.getContent());
     }
 
     @Test

@@ -8,7 +8,6 @@ package com.example.agentweb.app.runtime.port;
  */
 public enum AgentRuntimeSurface {
     CHAT,
-    WORKBENCH,
     SCHEDULE,
     REFINERY
 }

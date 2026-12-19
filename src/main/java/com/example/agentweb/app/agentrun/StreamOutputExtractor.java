@@ -40,7 +40,11 @@ public class StreamOutputExtractor {
     private static final String TYPE_RESULT = "result";
     private static final String TYPE_TEXT = "text";
     private static final String TYPE_STREAM_EVENT = "stream_event";
-    private static final String TYPE_TEXT_DELTA = "text_delta";
+    private static final String TYPE_USER = "user";
+    private static final String TYPE_TOOL_USE = "tool_use";
+    private static final String TYPE_MCP_TOOL_CALL = "mcp_tool_call";
+    private static final String TYPE_TOOL_RESULT = "tool_result";
+    private static final String TYPE_CONTENT_BLOCK_START = "content_block_start";
 
     public String extractPlainText(String rawOutput) {
         if (rawOutput == null || rawOutput.isEmpty()) {
@@ -50,19 +54,24 @@ public class StreamOutputExtractor {
         // 含 type=assistant 行即 Claude stream-json: stream_event 是其冗余增量片段,需跳过;
         // 不含则为 Codex 归一化输出,stream_event 才是正文唯一来源。
         boolean useStreamEvent = !containsAssistantLine(lines);
-        StringBuilder plainText = new StringBuilder();
+        StringBuilder plainText = extractState(lines, useStreamEvent).plainText;
+        return plainText.toString().trim();
+    }
+
+    private ExtractionState extractState(String[] lines, boolean useStreamEvent) {
+        ExtractionState state = new ExtractionState();
         for (String line : lines) {
             line = line.trim();
             if (line.isEmpty()) {
                 continue;
             }
             if (line.startsWith("{")) {
-                parseJsonLine(line, plainText, useStreamEvent);
+                parseJsonLine(line, state, useStreamEvent);
             } else {
-                plainText.append(line).append(LF);
+                state.plainText.append(line).append(LF);
             }
         }
-        return plainText.toString().trim();
+        return state;
     }
 
     private boolean containsAssistantLine(String[] lines) {
@@ -82,31 +91,81 @@ public class StreamOutputExtractor {
         return false;
     }
 
-    private void parseJsonLine(String line, StringBuilder plainText, boolean useStreamEvent) {
+    private void parseJsonLine(String line, ExtractionState state, boolean useStreamEvent) {
         try {
             JsonNode node = OBJECT_MAPPER.readTree(line);
             String type = node.path("type").asText("");
-
-            if (TYPE_CONTENT_BLOCK_DELTA.equals(type)) {
-                appendDelta(node, plainText);
-                return;
-            }
-            if (TYPE_STREAM_EVENT.equals(type)) {
-                if (useStreamEvent) {
-                    keepLatestStreamEvent(node, plainText);
-                }
-                return;
-            }
-            if (TYPE_ASSISTANT.equals(type)) {
-                appendAssistantText(node, plainText);
-                return;
-            }
-            if (TYPE_RESULT.equals(type)) {
-                overrideWithResultIfPresent(node, plainText);
-            }
+            dispatchJsonNode(type, node, state, useStreamEvent);
         } catch (Exception ignored) {
             // 非合法 JSON 行,跳过即可,不影响后续行处理
         }
+    }
+
+    private void dispatchJsonNode(String type, JsonNode node, ExtractionState state, boolean useStreamEvent) {
+        if (TYPE_CONTENT_BLOCK_DELTA.equals(type)) {
+            appendDelta(node, state.plainText);
+        } else if (TYPE_STREAM_EVENT.equals(type) && useStreamEvent) {
+            handleStreamEvent(node, state);
+        } else if (TYPE_USER.equals(type) && useStreamEvent) {
+            markToolResultBoundary(node, state);
+        } else if (TYPE_ASSISTANT.equals(type)) {
+            appendAssistantText(node, state.plainText);
+        } else if (TYPE_RESULT.equals(type)) {
+            overrideWithResultIfPresent(node, state.plainText);
+        }
+    }
+
+    private void handleStreamEvent(JsonNode node, ExtractionState state) {
+        JsonNode event = node.path("event");
+        String eventType = event.path("type").asText("");
+        if (TYPE_CONTENT_BLOCK_START.equals(eventType)) {
+            String blockType = event.path("content_block").path("type").asText("");
+            if (TYPE_TOOL_USE.equals(blockType) || TYPE_MCP_TOOL_CALL.equals(blockType)) {
+                state.resetOnNextStreamText = true;
+            }
+            return;
+        }
+        if (TYPE_CONTENT_BLOCK_DELTA.equals(eventType)) {
+            appendStreamTextDelta(event.path("delta"), state);
+        }
+    }
+
+    private void appendStreamTextDelta(JsonNode delta, ExtractionState state) {
+        if (!"text_delta".equals(delta.path("type").asText())) {
+            return;
+        }
+        String text = delta.path(TYPE_TEXT).asText("");
+        if (text.isEmpty()) {
+            return;
+        }
+        if (state.resetOnNextStreamText) {
+            state.plainText.setLength(0);
+            state.resetOnNextStreamText = false;
+        }
+        state.plainText.append(text);
+    }
+
+    private void markToolResultBoundary(JsonNode node, ExtractionState state) {
+        JsonNode content = node.path("message").path("content");
+        if (!content.isArray()) {
+            return;
+        }
+        for (JsonNode block : content) {
+            if (TYPE_TOOL_RESULT.equals(block.path("type").asText())) {
+                state.resetOnNextStreamText = true;
+                return;
+            }
+        }
+    }
+
+    /**
+     * 流式纯文本抽取状态。
+     *
+     * @since 2026-12-19
+     */
+    private static final class ExtractionState {
+        private final StringBuilder plainText = new StringBuilder();
+        private boolean resetOnNextStreamText;
     }
 
     private void appendDelta(JsonNode node, StringBuilder plainText) {
@@ -114,31 +173,6 @@ public class StreamOutputExtractor {
         if (delta != null && delta.has(TYPE_TEXT)) {
             plainText.append(delta.get(TYPE_TEXT).asText());
         }
-    }
-
-    /**
-     * Codex 归一化事件: {@code {"type":"stream_event","event":{"type":"content_block_delta",
-     * "delta":{"type":"text_delta","text":...}}}}。每条 stream_event 的 text_delta 是一条完整
-     * agent 消息;一个 turn 内会有多条(工具调用前的过程叙述 + 终局结论),用最新一条覆盖
-     * 累积文本,只留最后一条作结论 —— Codex 成功终局 {@code result} 行不带 {@code result}
-     * 字段、无法触发覆盖,故在此对齐 Claude "最后一轮 assistant 即结论" 的语义。
-     * {@code input_json_delta}(工具入参)与 {@code content_block_start}(tool_use)一并跳过。
-     */
-    private void keepLatestStreamEvent(JsonNode node, StringBuilder plainText) {
-        JsonNode event = node.path("event");
-        if (!TYPE_CONTENT_BLOCK_DELTA.equals(event.path("type").asText())) {
-            return;
-        }
-        JsonNode delta = event.path("delta");
-        if (!TYPE_TEXT_DELTA.equals(delta.path("type").asText())) {
-            return;
-        }
-        String text = delta.path(TYPE_TEXT).asText("");
-        if (text.isEmpty()) {
-            return;
-        }
-        plainText.setLength(0);
-        plainText.append(text);
     }
 
     private void appendAssistantText(JsonNode node, StringBuilder plainText) {

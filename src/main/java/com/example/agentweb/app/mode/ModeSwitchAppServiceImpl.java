@@ -1,6 +1,8 @@
 package com.example.agentweb.app.mode;
 
 import com.example.agentweb.config.ModeSwitchProperties;
+import com.example.agentweb.domain.agentrun.AgentOfferPolicy;
+import com.example.agentweb.domain.agentrun.AgentSurface;
 import com.example.agentweb.domain.auth.CurrentUserProvider;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
@@ -155,6 +157,7 @@ public class ModeSwitchAppServiceImpl implements ModeSwitchAppService {
         source.requireOrdinaryChat();
         // 授权：仅属主可切换；无归属老数据沿用删除权语义（任意登录用户可操作）
         source.requireDeletableBy(currentUserProvider.currentUserId());
+        AgentOfferPolicy.requireSurfaceEligible(source.getAgentType(), AgentSurface.CHAT);
         return source;
     }
 

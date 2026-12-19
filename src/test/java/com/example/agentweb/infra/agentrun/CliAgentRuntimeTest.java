@@ -1,7 +1,6 @@
 package com.example.agentweb.infra.agentrun;
 
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
-import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.app.runtime.port.ExecutionIdentity;
 import com.example.agentweb.app.runtime.port.HistoryDelivery;
 import com.example.agentweb.app.runtime.port.PromptPayload;
@@ -17,21 +16,21 @@ import com.example.agentweb.config.cli.AgentCliProperties;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.infra.cli.AntigravityCliDialect;
 import com.example.agentweb.infra.cli.CliDialect;
 import com.example.agentweb.infra.git.GitProcessEnvCustomizer;
 import com.example.agentweb.infra.runtime.AgentProcessKernel;
 import com.example.agentweb.infra.runtime.ProcessEnvironmentSanitizer;
-import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfile;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfileCatalog;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -48,38 +47,44 @@ import static org.mockito.Mockito.when;
 class CliAgentRuntimeTest {
 
     @Test
-    void should_StartClaudeWithInheritedCliLogin_When_ProfileIsAbsent() {
+    void should_StartCodexWithInheritedCliLogin_When_ProfileIsAbsent() {
         AgentProcessKernel kernel = mock(AgentProcessKernel.class);
         RuntimeHandle handle = new RuntimeHandle("chat-run-1", "handle-1");
         when(kernel.start(any(), any(), any(), any(), isNull())).thenReturn(handle);
         CliDialect dialect = mock(CliDialect.class);
-        when(dialect.type()).thenReturn(AgentType.CLAUDE);
+        when(dialect.type()).thenReturn(AgentType.CODEX);
         CliAgentRuntime runtime = new CliAgentRuntime(
                 new AgentCliProperties(), new EnvProperties(),
                 mock(GitProcessEnvCustomizer.class),
                 new ProcessEnvironmentSanitizer(), kernel,
-                new AgentRuntimeProfileCatalog(List.of(codexProfile())),
+                new AgentRuntimeProfileCatalog(List.of()),
                 List.of(dialect));
 
-        RuntimeHandle started = runtime.start(claudePlanWithoutProfile(), event -> { });
+        RuntimeHandle started = runtime.start(codexPlanWithoutProfile(), event -> { });
 
         assertSame(handle, started);
         verify(kernel).start(any(AgentExecutionPlan.class), any(RuntimeEventSink.class),
                 eq(dialect), any(AgentCliProperties.Client.class), isNull());
     }
 
-    private AgentRuntimeProfile codexProfile() {
-        return new AgentRuntimeProfile("codex-local", AgentType.CODEX, null, null,
-                "gpt-5.6-sol", Set.of("gpt-5.6-sol"), "high", Set.of("high"),
-                null, Set.of(AgentRuntimeSurface.CHAT),
-                Set.of(RunMode.DISCUSS_READ_ONLY), true);
+    @Test
+    void should_DelegateAntigravityResumeAndNormalizationToRegisteredDialect() {
+        CliAgentRuntime runtime = new CliAgentRuntime(
+                new AgentCliProperties(), new EnvProperties(),
+                mock(GitProcessEnvCustomizer.class),
+                List.of(new AntigravityCliDialect()));
+
+        String line = "{\"event\":\"init\",\"conversation_id\":\"agy-conv-1\"}";
+        assertEquals("agy-conv-1", runtime.extractResumeId(AgentType.ANTIGRAVITY, line));
+        assertTrue(runtime.normalizeChunk(AgentType.ANTIGRAVITY, line)
+                .get(0).contains("\"session_id\":\"agy-conv-1\""));
     }
 
-    private AgentExecutionPlan claudePlanWithoutProfile() {
+    private AgentExecutionPlan codexPlanWithoutProfile() {
         String prompt = "hi";
         return new AgentExecutionPlan(
                 new ExecutionIdentity("chat-run-1", "admin", "chat:session-1"),
-                new RuntimeSelection(AgentType.CLAUDE, RuntimeVersionPolicy.configured()),
+                new RuntimeSelection(AgentType.CODEX, RuntimeVersionPolicy.configured()),
                 new PromptPayload(prompt, CanonicalHashing.sha256(prompt),
                         HistoryDelivery.PROMPT_PREFIX),
                 new WorkspaceLayout("/workspace/agent-web",

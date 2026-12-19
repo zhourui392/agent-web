@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * {@link ChatSession} 的普通 Chat 与 Workbench Stage 会话不变量测试。
@@ -47,37 +46,6 @@ class ChatSessionKindTest {
     }
 
     @Test
-    void createWorkbenchStageShouldBindServerFactsAndFullOwner() {
-        ChatSession session = stageSession();
-
-        assertEquals("stage-session-1", session.getId());
-        assertEquals(AgentType.CODEX, session.getAgentType());
-        assertEquals("/workspace/product", session.getWorkingDir());
-        assertEquals(SessionKind.WORKBENCH_STAGE, session.getSessionKind());
-        assertEquals(STAGE_CONTEXT, session.getContextId());
-        assertEquals("owner-1", session.getUserId());
-        assertEquals("Alex", session.getUserName());
-        assertEquals(CREATED_AT, session.getCreatedAt());
-        assertNull(session.getRetiredAt());
-    }
-
-    @Test
-    void createWorkbenchStageShouldRejectMissingContextOrOwner() {
-        assertThrows(IllegalArgumentException.class,
-                () -> ChatSession.createWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX, "/workspace",
-                        " ", "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalArgumentException.class,
-                () -> ChatSession.createWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX, "/workspace",
-                        STAGE_CONTEXT, " ", "Alex", CREATED_AT));
-        assertThrows(IllegalArgumentException.class,
-                () -> ChatSession.createWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX, "/workspace",
-                        STAGE_CONTEXT, "owner-1", " ", CREATED_AT));
-    }
-
-    @Test
     void restoredFactsShouldKeepKindAndContextConsistent() {
         assertThrows(IllegalArgumentException.class, () -> new ChatSession(
                 "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
@@ -90,94 +58,16 @@ class ChatSessionKindTest {
     }
 
     @Test
-    void retireShouldBeWorkbenchOnlyIdempotentAndKeepFirstTime() {
-        ChatSession stage = stageSession();
-        Instant retiredAt = CREATED_AT.plusSeconds(30);
-
-        assertTrue(stage.retire(retiredAt));
-        assertFalse(stage.retire(retiredAt.plusSeconds(30)));
-        assertEquals(retiredAt, stage.getRetiredAt());
-
-        ChatSession chat = new ChatSession(
-                "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
-                new ArrayList<ChatMessage>());
-        assertThrows(IllegalStateException.class,
-                () -> chat.retire(retiredAt));
-    }
-
-    @Test
-    void retireShouldRejectTimeBeforeCreation() {
-        ChatSession stage = stageSession();
-
-        assertThrows(IllegalArgumentException.class,
-                () -> stage.retire(CREATED_AT.minusMillis(1)));
-        assertNull(stage.getRetiredAt());
-    }
-
-    @Test
-    void activeWorkbenchStageShouldValidateEveryStableFact() {
-        ChatSession stage = stageSession();
-        stage.setEnv("local");
-
-        assertDoesNotThrow(() -> requireExpectedStage(stage));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "other-session", AgentType.CODEX,
-                        "/workspace/product", "local", STAGE_CONTEXT,
-                        "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CLAUDE,
-                        "/workspace/product", "local", STAGE_CONTEXT,
-                        "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/other", "local", STAGE_CONTEXT,
-                        "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/workspace/product", "prod", STAGE_CONTEXT,
-                        "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/workspace/product", "local",
-                        "workbench-1:stage-other",
-                        "owner-1", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/workspace/product", "local", STAGE_CONTEXT,
-                        "owner-2", "Alex", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/workspace/product", "local", STAGE_CONTEXT,
-                        "owner-1", "Other", CREATED_AT));
-        assertThrows(IllegalStateException.class,
-                () -> stage.requireActiveWorkbenchStage(
-                        "stage-session-1", AgentType.CODEX,
-                        "/workspace/product", "local", STAGE_CONTEXT,
-                        "owner-1", "Alex", CREATED_AT.plusSeconds(1)));
-
-        stage.retire(CREATED_AT.plusSeconds(1));
-        assertThrows(IllegalStateException.class,
-                () -> requireExpectedStage(stage));
-    }
-
-    @Test
     void ordinaryChatGuardShouldHideActiveAndRetiredWorkbenchStages() {
         ChatSession chat = new ChatSession(
                 "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
                 new ArrayList<ChatMessage>());
         ChatSession activeStage = stageSession();
-        ChatSession retiredStage = ChatSession.createWorkbenchStage(
-                "stage-session-retired", AgentType.CODEX,
-                "/workspace/product", "workbench-1:stage-analysis",
-                "owner-1", "Alex", CREATED_AT);
-        retiredStage.retire(CREATED_AT.plusSeconds(1));
+        ChatSession retiredStage = new ChatSession(
+                "stage-session-retired", AgentType.CODEX, "/workspace/product", CREATED_AT,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-analysis", CREATED_AT.plusSeconds(1));
+        retiredStage.setUserId("owner-1");
+        retiredStage.setUserName("Alex");
 
         assertDoesNotThrow(chat::requireOrdinaryChat);
         ChatSessionNotFoundException activeError = assertThrows(
@@ -191,14 +81,12 @@ class ChatSessionKindTest {
     }
 
     private ChatSession stageSession() {
-        return ChatSession.createWorkbenchStage(
-                "stage-session-1", AgentType.CODEX, "/workspace/product",
-                STAGE_CONTEXT, "owner-1", "Alex", CREATED_AT);
+        ChatSession session = new ChatSession(
+                "stage-session-1", AgentType.CODEX, "/workspace/product", CREATED_AT,
+                null, SessionKind.WORKBENCH_STAGE, STAGE_CONTEXT, null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
+        return session;
     }
 
-    private void requireExpectedStage(ChatSession stage) {
-        stage.requireActiveWorkbenchStage(
-                "stage-session-1", AgentType.CODEX, "/workspace/product",
-                "local", STAGE_CONTEXT, "owner-1", "Alex", CREATED_AT);
-    }
 }

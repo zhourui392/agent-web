@@ -9,7 +9,7 @@ import com.example.agentweb.app.agentrun.StreamOutputExtractor;
 import com.example.agentweb.config.EnvProperties;
 import com.example.agentweb.domain.diagnosis.DiagnosisCheckpointRepository;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 import com.example.agentweb.infra.nativeagent.NativeDiagnosisAgentRuntime;
 import com.example.agentweb.infra.nativeagent.NativeDiagnosisHistoryMapper;
 import com.example.agentweb.infra.nativeagent.NativeDiagnosisTelemetry;

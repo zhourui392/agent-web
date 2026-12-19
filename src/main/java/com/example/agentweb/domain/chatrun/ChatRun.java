@@ -234,6 +234,23 @@ public final class ChatRun {
         return true;
     }
 
+    public boolean failWithResult(long resultMessageId, String code,
+                                  String publicMessage, Integer resultExitCode,
+                                  Instant now) {
+        if (resultMessageId <= 0L) {
+            throw new IllegalArgumentException("assistant message id must be positive");
+        }
+        if (status != ChatRunStatus.PENDING && status != ChatRunStatus.RUNNING
+                && status != ChatRunStatus.CANCEL_REQUESTED) {
+            throw new IllegalChatRunTransitionException(status, ChatRunStatus.FAILED);
+        }
+        if (!fail(code, publicMessage, resultExitCode, now)) {
+            return false;
+        }
+        assistantMessageId = resultMessageId;
+        return true;
+    }
+
     public boolean cancel(Integer resultExitCode, Instant now) {
         requireLifecycleTime(now);
         if (status == ChatRunStatus.CANCELLED) {

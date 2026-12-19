@@ -37,7 +37,7 @@ management:
 # Allowed roots for browsing on the host running this web service.
 # IMPORTANT: narrow this to specific workspace folders in production.
 agent:
-  default-type: CODEX    # 对话默认模型「首启种子」: DB(app_setting) 无值时回退此值; 落库后以管理后台为准。可选 CODEX/CLAUDE
+  default-type: CODEX    # 对话默认模型「首启种子」: DB(app_setting) 无值时回退此值; 落库后以管理后台为准。
   # 进程内只读诊断 Agent。使用独立变量，避免与 Codex CLI/官方 OpenAI 配置串用；默认关闭且不要求凭据。
   native:
     enabled: false
@@ -173,24 +173,18 @@ agent:
       sandbox-bypass: ${CODEX_SANDBOX_BYPASS:true}
       skip-git-check: true         # → --skip-git-repo-check
       extra-args: []               # 透传 codex exec 的额外参数
-    claude:
-      exec: ${CLAUDE_CLI_CMD:claude}
-      args:
-        - --print
-        - --output-format
-        - stream-json
-        - --verbose
-        - --include-partial-messages
-        # --permission-mode 由 ClaudeCliDialect 按 BuildContext.permissionMode 统一下发
-        # (无模式默认 acceptEdits; 模式快照可 per-run 覆盖)。勿在模板里重复配置，避免重复 flag。
-        # 不传 --model: 走 Claude CLI 自身默认模型(含 settings/环境配置)。
-        # 注意: 续聊(--resume)时 CLI 可能回退到基础版(非 1M); 若要钉死模型再加回:
-        #   - --model
-        #   - ${CLAUDE_CLI_MODEL:claude-opus-4-8[1m]}
+    antigravity:
+      exec: ${ANTIGRAVITY_CMD:agy}
+      # args 留空 → AntigravityCliDialect 走真实 agy --input-format stream-json --output-format stream-json 路径;
+      # 配模板则回退 legacy 文本路径
+      args: []
       stdin: true
-      stream-idle-timeout-seconds: ${CLAUDE_STREAM_IDLE_TIMEOUT_SECONDS:900}
-      stream-max-runtime-seconds: ${CLAUDE_STREAM_MAX_RUNTIME_SECONDS:7200}
-      max-output-bytes: ${CLAUDE_MAX_OUTPUT_BYTES:10485760}
+      stream-idle-timeout-seconds: ${ANTIGRAVITY_STREAM_IDLE_TIMEOUT_SECONDS:900}
+      stream-max-runtime-seconds: ${ANTIGRAVITY_STREAM_MAX_RUNTIME_SECONDS:7200}
+      max-output-bytes: ${ANTIGRAVITY_MAX_OUTPUT_BYTES:10485760}
+      model: ""                    # 留空使用 agy 默认模型; 需指定时设 gemini-4-neon-high 等 (agy models 查看)
+      sandbox-bypass: ${ANTIGRAVITY_SANDBOX_BYPASS:false}
+      extra-args: []               # 透传 agy 的额外参数
   envs:
     - key: test
       label: 测试环境
@@ -226,21 +220,19 @@ agent:
       - /api/metrics
       - /api/admin-users
       - /api/admin-settings
-      - /api/admin/workbenches
+      - /api/admin/sub-agents
       - /api/refinery
 
-  # Workbench 共享的可信能力 Catalog。
+  # 聊天模式的可信能力目录。
   capability:
-    rule-root: ${AGENT_CAPABILITY_RULE_ROOT:src/main/resources/capability/rules}
+    artifact-root: ${AGENT_CAPABILITY_ARTIFACT_ROOT:${agent.workbench.capability.artifact-root:${AGENT_WORKBENCH_CAPABILITY_ARTIFACT_ROOT:data/workbench/capability-artifacts}}}
     platform-skill-root: ${AGENT_CAPABILITY_SKILL_ROOT:src/main/resources/capability/skills}
     approved-user-skill-root: ${AGENT_CAPABILITY_USER_SKILL_ROOT:}
     workspace-skill-root: ${AGENT_CAPABILITY_WORKSPACE_SKILL_ROOT:}
     mcp-server-root: ${AGENT_CAPABILITY_MCP_ROOT:src/main/resources/capability/mcp-servers}
 
-  # Chat/Workbench 公共进程 Runtime。单用户本机模式继承服务进程用户的 Codex 登录态。
+  # 聊天进程 Runtime。单用户本机模式继承服务进程用户的 Codex 登录态。
   runtime:
-    # Workbench 与普通 Chat 独立迁移；开启 Workbench 不得改变 Claude/recall/resume Chat 路径。
-    workbench-enabled: ${AGENT_COMMON_RUNTIME_WORKBENCH_ENABLED:${AGENT_COMMON_RUNTIME_ENABLED:true}}
     chat-enabled: ${AGENT_COMMON_RUNTIME_CHAT_ENABLED:true}
     codex-command: ${CODEX_CMD:codex}
     sandbox-bypass: ${CODEX_SANDBOX_BYPASS:true}
@@ -254,36 +246,9 @@ agent:
     chat-timeout-seconds: ${AGENT_COMMON_RUNTIME_CHAT_TIMEOUT_SECONDS:7200}
     chat-max-output-bytes: ${AGENT_COMMON_RUNTIME_CHAT_MAX_OUTPUT_BYTES:8388608}
     recovery-max-output-bytes: ${AGENT_COMMON_RUNTIME_RECOVERY_MAX_OUTPUT_BYTES:10485760}
-
-  workbench:
-    enabled: ${AGENT_WORKBENCH_ENABLED:true}
-    create-enabled: ${AGENT_WORKBENCH_CREATE_ENABLED:true}
-    write-run-enabled: ${AGENT_WORKBENCH_WRITE_RUN_ENABLED:true}
-    delivery:
-      enabled: ${AGENT_WORKBENCH_DELIVERY_ENABLED:false}
-    run:
-      timeout-seconds: ${AGENT_WORKBENCH_RUN_TIMEOUT_SECONDS:1800}
-      max-output-bytes: ${AGENT_WORKBENCH_RUN_MAX_OUTPUT_BYTES:8388608}
-      allowed-skill-trust-sources: ${AGENT_WORKBENCH_ALLOWED_SKILL_TRUST_SOURCES:PLATFORM}
-    capability:
-      policy-version: ${AGENT_WORKBENCH_CAPABILITY_POLICY_VERSION:workbench-policy@1}
-      artifact-root: ${AGENT_WORKBENCH_CAPABILITY_ARTIFACT_ROOT:data/workbench/capability-artifacts}
-    document:
-      max-directory-entries: ${AGENT_WORKBENCH_DOCUMENT_MAX_DIRECTORY_ENTRIES:1000}
-      max-text-bytes: ${AGENT_WORKBENCH_DOCUMENT_MAX_TEXT_BYTES:2097152}
-      max-log-preview-bytes: ${AGENT_WORKBENCH_DOCUMENT_MAX_LOG_PREVIEW_BYTES:2097152}
-      max-image-bytes: ${AGENT_WORKBENCH_DOCUMENT_MAX_IMAGE_BYTES:10485760}
-      max-download-bytes: ${AGENT_WORKBENCH_DOCUMENT_MAX_DOWNLOAD_BYTES:52428800}
-    attachment:
-      # 上传正文只进入 Git 忽略的 data 子目录，不写入任何 Repository Scope。
-      storage-root: ${AGENT_WORKBENCH_ATTACHMENT_STORAGE_ROOT:data/workbench/uploads}
-      maximum-bytes: ${AGENT_WORKBENCH_ATTACHMENT_MAXIMUM_BYTES:10485760}
-      maximum-available-per-conversation: ${AGENT_WORKBENCH_ATTACHMENT_MAXIMUM_AVAILABLE:16}
-      available-ttl-seconds: ${AGENT_WORKBENCH_ATTACHMENT_TTL_SECONDS:86400}
-      # 覆盖 Runtime 超时并留出终态清理余量；终态会提前标为可清理。
-      bound-retention-seconds: ${AGENT_WORKBENCH_ATTACHMENT_BOUND_RETENTION_SECONDS:7200}
-      cleanup-batch-size: ${AGENT_WORKBENCH_ATTACHMENT_CLEANUP_BATCH_SIZE:100}
-      cleanup-delay-millis: ${AGENT_WORKBENCH_ATTACHMENT_CLEANUP_DELAY_MILLIS:60000}
+    profile-file: ${AGENT_RUNTIME_PROFILE_FILE:data/secrets.properties}
+    sub-agent-secret-file: ${AGENT_SUB_AGENT_SECRET_FILE:data/secrets.properties}
+    max-concurrent-sub-processes: ${AGENT_RUNTIME_MAX_CONCURRENT_SUB_PROCESSES:8}
 
   # issue-log 写盘通道配置
   issue-log:
@@ -309,7 +274,7 @@ agent:
       token-budget: 30000                     # 粗估 4 字符/token, 倒序保留最近消息
       score-threshold: 0.5                    # 评分低于此值的会话直接丢弃, 不入库
       persist-discarded: true                 # below-threshold 会话落 chat_rag_discarded 留痕, 供管理台"已丢弃(低分)"展示与阈值校准; 关掉则低分静默丢弃不留痕
-      model: ${REFINERY_REFINE_MODEL:}        # 评分专用模型, 空=回退 session CLI 默认模型. 注意 model 按 session 的 CLI 透传 (--model), 默认 Agent 已切 CODEX, 不能再默认填 Claude 系模型 (claude-haiku-4-5-20251001[1m] 传给 codex CLI 会评分失败); 如需廉价模型须保证与全量 session 的 CLI 兼容
+      model: ${REFINERY_REFINE_MODEL:}  # 留空使用 Codex CLI 的默认模型。
       retry:                                  # 单次评分内的即时指数退避, 专扛 CLI 中转瞬态 5xx/429 (与 poll.max-retries 的跨 tick 会话级重试正交叠加); 仅瞬态错误重试, 鉴权/超时等确定性错误立即上抛
         max-attempts: 3                       # 总尝试次数(含首次), 1=关闭重试
         initial-backoff-ms: 1000              # 首次退避
@@ -368,7 +333,7 @@ spring:
     # 各机器易变的主机路径拆到 agent-paths.yml(resources),服务端敏感配置放仓库根 data/secrets.properties。
     # 外部环境变量仍具有更高优先级；生产优先使用环境变量或 Secret Store。
     # Runtime Profile 的 endpoint/model 与可选 API Key 从 data/secrets.properties 读取；未配置 Key 的
-    # Codex / Claude Profile 继续使用本机默认 CLI 登录态，不读取或复制 ~/.codex / ~/.claude。
+    # Codex Profile 可使用本机默认 CLI 登录态。
     # 本机需要不同路径直接改那个文件(可 git update-index --skip-worktree 避免误提交)。
     # agent-paths.yml 承载文件与 worktree 的授权边界，必须存在；本地敏感配置仍为可选。
     import: "classpath:agent-paths.yml,optional:file:./data/secrets.properties"

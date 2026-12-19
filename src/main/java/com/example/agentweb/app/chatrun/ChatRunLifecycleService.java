@@ -11,7 +11,6 @@ import com.example.agentweb.domain.chatrun.ChatRunCompletionDecision;
 import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.example.agentweb.domain.chatrun.ChatRunNotFoundException;
 import com.example.agentweb.domain.chatrun.ChatRunRepository;
-import com.example.agentweb.domain.chatrun.RunOrigin;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -41,7 +40,6 @@ public class ChatRunLifecycleService {
     private final DiagnosisCheckpointRepository checkpointRepository;
     private final ChatRunEventAppender eventAppender;
     private final ChatRunTerminalFinalizer terminalFinalizer;
-    private final ChatRunStartParticipantRegistry startParticipantRegistry;
     private final Clock clock;
 
     public ChatRunLifecycleService(ChatRunRepository runRepository,
@@ -49,7 +47,6 @@ public class ChatRunLifecycleService {
                                    DiagnosisCheckpointRepository checkpointRepository,
                                    ChatRunEventAppender eventAppender,
                                    ChatRunTerminalFinalizer terminalFinalizer,
-                                   ChatRunStartParticipantRegistry startParticipantRegistry,
                                    Clock clock) {
         this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
         this.sessionRepository = Objects.requireNonNull(
@@ -59,8 +56,6 @@ public class ChatRunLifecycleService {
         this.eventAppender = Objects.requireNonNull(eventAppender, "eventAppender");
         this.terminalFinalizer = Objects.requireNonNull(
                 terminalFinalizer, "terminalFinalizer");
-        this.startParticipantRegistry = Objects.requireNonNull(
-                startParticipantRegistry, "startParticipantRegistry");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -70,14 +65,6 @@ public class ChatRunLifecycleService {
         Instant now = clock.instant();
         run.start(now);
         appendExisting(run, "run_status", statusPayload(run), now);
-        ChatRunId startedId = run.getId();
-        RunOrigin origin = run.getRunOrigin();
-        eventAppender.afterCommit(new Runnable() {
-            @Override
-            public void run() {
-                startParticipantRegistry.onStarted(startedId, origin);
-            }
-        });
     }
 
     @Transactional
@@ -196,6 +183,38 @@ public class ChatRunLifecycleService {
     }
 
     @Transactional
+    public Long completeSubAgentBatch(ChatRunId runId, String response,
+                                      boolean allSucceeded, boolean cancelled,
+                                      String publicMessage) {
+        ChatRun run = require(runId);
+        Instant now = clock.instant();
+        Long assistantMessageId = null;
+        String normalized = response == null ? "" : response.trim();
+        if (!normalized.isEmpty()) {
+            long messageId = sessionRepository.addMessageReturningId(
+                    run.getSessionId(), new ChatMessage("assistant", normalized, now));
+            assistantMessageId = Long.valueOf(messageId);
+        }
+        if (allSucceeded && assistantMessageId != null) {
+            run.succeed(assistantMessageId.longValue(), 0, now);
+        } else if (cancelled && run.getStatus()
+                == com.example.agentweb.domain.chatrun.ChatRunStatus.CANCEL_REQUESTED) {
+            run.cancel(null, now);
+        } else if (assistantMessageId != null) {
+            run.failWithResult(assistantMessageId.longValue(),
+                    "SUB_AGENT_BATCH_FAILED",
+                    publicMessage == null ? "子 agent 执行未全部完成" : publicMessage,
+                    null, now);
+        } else {
+            run.fail("SUB_AGENT_BATCH_FAILED",
+                    publicMessage == null ? "子 agent 执行未全部完成" : publicMessage,
+                    null, now);
+        }
+        terminalFinalizer.finalizeFirstTerminal(run, now);
+        return assistantMessageId;
+    }
+
+    @Transactional
     public void fail(ChatRunId runId, String failureCode, String publicMessage, Integer exitCode) {
         ChatRun run = require(runId);
         Instant now = clock.instant();
@@ -214,8 +233,10 @@ public class ChatRunLifecycleService {
     }
 
     private ChatRun require(ChatRunId runId) {
-        return runRepository.findById(runId)
+        ChatRun run = runRepository.findById(runId)
                 .orElseThrow(() -> new ChatRunNotFoundException(runId.getValue()));
+        run.requireOrdinaryChat();
+        return run;
     }
 
     private void appendExisting(ChatRun run, String eventType, String payload, Instant now) {

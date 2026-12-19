@@ -4,6 +4,7 @@ import com.example.agentweb.domain.auth.CurrentUserProvider;
 import com.example.agentweb.app.files.UploadFileStorage;
 import com.example.agentweb.app.files.UploadPicStorage;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.SessionCache;
 import com.example.agentweb.domain.chat.SessionRepository;
 import com.example.agentweb.domain.shared.AgentType;
@@ -105,7 +106,7 @@ class ChatAppServiceImplOwnershipTest {
     @Test
     @DisplayName("缓存命中 Workbench Session → 普通 Chat 视为不存在")
     void cacheHit_workbenchSession_returnsNull() {
-        ChatSession session = workbenchSession("stage-active");
+        ChatSession session = workbenchSession("stage-active", false);
         when(sessionCache.find("stage-active")).thenReturn(session);
         when(currentUserProvider.shouldFilter()).thenReturn(true);
         when(currentUserProvider.currentUserId()).thenReturn("userA");
@@ -117,8 +118,7 @@ class ChatAppServiceImplOwnershipTest {
     @Test
     @DisplayName("Repository 回源退役 Workbench Session → 不进入普通 Chat 缓存")
     void cacheMiss_retiredWorkbenchSession_returnsNullWithoutCaching() {
-        ChatSession session = workbenchSession("stage-retired");
-        session.retire(session.getCreatedAt().plusSeconds(1));
+        ChatSession session = workbenchSession("stage-retired", true);
         when(sessionRepository.findById("stage-retired")).thenReturn(session);
         when(currentUserProvider.shouldFilter()).thenReturn(true);
         when(currentUserProvider.currentUserId()).thenReturn("userA");
@@ -127,10 +127,13 @@ class ChatAppServiceImplOwnershipTest {
         verify(sessionCache, never()).save(any());
     }
 
-    private ChatSession workbenchSession(String id) {
-        return ChatSession.createWorkbenchStage(
-                id, AgentType.CODEX, "/tmp/wd",
-                "workbench-1:stage-implementation", "userA", "User A",
-                Instant.parse("2026-08-01T10:00:00Z"));
+    private ChatSession workbenchSession(String id, boolean retired) {
+        Instant createdAt = Instant.parse("2026-08-01T10:00:00Z");
+        ChatSession session = new ChatSession(
+                id, AgentType.CODEX, "/tmp/wd", createdAt,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", retired ? createdAt.plusSeconds(1) : null);
+        session.setUserId("userA");
+        session.setUserName("User A");
+        return session;
     }
 }

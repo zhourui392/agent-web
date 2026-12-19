@@ -34,29 +34,26 @@ class ChatRunTerminalFinalizerTest {
     private static final Instant TERMINAL_AT =
             Instant.parse("2026-08-01T14:00:00Z");
 
-    private ChatRunTerminalParticipantRegistry participantRegistry;
     private ChatRunRuntimeHandleStore handleStore;
     private ChatRunEventAppender eventAppender;
     private ChatRunTerminalFinalizer finalizer;
 
     @BeforeEach
     void setUp() {
-        participantRegistry = mock(ChatRunTerminalParticipantRegistry.class);
         handleStore = mock(ChatRunRuntimeHandleStore.class);
         eventAppender = mock(ChatRunEventAppender.class);
         finalizer = new ChatRunTerminalFinalizer(
-                participantRegistry, handleStore, eventAppender);
+                handleStore, eventAppender);
     }
 
     @Test
-    void terminalRunShouldFinalizeParticipantHandleAndEventInStrictOrder()
+    void terminalRunShouldDeleteHandleBeforeAppendingEvent()
             throws Exception {
         ChatRun run = failedRun();
 
         finalizer.finalizeFirstTerminal(run, TERMINAL_AT);
 
-        InOrder order = inOrder(participantRegistry, handleStore, eventAppender);
-        order.verify(participantRegistry).onFirstTerminal(run, TERMINAL_AT);
+        InOrder order = inOrder(handleStore, eventAppender);
         order.verify(handleStore).delete(run.getId());
         ArgumentCaptor<List<ChatRunEventDraft>> drafts =
                 listCaptor();
@@ -95,18 +92,6 @@ class ChatRunTerminalFinalizerTest {
         assertThrows(IllegalStateException.class,
                 () -> finalizer.finalizeFirstTerminal(run, TERMINAL_AT));
 
-        verifyNoInteractions(participantRegistry, handleStore, eventAppender);
-    }
-
-    @Test
-    void participantFailureShouldPreventHandleDeletionAndTerminalEvent() {
-        ChatRun run = failedRun();
-        doThrow(new IllegalStateException("participant failed"))
-                .when(participantRegistry).onFirstTerminal(run, TERMINAL_AT);
-
-        assertThrows(IllegalStateException.class,
-                () -> finalizer.finalizeFirstTerminal(run, TERMINAL_AT));
-
         verifyNoInteractions(handleStore, eventAppender);
     }
 
@@ -119,7 +104,6 @@ class ChatRunTerminalFinalizerTest {
         assertThrows(IllegalStateException.class,
                 () -> finalizer.finalizeFirstTerminal(run, TERMINAL_AT));
 
-        verify(participantRegistry).onFirstTerminal(run, TERMINAL_AT);
         verifyNoInteractions(eventAppender);
     }
 

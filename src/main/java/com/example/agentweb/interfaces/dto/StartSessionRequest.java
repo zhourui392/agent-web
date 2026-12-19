@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotBlank;
 @Setter
 public class StartSessionRequest {
     /**
-     * Agent type: CODEX or CLAUDE.
+     * Agent type: CODEX, ANTIGRAVITY or NATIVE.
      * 可为空: 留空时由后端 AgentTypeResolver 回退到 agent.default-type.
      */
     private String agentType;
@@ -26,7 +26,7 @@ public class StartSessionRequest {
 
     /**
      * 可为空: 绑定的模式 id, 为空表示默认模式（原纯 Chat 行为）。
-     * 绑定模式要求 agentType 解析为 CLAUDE（模式能力仅 Claude 方言支持）。
+     * 自定义模式仅用于历史会话，新建会话使用空值。
      */
     private String modeId;
 }

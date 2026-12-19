@@ -2,7 +2,7 @@ package com.example.agentweb.infra.runtime.profile;
 
 import com.example.agentweb.app.runtime.port.AgentRuntimeSurface;
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,7 +26,7 @@ class AgentRuntimeProfileFileLoaderTest {
     Path tempDir;
 
     @Test
-    void shouldLoadProfileAndKeepOptionalCliKeyAbsent() throws Exception {
+    void shouldIgnoreRetiredProfile() throws Exception {
         Path file = tempDir.resolve("secrets.properties");
         Files.writeString(file, "agent.runtime.profiles.claude.agent-type=CLAUDE\n"
                 + "agent.runtime.profiles.claude.endpoint=https://api.example\n"
@@ -41,12 +41,9 @@ class AgentRuntimeProfileFileLoaderTest {
             // Windows has no POSIX permission model.
         }
 
-        AgentRuntimeProfile profile = AgentRuntimeProfileFileLoader.load(file)
-                .select(AgentType.CLAUDE, AgentRuntimeSurface.CHAT,
-                        RunMode.DISCUSS_READ_ONLY, null, null, null);
+        AgentRuntimeProfileCatalog catalog = AgentRuntimeProfileFileLoader.load(file);
 
-        assertEquals("claude", profile.getDefaultModel());
-        assertNull(profile.getApiKey());
+        assertNull(catalog.byId("claude"));
     }
 
     @Test
@@ -55,8 +52,10 @@ class AgentRuntimeProfileFileLoaderTest {
         Files.writeString(file, "agent.runtime.profiles.codex.agent-type=CODEX\n"
                 + "agent.runtime.profiles.codex.default-model=gpt-5.6-sol\n"
                 + "agent.runtime.profiles.codex.default-reasoning-effort=high\n"
-                + "agent.runtime.profiles.codex.supported-surfaces=CHAT\n"
-                + "agent.runtime.profiles.codex.supported-run-modes=DISCUSS_READ_ONLY\n");
+                + "agent.runtime.profiles.codex.supported-surfaces=CHAT,WORKBENCH\n"
+                + "agent.runtime.profiles.codex.supported-run-modes=DISCUSS_READ_ONLY\n"
+                + "agent.runtime.profiles.retired.agent-type=CODEX\n"
+                + "agent.runtime.profiles.retired.supported-surfaces=WORKBENCH\n");
         try {
             Files.setPosixFilePermissions(file,
                     Set.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
@@ -64,10 +63,11 @@ class AgentRuntimeProfileFileLoaderTest {
             // Windows has no POSIX permission model.
         }
 
-        AgentRuntimeProfile profile = AgentRuntimeProfileFileLoader.load(file)
-                .select(AgentType.CODEX, AgentRuntimeSurface.CHAT,
+        AgentRuntimeProfileCatalog catalog = AgentRuntimeProfileFileLoader.load(file);
+        AgentRuntimeProfile profile = catalog.select(AgentType.CODEX, AgentRuntimeSurface.CHAT,
                         RunMode.DISCUSS_READ_ONLY, null, null, null);
 
+        assertNull(catalog.byId("retired"));
         assertNull(profile.getEndpoint());
         assertNull(profile.getApiKey());
         assertEquals("gpt-5.6-sol", profile.getDefaultModel());

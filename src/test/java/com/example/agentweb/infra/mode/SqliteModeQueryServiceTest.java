@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -102,6 +103,12 @@ class SqliteModeQueryServiceTest {
         assertEquals(1, modes.size());
         assertEquals("ghost", modes.get(0).ownerUserId());
         assertEquals("", modes.get(0).ownerUsername());
+    }
+
+    @Test
+    void freshDatabaseHasNoHistoricalTemplates() {
+        assertEquals(List.of(), queryService.listTemplates());
+        assertNull(queryService.findTemplateRevision("design", 1L));
     }
 
     @Test

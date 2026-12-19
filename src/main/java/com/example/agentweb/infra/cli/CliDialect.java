@@ -1,5 +1,6 @@
 package com.example.agentweb.infra.cli;
 
+import com.example.agentweb.config.cli.AgentCliProperties;
 import com.example.agentweb.domain.shared.AgentType;
 
 import java.util.List;
@@ -30,6 +31,16 @@ public interface CliDialect {
         return null;
     }
 
+    /** 将纯文本 prompt 编码为子进程 stdin 载荷；默认原样透传。 */
+    default String formatStdinInput(String prompt, AgentCliProperties.Client config) {
+        return prompt == null ? "" : prompt;
+    }
+
+    /** legacy / sync 路径写入 stdin 后是否需要补齐换行符以结束单行 NDJSON 消息。 */
+    default boolean requiresStdinTrailingNewline(AgentCliProperties.Client config) {
+        return false;
+    }
+
     /**
      * 拼装最终启动 CLI 子进程所需的命令行 token 列表。
      * <p>实现应自行处理 resume 逻辑（同位 flag 或子命令位置参数等差异）。</p>
@@ -58,7 +69,7 @@ public interface CliDialect {
 
     /**
      * 判断该 stdout 事件是否标志本轮对话结束。
-     * <p>Codex 为 {@code turn.completed} / {@code turn.failed}，Claude 为 {@code result} 事件。
+     * <p>Codex 为 {@code turn.completed} / {@code turn.failed}。
      * 一旦出现，gateway 即可立即收尾，无需再等子进程退出 —— codex 进程退出还有约 1~2s 延迟，
      * 且其在 Windows 派生的孤儿子进程会令 stdout 管道久不闭合。</p>
      * @param stdoutLine 单行 stdout

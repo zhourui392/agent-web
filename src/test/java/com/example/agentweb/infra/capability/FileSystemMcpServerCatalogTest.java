@@ -114,7 +114,8 @@ class FileSystemMcpServerCatalogTest {
                 .filter(definition -> "local-readonly-fixture".equals(definition.getId()))
                 .findFirst().orElseThrow(IllegalStateException::new);
 
-        assertEquals("CODEX", fixture.getCompatibleRuntimes().iterator().next());
+        assertTrue(fixture.getCompatibleRuntimes().contains("CODEX"));
+        assertTrue(fixture.getCompatibleRuntimes().contains("ANTIGRAVITY"));
         assertEquals(CapabilityAccess.READ, fixture.getCapabilities().get(0).getAccess());
         assertTrue(fixture.getApplicableUseCases().contains("REQUIREMENT_ANALYSIS"));
         assertEquals(1, fixture.getApplicableUseCases().size());

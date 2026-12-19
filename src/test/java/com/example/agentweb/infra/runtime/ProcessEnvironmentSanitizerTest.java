@@ -2,51 +2,58 @@ package com.example.agentweb.infra.runtime;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * {@link ProcessEnvironmentSanitizer} 子进程环境隔离测试。
+ * 子 agent 进程环境隔离测试。
  *
- * @author zhourui(V33215020)
- * @since 2026-07-22
+ * @author alex
+ * @since 2026-11-07
  */
 class ProcessEnvironmentSanitizerTest {
 
     @Test
-    void sanitize_should_keepRuntimeAndCliAuth_butRemoveServiceSecrets() {
-        ProcessBuilder processBuilder = new ProcessBuilder("agent");
-        Map<String, String> env = processBuilder.environment();
-        env.clear();
-        env.put("PATH", "/bin");
-        env.put("HOME", "/home/user");
-        env.put("CODEX_HOME", "/home/user/.codex");
-        env.put("OPENAI_API_KEY", "agent-auth");
-        env.put("FEISHU_APP_SECRET", "service-secret");
-        env.put("REFINERY_EMBED_API_KEY", "embed-secret");
-        env.put("AGENT_DB_PATH", "/secret/db");
+    void removesHostCredentialsAndUsesRunSpecificHome() {
+        Map<String, String> environment = new HashMap<String, String>();
+        environment.put("OPENAI_API_KEY", "host-value");
+        environment.put("OPENAI_BASE_URL", "https://host.example");
+        environment.put("GEMINI_API_KEY", "gemini-host-value");
+        environment.put("GOOGLE_GEMINI_BASE_URL", "https://gemini.host.example");
+        environment.put("ANTHROPIC_API_KEY", "host-value");
+        environment.put("CLAUDE_CONFIG_DIR", "/host/claude");
+        environment.put("PATH", "/bin");
+        environment.put("HOME", "/host/home");
+        environment.put("CODEX_HOME", "/host/codex");
 
-        new ProcessEnvironmentSanitizer().sanitize(processBuilder);
+        new ProcessEnvironmentSanitizer().sanitizeForSubAgent(
+                environment, "/run/home", "/run/home/.codex");
 
-        assertEquals("/bin", env.get("PATH"));
-        assertEquals("/home/user/.codex", env.get("CODEX_HOME"));
-        assertEquals("agent-auth", env.get("OPENAI_API_KEY"));
-        assertFalse(env.containsKey("FEISHU_APP_SECRET"));
-        assertFalse(env.containsKey("REFINERY_EMBED_API_KEY"));
-        assertFalse(env.containsKey("AGENT_DB_PATH"));
+        assertFalse(environment.containsKey("OPENAI_API_KEY"));
+        assertFalse(environment.containsKey("OPENAI_BASE_URL"));
+        assertFalse(environment.containsKey("GEMINI_API_KEY"));
+        assertFalse(environment.containsKey("GOOGLE_GEMINI_BASE_URL"));
+        assertFalse(environment.containsKey("ANTHROPIC_API_KEY"));
+        assertFalse(environment.containsKey("CLAUDE_CONFIG_DIR"));
+        assertEquals("/run/home", environment.get("HOME"));
+        assertEquals("/run/home/.codex", environment.get("CODEX_HOME"));
+        assertEquals("/bin", environment.get("PATH"));
     }
 
     @Test
-    void sanitize_windowsPathCasing_shouldKeepPath() {
-        ProcessBuilder processBuilder = new ProcessBuilder("agent");
-        Map<String, String> env = processBuilder.environment();
-        env.clear();
-        env.put("Path", "C:\\Program Files\\nodejs;C:\\Windows\\System32");
+    void sanitize_shouldPreserveGeminiCredentialsForMainAgent() {
+        Map<String, String> environment = new HashMap<String, String>();
+        environment.put("GEMINI_API_KEY", "g-key");
+        environment.put("GOOGLE_GEMINI_BASE_URL", "https://gemini.example");
+        environment.put("UNRELATED_SECRET", "drop-me");
 
-        new ProcessEnvironmentSanitizer().sanitize(processBuilder);
+        new ProcessEnvironmentSanitizer().sanitize(environment);
 
-        assertEquals("C:\\Program Files\\nodejs;C:\\Windows\\System32", env.get("Path"));
+        assertEquals("g-key", environment.get("GEMINI_API_KEY"));
+        assertEquals("https://gemini.example", environment.get("GOOGLE_GEMINI_BASE_URL"));
+        assertFalse(environment.containsKey("UNRELATED_SECRET"));
     }
 }

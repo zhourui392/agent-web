@@ -20,6 +20,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AgentCatalogTest {
 
     @Test
+    void retiredClaudeShouldBeHiddenAndRejectedEvenWithStaleRegistration() {
+        AgentCatalog catalog = catalogWithNative();
+
+        assertFalse(catalog.offers().stream().anyMatch(offer -> offer.getType() == AgentType.CLAUDE));
+        assertThrows(AgentPolicyViolationException.class,
+                () -> catalog.requireChatAvailable(AgentType.CLAUDE, "test"));
+        assertThrows(AgentPolicyViolationException.class,
+                () -> catalog.resolveChatSelection("CLAUDE", AgentType.CODEX, "test"));
+    }
+
+    @Test
     void nativeAvailableOnBoundEnvironment_shouldBeSelectableDiagnosisButNotDefault() {
         AgentCatalog catalog = catalogWithNative();
 
@@ -56,7 +67,7 @@ class AgentCatalogTest {
 
         AgentRuntimeUnavailableException error = assertThrows(
                 AgentRuntimeUnavailableException.class,
-                () -> catalog.resolveChatSelection("NATIVE", AgentType.CLAUDE, "prod"));
+                () -> catalog.resolveChatSelection("NATIVE", AgentType.CODEX, "prod"));
 
         assertEquals("AGENT_ENV_UNAVAILABLE", error.getCode());
     }
@@ -65,8 +76,8 @@ class AgentCatalogTest {
     void blankSelection_shouldUseOnlyDefaultEligibleAgent() {
         AgentCatalog catalog = catalogWithNative();
 
-        assertEquals(AgentType.CLAUDE,
-                catalog.resolveChatSelection("  ", AgentType.CLAUDE, "test"));
+        assertEquals(AgentType.CODEX,
+                catalog.resolveChatSelection("  ", AgentType.CODEX, "test"));
         AgentPolicyViolationException error = assertThrows(
                 AgentPolicyViolationException.class,
                 () -> catalog.resolveChatSelection(null, AgentType.NATIVE, "test"));
@@ -77,8 +88,23 @@ class AgentCatalogTest {
     void defaultEligibleTypes_shouldExcludeNative() {
         AgentCatalog catalog = catalogWithNative();
 
-        assertEquals(Arrays.asList(AgentType.CODEX, AgentType.CLAUDE),
+        assertEquals(Arrays.asList(AgentType.CODEX, AgentType.ANTIGRAVITY),
                 catalog.defaultEligibleTypes());
+    }
+
+    @Test
+    void antigravityAvailable_shouldBeSelectableGeneralAndDefaultEligible() {
+        AgentCatalog catalog = catalogWithNative();
+
+        AgentOffer offer = catalog.offer(AgentType.ANTIGRAVITY);
+
+        assertEquals("Antigravity", offer.getDisplayName());
+        assertEquals(AgentPurpose.GENERAL, offer.getPurpose());
+        assertTrue(offer.isUserSelectable());
+        assertTrue(offer.isAvailable());
+        assertTrue(offer.isDefaultEligible());
+        assertEquals(AgentType.ANTIGRAVITY,
+                catalog.resolveChatSelection("antigravity", AgentType.CODEX, "test"));
     }
 
     @Test
@@ -92,24 +118,10 @@ class AgentCatalogTest {
         assertEquals("UNKNOWN_AGENT_TYPE", error.getCode());
     }
 
-    @Test
-    void workbenchSurfaceShouldAllowAvailableCliAgentsAndRejectNative() {
-        AgentCatalog catalog = catalogWithNative();
-
-        assertEquals(AgentType.CODEX, catalog.requireAvailableForSurface(
-                AgentType.CODEX, AgentSurface.WORKBENCH, "test"));
-        assertEquals(AgentType.CLAUDE, catalog.requireAvailableForSurface(
-                AgentType.CLAUDE, AgentSurface.WORKBENCH, "test"));
-        AgentPolicyViolationException nativeFailure = assertThrows(
-                AgentPolicyViolationException.class,
-                () -> catalog.requireAvailableForSurface(
-                        AgentType.NATIVE, AgentSurface.WORKBENCH, "test"));
-        assertEquals("AGENT_SURFACE_UNAVAILABLE", nativeFailure.getCode());
-    }
-
     private AgentCatalog catalogWithNative() {
         return new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE),
                 AgentRuntimeAvailability.availableOn(
                         AgentType.NATIVE, Collections.singleton("test"))));

@@ -1,5 +1,9 @@
 # Agent Runtime 三类接入统一设计（Review 修正版）
 
+> 历史设计。Workbench 已退役，本文记录原设计与聊天共用功能的演进背景。
+
+> Claude 的运行入口已退役。此文保留原设计和迁移背景，当前运行支持见 [功能说明](features.md)。
+
 状态：Phase 0/1、Claude 公共 CLI 路径、NATIVE Profile/Handle 主链以及 Phase 3 的旧链路收口代码已完成；`AgentCliGateway` façade 和 `AgentRuntime.run(AgentRunInvocation, ...)` 已删除。应用配置的公共 Chat 开关默认值已翻转为 `true`；真实 CLI/AgentKit endpoint E2E、默认开启后的受控验收和旧 `AgentGateway` 回滚端口的最终退役仍待完成。
 
 适用范围：Chat、Local Development Workbench，以及后续复用 Agent Run 生命周期的入口。本文是可实施的首期设计，不把尚未验证的能力提前做成基础设施。

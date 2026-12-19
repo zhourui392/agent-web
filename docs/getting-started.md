@@ -4,7 +4,7 @@
 
 - Java 21 或更高版本。
 - Maven 3.6 或更高版本，并已加入 `PATH`。
-- Claude CLI / Codex CLI 中至少一个；两者可以同时配置。
+- Codex CLI。
 
 ## 使用服务脚本
 

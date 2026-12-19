@@ -2,7 +2,8 @@
 
 ## 对话与会话
 
-- **多 CLI 后端** — 支持 Claude CLI、Codex CLI（`codex exec --json`），通过 `CliDialect` 策略路由。
+- **Codex 对话** — 通过 `codex exec --json` 执行本机任务。已保存的 Claude 会话仍可查看。
+- **Antigravity 对话** — 通过未修改的官方 `agy --input-format stream-json --output-format stream-json` 执行本机任务（支持本机登录态或 Profile 级 `GEMINI_API_KEY`）。
 - **Web 化交互与实时流式** — 聊天界面直连 CLI 代理，SSE 流式推送，Codex 事件自动归一化到统一前端契约。
 - **可恢复聊天流** — 页面统一通过 `ChatRun` 后台执行，和浏览器连接解耦；支持 `Last-Event-ID` 回放、刷新恢复、断网重连、多标签页订阅和显式停止。
 - **会话管理** — 多会话隔离，每个会话绑定独立工作目录与 Agent 类型，支持 resume 续接、回退重开。
@@ -13,21 +14,9 @@
 - **只读对话分享** — 可生成公开链接免登录查看历史；分享页不能续聊、不能启动 Agent，也不暴露工作目录。
 - **定时任务** — Cron 表达式驱动定时 Agent 任务，每次触发产出一条独立会话。
 - **Git Worktree** — 按分支切换工作空间，支持嵌套工作空间布局、一键更新全部 worktree 和分支名校验。
-- **Slash Commands** — 自动扫描工作目录下 `.claude/commands`、`.claude/skills`、`.codex/skills` 的自定义命令并展开。
+- **Slash Commands** — 默认扫描工作目录下的 `.codex/skills`，并展开配置目录中的自定义命令。
 - **AgentRun 统一 Prompt 组装** — 各执行入口经 `app/agentrun/` 应用层管线装配 prompt：环境约束 → workspace 上下文 → 知识预召回 → 历史 RAG → 用户问题 → 输出格式；六段可开关、可降级、可观测，并记录 SHA-256 prompt hash。
 - **NATIVE 进程内诊断 Agent** — 用户可在普通聊天手动选择只读诊断运行时；以 AgentKit 0.2.1 普通 JAR 集成，复用 ChatRun、SQLite checkpoint 与可恢复 SSE，不启动 AgentKit CLI。
-
-## Local Development Workbench
-
-- **Dynamic Stage 模型** — `/workbench.html` 采用管理员发布的 Stage Definition；用户创建 Workbench 时选择 Stage，服务端按发布顺序冻结不可变 Stage Snapshot，后续配置变化不改写已有 Workbench。
-- **多仓 Repository Scope** — 从受信 Workspace Root 扫描 Git 仓库，由用户选择仓库集合、主仓和精确的 `READ` / `MODIFY` 边界；Scope 在 Workbench 创建后冻结。
-- **可审计能力绑定** — 每个 Run 使用不可变 Snapshot 冻结 Command、Skill、MCP、Runtime、Repository Scope、Prompt 与 Capability Binding；来源目录或 MCP 配置变化不会改写已发布 Revision。
-- **文档与附件上下文** — 只读文档 Pane 支持折叠、最大化、布局记忆和 stale/manual refresh；仓内文档引用可与浏览器上传附件联合提交，附件正文只进入 Git 忽略的受控存储。
-- **后台运行与恢复** — Run 与浏览器连接解耦，支持事件续传、显式 Stop、刷新恢复和服务重启后的状态恢复或对账。
-- **命令分类与进度跟踪** — Runtime 把 `mvn test`/`pytest`/`vitest` 归类为 TEST、`mvn package`/`npm run build` 归类为 BUILD 并产出进度事件；`MODIFY_WORKSPACE` 只授权冻结 Repository Scope 内的普通文件修改，commit、push、部署或生产写入由 Stage Rules 与 Skill 约束。
-- **Admin 安全投影** — `/admin/workbenches.html` 只提供安全裁剪后的查询、Stop 和单 Run Reconcile；管理员不能代 Owner 对话或修改 Owner 业务状态。
-
-Workbench 的页面、创建、写 Run 和公共 Runtime 通过独立开关分级发布，实际默认值以当前 [`application.yml`](../src/main/resources/application.yml) 为准。自动化和 Runtime Stub 结果不能替代真实用户、真实 Codex/Claude CLI 试点；当前模型与验收边界见 [Workbench 技术设计总览](workbench/README.md)。
 
 ## 知识精炼与召回
 
@@ -39,5 +28,5 @@ Knowledge Refinery 默认关闭：
 
 ## 平台运维
 
-- **管理台** — `/admin` 使用数据库 `ADMIN` 角色鉴权，提供使用概览、对话浏览、用户账号创建、RAG 语料维护、运行时设置，以及 Workbench 查询、Stop 和 Reconcile 运维。
+- **管理台** — `/admin` 使用数据库 `ADMIN` 角色鉴权，提供使用概览、对话浏览、用户账号创建、RAG 语料维护、运行时设置和子 Agent 管理。
 - **每用户 Git 身份** — 各用户配置自己的 Git identity 与 SCM 凭据；密码加密存储且不回显，用于交付提交归属与解析凭据链。

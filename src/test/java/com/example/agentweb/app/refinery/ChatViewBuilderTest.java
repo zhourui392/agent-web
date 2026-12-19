@@ -4,6 +4,7 @@ import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.ChatSession;
 import com.example.agentweb.domain.chat.SessionRepository;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.refinery.ConversationTurn;
 import com.example.agentweb.domain.refinery.ConversationView;
 import com.example.agentweb.domain.refinery.SourceType;
@@ -71,6 +72,18 @@ class ChatViewBuilderTest {
         ConversationView view = builder.build("sess-2").get();
 
         assertEquals("prod", view.getEnv());
+    }
+
+    @Test
+    void shouldNotSendHistoricalWorkbenchMessagesToRefinery() {
+        Instant time = Instant.parse("2026-06-02T10:00:00Z");
+        ChatSession session = new ChatSession(
+                "stage", AgentType.CODEX, "/tmp", time,
+                java.util.List.of(new ChatMessage("user", "legacy", time)),
+                SessionKind.WORKBENCH_STAGE, "stage", null);
+        when(sessionRepo.findById("stage")).thenReturn(session);
+
+        assertTrue(builder.build("stage").isEmpty());
     }
 
     @Test

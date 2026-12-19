@@ -10,12 +10,8 @@
 - 会话可见性默认按用户隔离；删除只允许会话创建者，删除他人会话返回 403；管理接口在普通会话认证后继续校验 `ADMIN` 角色。
 - 分享链接使用随机 Token，只允许查看历史；公开分享不能续聊、启动 Agent、使用 owner 的 Git 身份或凭据。
 - 用户路径经过真实路径白名单校验，拒绝符号链接逃逸；上传限制文件名、扩展名和大小，并禁止覆盖已有文件。
-- Workbench 在 Workspace Root 白名单之上冻结 Repository Scope；文档、附件引用、Run 写根和 Operation Target 再按 Scope 授权，未选择的 sibling 仓库不可写。
-- Workbench 上传附件保存在受控 Git 忽略目录，使用内容 Hash、大小/数量/TTL 上限和 `NOFOLLOW` 路径检查；附件不能通过文件路径声明伪造。
-- Workbench Runtime Snapshot 冻结能力绑定和写根；`MODIFY_WORKSPACE` 只授权冻结 Repository Scope 内的普通文件修改，commit、push、部署或生产写入由绑定的 Stage Rules 与 Skill 约束。
-- Admin Workbench 只返回安全投影，不返回消息正文、Prompt、Secret 或原始命令；管理员运维动作写入独立审计记录。
 - Markdown 使用 DOMPurify 白名单净化；响应统一发送 CSP、`nosniff`、拒绝 framing 等浏览器安全头。
-- Agent 子进程使用受控环境变量集合、超时和输出上限；Claude 不使用 `--dangerously-skip-permissions`。
+- Agent 子进程使用受控环境变量集合、超时和输出上限。
 - 用户 SCM 凭据密码通过 `GitCredentialCipher` 加密存储，响应不回显。
 - 生产环境通过 `agent.envs[].prompt` 注入只读约束。
 - Knowledge Refinery 入库前根据 `agent.refinery.privacy.redact-patterns` 对结论文本脱敏，降低 API key、JWT 和用户路径段进入向量库的风险。

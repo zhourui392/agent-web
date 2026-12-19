@@ -28,7 +28,8 @@ public class ProcessEnvironmentSanitizer {
             "XDG_CONFIG_HOME", "XDG_CACHE_HOME",
             "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
             "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
-            "CODEX_HOME", "CLAUDE_CONFIG_DIR", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"
+            "CODEX_HOME", "OPENAI_API_KEY",
+            "GEMINI_API_KEY", "GOOGLE_GEMINI_BASE_URL"
     ));
 
     public void sanitize(ProcessBuilder processBuilder) {
@@ -45,5 +46,23 @@ public class ProcessEnvironmentSanitizer {
                 iterator.remove();
             }
         }
+    }
+
+    /**
+     * 子 agent 使用独立的 CLI 配置和凭据。
+     * @param environment 子进程环境变量
+     * @param isolatedHome 子 agent 的用户目录
+     * @param codexHome 子 agent 的 Codex 配置目录
+     */
+    public void sanitizeForSubAgent(Map<String, String> environment,
+                                     String isolatedHome,
+                                     String codexHome) {
+        sanitize(environment);
+        environment.remove("OPENAI_API_KEY");
+        environment.remove("OPENAI_BASE_URL");
+        environment.remove("GEMINI_API_KEY");
+        environment.remove("GOOGLE_GEMINI_BASE_URL");
+        environment.put("HOME", isolatedHome);
+        environment.put("CODEX_HOME", codexHome);
     }
 }

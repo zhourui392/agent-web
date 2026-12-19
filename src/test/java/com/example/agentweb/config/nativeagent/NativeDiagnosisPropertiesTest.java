@@ -1,5 +1,6 @@
 package com.example.agentweb.config.nativeagent;
 
+import com.anthropic.agentkit.infrastructure.config.LlmProvider;
 import com.example.agentweb.config.EnvProperties;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.Test;
@@ -45,6 +46,14 @@ class NativeDiagnosisPropertiesTest {
         properties.setApiKey("secret");
 
         assertDoesNotThrow(() -> properties.validate(envs("test")));
+    }
+
+    @Test
+    void enabledAnthropicProviderShouldBeRejectedBeforeCreatingClient() {
+        NativeDiagnosisProperties properties = enabled();
+        properties.setProvider(LlmProvider.ANTHROPIC);
+
+        assertThrows(IllegalStateException.class, () -> properties.validate(envs("test"), false));
     }
 
     @Test

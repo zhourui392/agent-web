@@ -49,12 +49,10 @@ public final class RuntimeCapabilityMaterializer {
             PosixFilePermissions.fromString("rwx------");
     private static final Set<PosixFilePermission> FILE_PERMISSIONS =
             PosixFilePermissions.fromString("rw-------");
-    private static final String WORKBENCH_STAGE_ARTIFACT =
-            "WORKBENCH_STAGE_ARTIFACT";
     private static final String CHAT_MODE_SNAPSHOT = "CHAT_MODE_SNAPSHOT";
-    private static final String WORKBENCH_STAGE_POLICY =
-            "workbench-stage-policy@1";
+    private static final String SUB_AGENT_ARTIFACT = "SUB_AGENT_ARTIFACT";
     private static final String CHAT_MODE_POLICY = "chat-mode-policy@1";
+    private static final String SUB_AGENT_POLICY = "sub-agent-policy@1";
 
     private final SkillCatalog skillCatalog;
     private final McpServerCatalog mcpServerCatalog;
@@ -198,13 +196,13 @@ public final class RuntimeCapabilityMaterializer {
     }
 
     private static boolean isArchivedSkillSource(String source) {
-        return WORKBENCH_STAGE_ARTIFACT.equals(source)
-                || CHAT_MODE_SNAPSHOT.equals(source);
+        return CHAT_MODE_SNAPSHOT.equals(source)
+                || SUB_AGENT_ARTIFACT.equals(source);
     }
 
     private static boolean isArchivedCapabilityPolicy(String policyVersion) {
-        return WORKBENCH_STAGE_POLICY.equals(policyVersion)
-                || CHAT_MODE_POLICY.equals(policyVersion);
+        return CHAT_MODE_POLICY.equals(policyVersion)
+                || SUB_AGENT_POLICY.equals(policyVersion);
     }
 
     private SelectedMcp authorizeMcp(

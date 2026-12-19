@@ -85,16 +85,22 @@ class SqliteChatRunEventStoreTest {
         Instant old = now.minusSeconds(48L * 60L * 60L);
         insertRun("terminal", "FAILED", old);
         insertRun("active", "RUNNING", old);
+        insertRun("legacy", "FAILED", old);
+        jdbc.update("UPDATE chat_run SET run_origin='WORKBENCH', "
+                + "origin_reference='stage', execution_context_id=id WHERE id='legacy'");
         store.appendAssigned(ChatRunId.of("terminal"), new EventSequenceRange(1L, 1L),
                 Arrays.asList(new ChatRunEventDraft("terminal", "{}")), old);
         store.appendAssigned(ChatRunId.of("active"), new EventSequenceRange(1L, 1L),
                 Arrays.asList(new ChatRunEventDraft("chunk", "a")), old);
+        store.appendAssigned(ChatRunId.of("legacy"), new EventSequenceRange(1L, 1L),
+                Arrays.asList(new ChatRunEventDraft("terminal", "{}")), old);
 
         int deleted = store.deleteBefore(now.minusSeconds(24L * 60L * 60L), 5_000);
 
         assertEquals(1, deleted);
         assertEquals(0, store.findAfterThrough(ChatRunId.of("terminal"), 0L, 1L, 10).size());
         assertEquals(1, store.findAfterThrough(ChatRunId.of("active"), 0L, 1L, 10).size());
+        assertEquals(1, store.findAfterThrough(ChatRunId.of("legacy"), 0L, 1L, 10).size());
     }
 
     private void insertRun(String id, String status, Instant createdAt) {

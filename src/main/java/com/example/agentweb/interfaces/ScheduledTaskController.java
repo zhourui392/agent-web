@@ -1,7 +1,9 @@
 package com.example.agentweb.interfaces;
 
+import com.example.agentweb.app.schedule.ScheduledTaskCommand;
 import com.example.agentweb.app.schedule.ScheduledTaskService;
 import com.example.agentweb.domain.schedule.ScheduledTask;
+import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.interfaces.dto.CreateScheduledTaskRequest;
 import com.example.agentweb.interfaces.dto.RunTaskResponse;
 import com.example.agentweb.interfaces.dto.ScheduledTaskDto;
@@ -47,9 +49,10 @@ public class ScheduledTaskController {
 
     @PostMapping
     public ScheduledTaskDto createTask(@Valid @RequestBody CreateScheduledTaskRequest req) {
-        ScheduledTask task = taskService.create(
-                req.getName(), req.getCronExpr(), req.getPrompt(),
-                req.getWorkingDir());
+        ScheduledTask task = isBlank(req.getAgentType())
+                ? taskService.create(req.getName(), req.getCronExpr(), req.getPrompt(), req.getWorkingDir())
+                : taskService.create(new ScheduledTaskCommand(req.getName(), req.getCronExpr(),
+                        req.getPrompt(), req.getWorkingDir(), AgentType.parseKnown(req.getAgentType())));
         return ScheduledTaskDto.from(task);
     }
 
@@ -64,10 +67,15 @@ public class ScheduledTaskController {
 
     @PutMapping("/{id}")
     public ScheduledTaskDto updateTask(@PathVariable String id, @RequestBody UpdateScheduledTaskRequest req) {
-        ScheduledTask task = taskService.update(
-                id, req.getName(), req.getCronExpr(), req.getPrompt(),
-                req.getWorkingDir());
+        ScheduledTask task = isBlank(req.getAgentType())
+                ? taskService.update(id, req.getName(), req.getCronExpr(), req.getPrompt(), req.getWorkingDir())
+                : taskService.update(id, new ScheduledTaskCommand(req.getName(), req.getCronExpr(),
+                        req.getPrompt(), req.getWorkingDir(), AgentType.parseKnown(req.getAgentType())));
         return ScheduledTaskDto.from(task);
+    }
+
+    private boolean isBlank(String value) {
+        return value == null || value.trim().isEmpty();
     }
 
     @DeleteMapping("/{id}")

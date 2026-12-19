@@ -14,13 +14,11 @@ import java.util.List;
  * agent:
  *   slash-command:
  *     command-dirs:
- *       - .claude/commands
+ *       - commands
  *     skill-dirs:
- *       - .claude/skills
  *       - .codex/skills
  * </pre>
- * 配置缺失或为空时, 走 {@link FileSlashCommandScanner} 的内置默认值
- * (Claude + Codex 双轨默认扫描)。
+ * 配置缺失或为空时，走 {@link FileSlashCommandScanner} 的内置默认值。
  *
  * @author zhourui(V33215020)
  * @since 2026-05-14

@@ -36,19 +36,12 @@ class JsonToolInvocationEventExtractorTest {
     }
 
     @Test
-    void claudeParallelDeltas_shouldAssociateByBlockIndex() {
-        extractor.extract(AgentType.CLAUDE, start(1, "call-1", "Read"));
-        extractor.extract(AgentType.CLAUDE, start(2, "call-2", "Skill"));
-        ToolInvocationEvent.InputDelta first = (ToolInvocationEvent.InputDelta) extractor.extract(
-                AgentType.CLAUDE, delta(1, "{\\\"file_path\\\":\\\"/tmp/a\\\"}")).get(0);
-        ToolInvocationEvent.InputDelta second = (ToolInvocationEvent.InputDelta) extractor.extract(
-                AgentType.CLAUDE, delta(2, "{\\\"skill\\\":\\\"review\\\"}")).get(0);
-        assertEquals("call-1", first.getCallId());
-        assertEquals("call-2", second.getCallId());
+    void retiredProviderShouldNotProduceLiveToolEvents() {
+        assertTrue(extractor.extract(AgentType.CLAUDE, start(1, "call-1", "Read")).isEmpty());
     }
 
     @Test
-    void nativeDiagnosisStream_shouldUseClaudeCompatibleToolLifecycle() {
+    void nativeDiagnosisStream_shouldRetainToolLifecycle() {
         ToolInvocationEvent.Started started = (ToolInvocationEvent.Started) extractor.extract(
                 AgentType.NATIVE, start(3, "native-call", "log_query")).get(0);
         ToolInvocationEvent.InputDelta delta = (ToolInvocationEvent.InputDelta) extractor.extract(
@@ -79,16 +72,44 @@ class JsonToolInvocationEventExtractorTest {
         assertEquals("actual-call", delta.getCallId());
     }
 
+    @Test
+    void antigravityTools_shouldTrackCommandGenericAndDoneOnlyFastTools() {
+        ToolInvocationEvent.Started cmdStart = (ToolInvocationEvent.Started) extractor.extract(
+                AgentType.ANTIGRAVITY,
+                "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":\"ACTIVE\","
+                        + "\"step_type\":\"tool\",\"tool_name\":\"run_command\","
+                        + "\"tool_info\":{\"name\":\"run_command\","
+                        + "\"parameters\":{\"CommandLine\":\"mvn test\"}}}}").get(0);
+        ToolInvocationEvent.Completed cmdDone = (ToolInvocationEvent.Completed) extractor.extract(
+                AgentType.ANTIGRAVITY,
+                "{\"event\":\"step_update\",\"step_update\":{\"step_index\":1,\"state\":\"DONE\","
+                        + "\"step_type\":\"tool\",\"tool_name\":\"run_command\","
+                        + "\"tool_info\":{\"name\":\"run_command\",\"output\":\"ok\"}}}").get(0);
+        List<ToolInvocationEvent> fastTool = extractor.extract(
+                AgentType.ANTIGRAVITY,
+                "{\"event\":\"step_update\",\"step_update\":{\"step_index\":2,\"state\":\"DONE\","
+                        + "\"step_type\":\"tool\",\"tool_name\":\"read_file\","
+                        + "\"tool_info\":{\"id\":\"rf-2\",\"name\":\"read_file\","
+                        + "\"parameters\":{\"Path\":\"a.java\"},\"output\":\"body\"}}}");
+
+        assertEquals(ToolInvocationKind.COMMAND_EXECUTION, cmdStart.getKind());
+        assertNull(cmdStart.getToolName());
+        assertTrue(cmdStart.getInitialInputJson().contains("mvn test"));
+        assertEquals("step-1", cmdDone.getCallId());
+        assertFalse(cmdDone.isError());
+        assertEquals(2, fastTool.size());
+        assertEquals(ToolInvocationKind.TOOL_USE,
+                ((ToolInvocationEvent.Started) fastTool.get(0)).getKind());
+        assertEquals("read_file",
+                ((ToolInvocationEvent.Started) fastTool.get(0)).getToolName());
+        assertEquals("rf-2",
+                ((ToolInvocationEvent.Completed) fastTool.get(1)).getCallId());
+    }
+
     private String start(int index, String id, String name) {
         return "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\","
                 + "\"index\":" + index + ",\"content_block\":{\"type\":\"tool_use\","
                 + "\"id\":\"" + id + "\",\"name\":\"" + name + "\",\"input\":{}}}}";
-    }
-
-    private String delta(int index, String partial) {
-        return "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
-                + "\"index\":" + index + ",\"delta\":{\"type\":\"input_json_delta\","
-                + "\"partial_json\":\"" + partial + "\"}}}";
     }
 
     private String nativeDelta(int index, String callId, String partial) {

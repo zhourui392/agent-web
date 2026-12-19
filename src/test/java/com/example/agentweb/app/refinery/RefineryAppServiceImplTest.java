@@ -123,7 +123,7 @@ public class RefineryAppServiceImplTest {
         ConversationView view = ConversationView.builder()
                 .sourceId("diag-1")
                 .sourceType(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .workingDir("/w")
                 .env("prod")
                 .verdict(VerdictSignal.POSITIVE)
@@ -150,7 +150,7 @@ public class RefineryAppServiceImplTest {
         ConversationView view = ConversationView.builder()
                 .sourceId("diag-2")
                 .sourceType(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .workingDir("/w")
                 .env("prod")
                 .verdict(VerdictSignal.NONE)
@@ -173,7 +173,7 @@ public class RefineryAppServiceImplTest {
         ConversationView view = ConversationView.builder()
                 .sourceId("diag-3")
                 .sourceType(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .workingDir("/w")
                 .env("prod")
                 .verdict(VerdictSignal.NEGATIVE)
@@ -251,7 +251,7 @@ public class RefineryAppServiceImplTest {
         assertEquals(0.2, rec.getScore(), 1e-9);
         assertEquals(0.5, rec.getThreshold(), 1e-9);
         assertEquals(TtlCategory.GENERAL, rec.getTtlCategory());
-        assertEquals("CLAUDE", rec.getAgentType());
+        assertEquals("CODEX", rec.getAgentType());
         assertEquals(NOW, rec.getCreatedAt());
         assertEquals(DiscardedRefineRecord.REASON_BELOW_THRESHOLD, rec.getReason());
     }
@@ -465,7 +465,7 @@ public class RefineryAppServiceImplTest {
         return ConversationView.builder()
                 .sourceId(id)
                 .sourceType(SourceType.CHAT)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .workingDir("/w")
                 .turns(turns)
                 .build();
@@ -542,7 +542,7 @@ public class RefineryAppServiceImplTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("sess-" + id)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("标题", Arrays.asList("信号"), triggerDescription,
                         "ctx", "p", "结论"))
                 .score(0.8)

@@ -44,14 +44,14 @@ public class AdminAuthFilterTest {
     }
 
     @Test
-    public void adminWorkbenchPath_cannotBeMadePublicByConfiguration()
+    public void subAgentAdminPath_cannotBeMadePublicByConfiguration()
             throws Exception {
         AdminProperties overridden = new AdminProperties();
         overridden.setProtectedPrefixes(Collections.<String>emptyList());
         AdminAuthFilter hardenedFilter = new AdminAuthFilter(
                 userContext, overridden);
         MockHttpServletRequest req = new MockHttpServletRequest(
-                "GET", "/api/admin/workbenches/workbench-1");
+                "GET", "/api/admin/sub-agents");
         MockHttpServletResponse resp = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -74,7 +74,8 @@ public class AdminAuthFilterTest {
             "/api/metrics/overview",
             "/api/admin-users",
             "/api/admin-settings",
-            "/api/admin/workbenches/workbench-1/runs/run-1/stop",
+            "/api/admin/sub-agents",
+            "/api/admin-settings/capability-sources",
             "/api/refinery/rebuild-recent",
     })
     public void protectedPath_noCookie_returns401(String uri) throws Exception {
@@ -90,7 +91,8 @@ public class AdminAuthFilterTest {
             "/api/metrics/overview",
             "/api/admin-users",
             "/api/admin-settings",
-            "/api/admin/workbenches/workbench-1/runs/run-1/reconcile",
+            "/api/admin/sub-agents",
+            "/api/admin-settings/capability-sources",
             "/api/refinery/rebuild-recent",
     })
     public void protectedPath_normalUser_returns403(String uri) throws Exception {
@@ -108,7 +110,8 @@ public class AdminAuthFilterTest {
             "/api/metrics/overview",
             "/api/admin-users",
             "/api/admin-settings",
-            "/api/admin/workbenches/workbench-1",
+            "/api/admin/sub-agents",
+            "/api/admin-settings/capability-sources",
             "/api/refinery/rebuild-recent",
     })
     public void protectedPath_adminUser_passesThrough(String uri) throws Exception {

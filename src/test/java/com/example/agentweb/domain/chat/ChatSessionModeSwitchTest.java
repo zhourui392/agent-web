@@ -73,8 +73,11 @@ class ChatSessionModeSwitchTest {
 
     @Test
     void createSwitchedRejectsWorkbenchSource() {
-        ChatSession workbench = ChatSession.createWorkbenchStage(
-                "s1", AgentType.CLAUDE, "/tmp/wd", "ctx", "u1", "用户", Instant.now());
+        ChatSession workbench = new ChatSession(
+                "s1", AgentType.CLAUDE, "/tmp/wd", Instant.now(),
+                null, SessionKind.WORKBENCH_STAGE, "ctx", null);
+        workbench.setUserId("u1");
+        workbench.setUserName("用户");
         assertThrows(IllegalArgumentException.class, () -> ChatSession.createSwitched(
                 workbench, "s2", null, "h1", Instant.now()));
     }

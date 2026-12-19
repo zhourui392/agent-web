@@ -3,15 +3,15 @@ package com.example.agentweb.app.runtime;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
+import com.example.agentweb.domain.chatrun.ChatRunNotFoundException;
 import com.example.agentweb.domain.chatrun.ExecutionContextReference;
 import com.example.agentweb.domain.chatrun.RunOrigin;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
-import java.util.Arrays;
+import java.util.List;
 import java.util.Collections;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
@@ -25,76 +25,26 @@ class ExecutionPlanProviderRegistryTest {
     private static final Instant NOW = Instant.parse("2026-08-01T00:00:00Z");
 
     @Test
-    void shouldDispatchEachOriginToItsOnlyProvider() {
+    void preparesOrdinaryChatAndRejectsHistoricalOrigin() {
         AgentExecutionPlan chatPlan = mock(AgentExecutionPlan.class);
-        AgentExecutionPlan workbenchPlan = mock(AgentExecutionPlan.class);
-        ExecutionPlanProvider chatProvider = provider(RunOrigin.CHAT, chatPlan);
-        ExecutionPlanProvider workbenchProvider = provider(RunOrigin.WORKBENCH, workbenchPlan);
         ExecutionPlanProviderRegistry registry = new ExecutionPlanProviderRegistry(
-                Arrays.asList(workbenchProvider, chatProvider));
+                List.of(provider(RunOrigin.CHAT, chatPlan)));
 
         assertSame(chatPlan, registry.prepare(chatRun()));
-        assertSame(workbenchPlan, registry.prepare(workbenchRun()));
+        assertThrows(ChatRunNotFoundException.class, () -> registry.prepare(workbenchRun()));
     }
 
     @Test
-    void shouldRejectMissingOriginProviderAtConstruction() {
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> new ExecutionPlanProviderRegistry(Collections.singletonList(
-                        provider(RunOrigin.CHAT, mock(AgentExecutionPlan.class)))));
-
-        assertEquals("execution plan origin WORKBENCH must have exactly one provider, but found 0",
-                error.getMessage());
-    }
-
-    @Test
-    void shouldRejectDuplicateOriginProvidersAtConstruction() {
-        ExecutionPlanProvider first = provider(
+    void requiresExactlyOneChatPlanProvider() {
+        ExecutionPlanProvider chatProvider = provider(
                 RunOrigin.CHAT, mock(AgentExecutionPlan.class));
-        ExecutionPlanProvider second = provider(
-                RunOrigin.CHAT, mock(AgentExecutionPlan.class));
-        ExecutionPlanProvider workbench = provider(
-                RunOrigin.WORKBENCH, mock(AgentExecutionPlan.class));
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> new ExecutionPlanProviderRegistry(
-                        Arrays.asList(first, second, workbench)));
-
-        assertEquals("execution plan origin CHAT must have exactly one provider, but found 2",
-                error.getMessage());
-    }
-
-    @Test
-    void shouldRejectOneProviderClaimingMultipleOrigins() {
-        ExecutionPlanProvider catchAll = new ExecutionPlanProvider() {
-            @Override
-            public boolean supports(RunOrigin origin) {
-                return true;
-            }
-
-            @Override
-            public AgentExecutionPlan prepare(ChatRun run) {
-                return mock(AgentExecutionPlan.class);
-            }
-        };
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> new ExecutionPlanProviderRegistry(
-                        Collections.singletonList(catchAll)));
-
-        assertEquals("each execution plan provider must support exactly one origin, but found 2",
-                error.getMessage());
-    }
-
-    @Test
-    void shouldRejectNullProvider() {
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> new ExecutionPlanProviderRegistry(Arrays.asList(
-                        provider(RunOrigin.CHAT, mock(AgentExecutionPlan.class)),
-                        null,
-                        provider(RunOrigin.WORKBENCH, mock(AgentExecutionPlan.class)))));
-
-        assertEquals("execution plan providers must not contain null", error.getMessage());
+        assertThrows(IllegalStateException.class,
+                () -> new ExecutionPlanProviderRegistry(List.of()));
+        assertThrows(IllegalStateException.class,
+                () -> new ExecutionPlanProviderRegistry(List.of(chatProvider, chatProvider)));
+        assertThrows(IllegalStateException.class, () -> new ExecutionPlanProviderRegistry(
+                List.of(provider(RunOrigin.WORKBENCH, mock(AgentExecutionPlan.class)))));
     }
 
     private ExecutionPlanProvider provider(

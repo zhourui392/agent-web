@@ -1,6 +1,7 @@
 package com.example.agentweb.domain.chatrun;
 
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.shared.AgentType;
 import org.junit.jupiter.api.Test;
 
@@ -26,9 +27,11 @@ class RunSessionOriginPolicyTest {
         ChatSession chatSession = new ChatSession(
                 "session-1", AgentType.CODEX, "/workspace", NOW,
                 Collections.emptyList());
-        ChatSession workbenchStageSession = ChatSession.createWorkbenchStage(
-                "session-1", AgentType.CODEX, "/workspace",
-                "workbench-1:stage-implementation", "owner-1", "Alex", NOW);
+        ChatSession workbenchStageSession = new ChatSession(
+                "session-1", AgentType.CODEX, "/workspace", NOW,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        workbenchStageSession.setUserId("owner-1");
+        workbenchStageSession.setUserName("Alex");
         ChatRun chatRun = ChatRun.submit(
                 ChatRunId.of("chat-run"), "session-1", 1L, "chat-key", NOW);
         ChatRun workbenchRun = ChatRun.submit(

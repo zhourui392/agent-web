@@ -4,6 +4,7 @@ import com.example.agentweb.domain.auth.CurrentUserProvider;
 import com.example.agentweb.domain.schedule.CronExpression;
 import com.example.agentweb.domain.schedule.ScheduledTask;
 import com.example.agentweb.domain.schedule.ScheduledTaskRepository;
+import com.example.agentweb.domain.shared.AgentType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -41,7 +42,7 @@ public class SqliteScheduledTaskRepo implements ScheduledTaskRepository {
     }
 
     private static final String COLUMNS =
-            "id, name, cron_expr, prompt, working_dir, enabled, "
+            "id, name, cron_expr, prompt, working_dir, agent_type, enabled, "
                     + "created_at, updated_at, last_run_at, last_session_id, user_id";
 
     private static final RowMapper<ScheduledTask> ROW_MAPPER = new RowMapper<ScheduledTask>() {
@@ -49,7 +50,7 @@ public class SqliteScheduledTaskRepo implements ScheduledTaskRepository {
         public ScheduledTask mapRow(ResultSet rs, int rowNum) throws SQLException {
             String lastRunStr = rs.getString("last_run_at");
             Instant lastRunAt = lastRunStr != null ? Instant.parse(lastRunStr) : null;
-            return ScheduledTask.restore(
+            ScheduledTask task = ScheduledTask.restore(
                     rs.getString("id"),
                     rs.getString("name"),
                     CronExpression.parse(rs.getString("cron_expr")),
@@ -62,15 +63,25 @@ public class SqliteScheduledTaskRepo implements ScheduledTaskRepository {
                     rs.getString("last_session_id"),
                     rs.getString("user_id")
             );
+            task.restoreAgentType(parseAgentType(rs.getString("agent_type")));
+            return task;
         }
     };
+
+    private static AgentType parseAgentType(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return AgentType.CODEX;
+        }
+        return AgentType.parseKnown(raw.trim());
+    }
 
     @Override
     public void save(ScheduledTask task) {
         jdbc.update(
-                "INSERT INTO scheduled_task (id, name, cron_expr, prompt, working_dir, enabled, created_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO scheduled_task (id, name, cron_expr, prompt, working_dir, agent_type, enabled, created_at, updated_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 task.getId(), task.getName(), task.getCronExpr(), task.getPrompt(),
                 task.getWorkingDir(),
+                task.getAgentType().name(),
                 task.isEnabled() ? 1 : 0,
                 task.getCreatedAt().toString(), task.getUpdatedAt().toString(),
                 task.getUserId()
@@ -80,10 +91,11 @@ public class SqliteScheduledTaskRepo implements ScheduledTaskRepository {
     @Override
     public void update(ScheduledTask task) {
         jdbc.update(
-                "UPDATE scheduled_task SET name = ?, cron_expr = ?, prompt = ?, working_dir = ?, "
+                "UPDATE scheduled_task SET name = ?, cron_expr = ?, prompt = ?, working_dir = ?, agent_type = ?, "
                         + "enabled = ?, updated_at = ?, last_run_at = ?, last_session_id = ? WHERE id = ?",
                 task.getName(), task.getCronExpr(), task.getPrompt(),
                 task.getWorkingDir(),
+                task.getAgentType().name(),
                 task.isEnabled() ? 1 : 0,
                 task.getUpdatedAt().toString(), toStringOrNull(task.getLastRunAt()),
                 task.getLastSessionId(), task.getId()

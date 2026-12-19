@@ -136,6 +136,7 @@ class ChatControllerTest {
         when(runtimeAgentSettings.getChatDefaultAgentVersion()).thenReturn(7L);
         when(agentCatalogService.currentCatalog()).thenReturn(new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE),
                 AgentRuntimeAvailability.availableOn(
                         AgentType.NATIVE, Collections.singleton("test")))));
@@ -145,6 +146,7 @@ class ChatControllerTest {
                 .andExpect(jsonPath("$.defaultAgent").value("CODEX"))
                 .andExpect(jsonPath("$.defaultVersion").value(7))
                 .andExpect(jsonPath("$.agents.length()").value(3))
+                .andExpect(jsonPath("$.agents[1].type").value("ANTIGRAVITY"))
                 .andExpect(jsonPath("$.agents[2].type").value("NATIVE"))
                 .andExpect(jsonPath("$.agents[2].displayName").value("诊断 Agent"))
                 .andExpect(jsonPath("$.agents[2].purpose").value("DIAGNOSIS"))

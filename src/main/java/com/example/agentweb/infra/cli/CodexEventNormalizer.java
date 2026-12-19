@@ -10,7 +10,7 @@ import java.util.List;
 
 /**
  * Codex CLI {@code exec --json} 事件归一化器。
- * <p>把 codex 原始 NDJSON 事件映射成前端约定的 Claude-兼容事件契约
+ * <p>把 codex 原始 NDJSON 事件映射成前端约定的 聊天流事件契约
  * (参见 static/js/app.js 的 SSE chunk listener 与 parseStreamJson)。
  *
  * <p>核心策略 (基于 src/test/resources/codex-fixtures/ 实测):

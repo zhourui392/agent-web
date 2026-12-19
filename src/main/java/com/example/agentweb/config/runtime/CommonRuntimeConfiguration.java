@@ -1,37 +1,34 @@
 package com.example.agentweb.config.runtime;
 
-import com.example.agentweb.app.chatrun.ChatRunLauncher;
+import com.example.agentweb.app.agentrun.port.AgentRuntime;
 import com.example.agentweb.app.chatrun.ChatRunExecutor;
+import com.example.agentweb.app.chatrun.ChatRunLauncher;
 import com.example.agentweb.app.chatrun.ChatRunLifecycleService;
 import com.example.agentweb.app.chatrun.ChatRunPromptBuilder;
 import com.example.agentweb.app.chatrun.ChatRunQueryService;
 import com.example.agentweb.app.chatrun.ChatRunRuntimeLauncher;
 import com.example.agentweb.app.chatrun.ChatRunRuntimeTerminationReconciler;
 import com.example.agentweb.app.chatrun.RunOriginRoutingChatRunLauncher;
+import com.example.agentweb.app.orchestration.OrchestrationCapacityGuard;
 import com.example.agentweb.app.runtime.ChatExecutionPlanProvider;
 import com.example.agentweb.app.runtime.ExecutionPlanProvider;
 import com.example.agentweb.app.runtime.ExecutionPlanProviderRegistry;
-import com.example.agentweb.app.runtime.WorkbenchExecutionPlanProvider;
 import com.example.agentweb.app.runtime.port.AgentExecutionGateway;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeSelectionStore;
 import com.example.agentweb.app.runtime.port.RuntimeLimits;
 import com.example.agentweb.app.runtime.port.RuntimePreflightGateway;
 import com.example.agentweb.app.runtime.port.SandboxMode;
-import com.example.agentweb.app.workbench.attachment.port.UploadedConversationAttachmentStorage;
 import com.example.agentweb.domain.capability.McpServerCatalog;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.capability.SkillCatalog;
 import com.example.agentweb.domain.chatrun.ChatRunRepository;
-import com.example.agentweb.domain.chatrun.RunOrigin;
 import com.example.agentweb.domain.shared.CanonicalHashing;
-import com.example.agentweb.domain.workbench.WorkbenchRepository;
-import com.example.agentweb.domain.workbench.WorkbenchStageRunPromptPayloadRepository;
-import com.example.agentweb.domain.workbench.WorkbenchStageRunSnapshotRepository;
+import com.example.agentweb.infra.agentrun.RoutingAgentGateway;
 import com.example.agentweb.infra.runtime.AgentProcessKernel;
-import com.example.agentweb.infra.runtime.SqliteChatRunRuntimeSelectionStore;
 import com.example.agentweb.infra.runtime.CodexRuntimeCompatibilityMatrix;
 import com.example.agentweb.infra.runtime.CodexRuntimePreflightGateway;
+import com.example.agentweb.infra.runtime.FileRuntimeSecretStore;
 import com.example.agentweb.infra.runtime.RuntimeCapabilityMaterializer;
 import com.example.agentweb.infra.runtime.RuntimeCleanup;
 import com.example.agentweb.infra.runtime.RuntimeCommandFactory;
@@ -40,19 +37,17 @@ import com.example.agentweb.infra.runtime.RuntimeOutputRedactor;
 import com.example.agentweb.infra.runtime.RuntimeProcessRegistry;
 import com.example.agentweb.infra.runtime.RuntimeSecretResolver;
 import com.example.agentweb.infra.runtime.RuntimeWorkspaceMaterializer;
+import com.example.agentweb.infra.runtime.SqliteChatRunRuntimeSelectionStore;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfileCatalog;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfileFileLoader;
-import com.example.agentweb.infra.agentrun.RoutingAgentGateway;
-import com.example.agentweb.app.agentrun.port.AgentRuntime;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.env.Environment;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.nio.file.Paths;
@@ -60,10 +55,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.EnumMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 公共 Runtime 基础设施、Provider Registry 与 Chat launcher 切换的生产装配。
@@ -100,31 +95,17 @@ public class CommonRuntimeConfiguration {
 
     @Bean
     public RuntimeWorkspaceMaterializer commonRuntimeWorkspaceMaterializer(
-            CommonRuntimeProperties properties,
-            ObjectProvider<UploadedConversationAttachmentStorage>
-                    attachmentStorageProvider) {
-        UploadedConversationAttachmentStorage attachmentStorage =
-                attachmentStorageProvider.getIfAvailable();
-        boolean allowRepositoryRuntimeConfiguration =
-                properties.isRepositoryRuntimeConfigurationAllowed();
-        if (attachmentStorage == null) {
-            return new RuntimeWorkspaceMaterializer(
-                    Paths.get(properties.getTempRoot()),
-                    allowRepositoryRuntimeConfiguration);
-        }
+            CommonRuntimeProperties properties) {
         return new RuntimeWorkspaceMaterializer(
-                Paths.get(properties.getTempRoot()), attachmentStorage,
-                allowRepositoryRuntimeConfiguration);
+                Paths.get(properties.getTempRoot()),
+                properties.isRepositoryRuntimeConfigurationAllowed());
     }
 
     @Bean
-    @ConditionalOnMissingBean(RuntimeSecretResolver.class)
-    public RuntimeSecretResolver commonRuntimeSecretResolver(
-            Environment environment) {
-        return reference -> {
-            String value = environment.getProperty(reference);
-            return value == null ? null : value.toCharArray();
-        };
+    public FileRuntimeSecretStore commonRuntimeSecretResolver(
+            Environment environment, CommonRuntimeProperties properties) {
+        return new FileRuntimeSecretStore(
+                environment, Paths.get(properties.getSubAgentSecretFile()));
     }
 
     @Bean
@@ -162,17 +143,16 @@ public class CommonRuntimeConfiguration {
         return new RuntimeCleanup();
     }
 
-    @Bean(name = "commonRuntimeMonitorExecutor")
-    public ThreadPoolTaskExecutor commonRuntimeMonitorExecutor() {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(2);
-        executor.setMaxPoolSize(4);
-        executor.setQueueCapacity(256);
-        executor.setThreadNamePrefix("common-runtime-monitor-");
-        executor.setDaemon(true);
-        executor.setWaitForTasksToCompleteOnShutdown(false);
-        executor.initialize();
-        return executor;
+    @Bean(name = "commonRuntimeMonitorExecutor", destroyMethod = "shutdownNow")
+    public ExecutorService commonRuntimeMonitorExecutor() {
+        return Executors.newThreadPerTaskExecutor(
+                Thread.ofVirtual().name("common-runtime-monitor-", 1).factory());
+    }
+
+    @Bean
+    public OrchestrationCapacityGuard orchestrationCapacityGuard(
+            CommonRuntimeProperties properties) {
+        return new OrchestrationCapacityGuard(properties.getMaxConcurrentSubProcesses());
     }
 
     @Bean(destroyMethod = "close")
@@ -184,7 +164,7 @@ public class CommonRuntimeConfiguration {
             RuntimeProcessRegistry processRegistry,
             RuntimeCleanup cleanup,
             @Qualifier("commonRuntimeMonitorExecutor")
-                    ThreadPoolTaskExecutor monitorExecutor) {
+                    Executor monitorExecutor) {
         return new AgentProcessKernel(
                 commandFactory, workspaceMaterializer,
                 capabilityMaterializer, eventDecoder,
@@ -255,18 +235,6 @@ public class CommonRuntimeConfiguration {
     }
 
     @Bean
-    public WorkbenchExecutionPlanProvider workbenchExecutionPlanProvider(
-            WorkbenchStageRunSnapshotRepository snapshotRepository,
-            WorkbenchStageRunPromptPayloadRepository promptRepository,
-            WorkbenchRepository workbenchRepository,
-            AgentRuntimeProfileCatalog profileCatalog,
-            ChatRunRuntimeSelectionStore selectionStore) {
-        return new WorkbenchExecutionPlanProvider(
-                snapshotRepository, promptRepository, workbenchRepository, profileCatalog,
-                selectionStore);
-    }
-
-    @Bean
     public ExecutionPlanProviderRegistry executionPlanProviderRegistry(
             List<ExecutionPlanProvider> providers) {
         return new ExecutionPlanProviderRegistry(providers);
@@ -293,17 +261,36 @@ public class CommonRuntimeConfiguration {
             ChatRunRepository runRepository,
             ChatRunExecutor legacyLauncher,
             ChatRunRuntimeLauncher commonRuntimeLauncher,
-            CommonRuntimeProperties properties) {
-        ChatRunLauncher disabledWorkbenchLauncher = runId -> {
-            throw new IllegalStateException(
-                    "Workbench common Runtime is disabled");
-        };
-        Map<RunOrigin, ChatRunLauncher> routes =
-                new EnumMap<RunOrigin, ChatRunLauncher>(RunOrigin.class);
-        routes.put(RunOrigin.CHAT, properties.isChatEnabled()
-                ? commonRuntimeLauncher : legacyLauncher);
-        routes.put(RunOrigin.WORKBENCH, properties.isWorkbenchEnabled()
-                ? commonRuntimeLauncher : disabledWorkbenchLauncher);
-        return new RunOriginRoutingChatRunLauncher(runRepository, routes);
+            CommonRuntimeProperties properties,
+            ListableBeanFactory beanFactory) {
+        ChatRunLauncher chatLauncher = properties.isChatEnabled()
+                ? commonRuntimeLauncher : legacyLauncher;
+        ChatRunLauncher routing = new RunOriginRoutingChatRunLauncher(
+                runRepository, chatLauncher);
+        com.example.agentweb.domain.subagent.SubAgentRepository subAgentRepository =
+                beanFactory.getBeanProvider(com.example.agentweb.domain.subagent.SubAgentRepository.class)
+                        .getIfAvailable();
+        com.example.agentweb.domain.subagent.SubAgentInvocationRepository invocationRepository =
+                beanFactory.getBeanProvider(
+                                com.example.agentweb.domain.subagent.SubAgentInvocationRepository.class)
+                        .getIfAvailable();
+        com.example.agentweb.app.subagent.SubAgentExecutionPlanFactory planFactory =
+                beanFactory.getBeanProvider(
+                                com.example.agentweb.app.subagent.SubAgentExecutionPlanFactory.class)
+                        .getIfAvailable();
+        com.example.agentweb.app.subagent.SubAgentBatchRunCoordinator batchCoordinator =
+                beanFactory.getBeanProvider(
+                                com.example.agentweb.app.subagent.SubAgentBatchRunCoordinator.class)
+                        .getIfAvailable();
+        if (subAgentRepository == null || invocationRepository == null
+                || planFactory == null || batchCoordinator == null) {
+            return routing;
+        }
+        ExecutionPlanProviderRegistry registry = beanFactory.getBean(ExecutionPlanProviderRegistry.class);
+        AgentExecutionGateway executionGateway = beanFactory.getBean(AgentExecutionGateway.class);
+        Executor executor = beanFactory.getBean("agentExecutor", Executor.class);
+        return new com.example.agentweb.app.subagent.SubAgentAwareChatRunLauncher(
+                routing, runRepository, subAgentRepository, invocationRepository,
+                registry, planFactory, batchCoordinator, executionGateway, executor);
     }
 }

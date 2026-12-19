@@ -18,4 +18,5 @@ public class CreateScheduledTaskRequest {
     private String prompt;
     @NotBlank
     private String workingDir;
+    private String agentType;
 }

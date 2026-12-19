@@ -26,7 +26,7 @@ public class SlashCommandExpanderTest {
     @BeforeEach
     void setUp() throws IOException {
         tempDir = Files.createTempDirectory("slash-expand-test");
-        SlashCommandScanner scanner = new FileSlashCommandScanner();
+        SlashCommandScanner scanner = new FileSlashCommandScanner(tempDir.toString(), java.util.List.of("commands"), java.util.List.of());
         expander = new SlashCommandExpander(scanner);
     }
 
@@ -40,7 +40,7 @@ public class SlashCommandExpanderTest {
 
     @Test
     void shouldExpandCommandWithArguments() throws IOException {
-        Path commandsDir = tempDir.resolve(".claude/commands");
+        Path commandsDir = tempDir.resolve("commands");
         Files.createDirectories(commandsDir);
 
         String template = "---\nname: greet\n---\nHello $ARGUMENTS, welcome!";

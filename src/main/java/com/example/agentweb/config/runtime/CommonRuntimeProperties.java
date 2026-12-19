@@ -20,7 +20,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class CommonRuntimeProperties {
 
     private boolean chatEnabled;
-    private boolean workbenchEnabled;
     private String codexCommand = "codex";
     private boolean sandboxBypass = false;
     private boolean repositoryRuntimeConfigurationAllowed = false;
@@ -31,20 +30,31 @@ public class CommonRuntimeProperties {
     private long chatTimeoutSeconds = 7200L;
     private long chatMaxOutputBytes = 8L * 1024L * 1024L;
     private String profileFile = "data/secrets.properties";
+    private String subAgentSecretFile = "data/secrets.properties";
+    private int maxConcurrentSubProcesses = 8;
 
     @PostConstruct
     public void validate() {
-        if (isBlank(codexCommand)
-                || isBlank(tempRoot)
-                || isBlank(profileFile)
-                || isBlank(compatibilityMatrixVersion)
-                || versionProbeTimeoutSeconds < 1L
-                || versionProbeMaxBytes < 1L
-                || chatTimeoutSeconds < 1L
-                || chatMaxOutputBytes < 1L) {
+        if (hasBlankRequiredPath() || hasInvalidLimits()) {
             throw new IllegalStateException(
                     "Invalid common Runtime configuration");
         }
+    }
+
+    private boolean hasBlankRequiredPath() {
+        return isBlank(codexCommand)
+                || isBlank(tempRoot)
+                || isBlank(profileFile)
+                || isBlank(subAgentSecretFile)
+                || isBlank(compatibilityMatrixVersion);
+    }
+
+    private boolean hasInvalidLimits() {
+        return versionProbeTimeoutSeconds < 1L
+                || versionProbeMaxBytes < 1L
+                || chatTimeoutSeconds < 1L
+                || chatMaxOutputBytes < 1L
+                || maxConcurrentSubProcesses < 1;
     }
 
     private boolean isBlank(String value) {

@@ -2,6 +2,8 @@ package com.example.agentweb.infra.runtime;
 
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.SandboxMode;
+import com.example.agentweb.app.runtime.port.SubAgentBinding;
+import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import org.junit.jupiter.api.Test;
 import com.example.agentweb.support.RealTempDir;
 
@@ -104,6 +106,62 @@ class RuntimeCommandFactoryTest {
         assertThrows(UnsupportedOperationException.class, () -> tokens.add("unsafe"));
         assertThrows(IllegalArgumentException.class,
                 () -> new RuntimeCommandFactory("codex\nmalicious"));
+    }
+
+    @Test
+    void subAgentCommandUsesYoloExactContextInstructionsAndHookTrust() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-sub-agent"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-parent", primary, Collections.singletonList(primary));
+        SubAgentBinding binding = new SubAgentBinding(
+                "agent-1", 1, "a".repeat(64), "sub-agent-secret:TEST",
+                128000, "Review changes and report risks.",
+                Arrays.asList(new SubAgentHookDefinition(
+                        "guard", "PreToolUse", "Bash", 30, "exit 0")));
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-sub-agent"))
+                        .materialize(plan);
+
+        List<String> tokens = new RuntimeCommandFactory("codex").create(plan, workspace);
+
+        assertOrdered(tokens, "--dangerously-bypass-approvals-and-sandbox",
+                "exec", "--dangerously-bypass-hook-trust");
+        assertFalse(tokens.contains("--sandbox"));
+        assertOption(tokens, "-c", "skills.bundled.enabled=false");
+        assertOption(tokens, "-c", "model_context_window=128000");
+        assertOption(tokens, "-c",
+                "developer_instructions=\"Review changes and report risks.\"");
+        assertEquals("-", tokens.get(tokens.size() - 1));
+    }
+
+    @Test
+    void subAgentCommandDisablesRepositorySkillsOutsidePublishedSelection() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-skills"));
+        Path repositorySkill = Files.createDirectories(
+                primary.resolve(".agents/skills/repository-only"));
+        Path skillFile = repositorySkill.resolve("SKILL.md");
+        Files.writeString(skillFile, "# Repository skill\n");
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-parent-skills", primary, Collections.singletonList(primary));
+        SubAgentBinding binding = new SubAgentBinding(
+                "agent-2", 1, "b".repeat(64), "sub-agent-secret:TEST",
+                null, "", Collections.emptyList());
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-sub-agent-skills"))
+                        .materialize(plan);
+
+        List<String> tokens = new RuntimeCommandFactory("codex").create(plan, workspace);
+
+        assertOption(tokens, "-c", "skills.config=[{path=\""
+                + skillFile.toAbsolutePath().normalize() + "\",enabled=false}]");
     }
 
     private void assertOrdered(List<String> tokens, String... expected) {

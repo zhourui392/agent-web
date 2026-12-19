@@ -30,7 +30,7 @@ class RuntimeAgentSettingsTest {
     void setUp() {
         repo = mock(AppSettingRepository.class);
         chatDefaults = new AgentDefaultProperties();
-        chatDefaults.setDefaultType(AgentType.CLAUDE);
+        chatDefaults.setDefaultType(AgentType.CODEX);
         // 默认 repo 全空
         when(repo.get(org.mockito.ArgumentMatchers.anyString())).thenReturn(Optional.empty());
     }
@@ -40,9 +40,16 @@ class RuntimeAgentSettingsTest {
     }
 
     @Test
+    void retiredClaudeDefaultShouldFallBackToCodex() {
+        when(repo.get(RuntimeAgentSettings.KEY_CHAT_AGENT)).thenReturn(Optional.of("CLAUDE"));
+
+        assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());
+    }
+
+    @Test
     void getters_dbEmpty_shouldFallbackToYmlSeeds() {
         RuntimeAgentSettings s = newSettings();
-        assertEquals(AgentType.CLAUDE, s.getChatDefaultAgent());
+        assertEquals(AgentType.CODEX, s.getChatDefaultAgent());
         assertEquals(0L, s.getChatDefaultAgentVersion());
     }
 
@@ -50,7 +57,7 @@ class RuntimeAgentSettingsTest {
     void getters_nullSeed_shouldFallbackToHardDefault() {
         chatDefaults.setDefaultType(null);
 
-        assertEquals(AgentType.CLAUDE, newSettings().getChatDefaultAgent());
+        assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());
     }
 
     @Test
@@ -62,20 +69,20 @@ class RuntimeAgentSettingsTest {
     @Test
     void getChatDefaultAgent_removedCursor_shouldFallbackToSeed() {
         when(repo.get(RuntimeAgentSettings.KEY_CHAT_AGENT)).thenReturn(Optional.of("CURSOR"));
-        assertEquals(AgentType.CLAUDE, newSettings().getChatDefaultAgent());
+        assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());
     }
 
     @Test
     void getChatDefaultAgent_dbGarbage_shouldFallbackToSeed() {
         when(repo.get(RuntimeAgentSettings.KEY_CHAT_AGENT)).thenReturn(Optional.of("gemini"));
-        assertEquals(AgentType.CLAUDE, newSettings().getChatDefaultAgent());
+        assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());
     }
 
     @Test
     void getChatDefaultAgent_nativeValue_shouldFallbackBecauseNativeIsNotDefaultEligible() {
         when(repo.get(RuntimeAgentSettings.KEY_CHAT_AGENT)).thenReturn(Optional.of("NATIVE"));
 
-        assertEquals(AgentType.CLAUDE, newSettings().getChatDefaultAgent());
+        assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());
     }
 
     @Test

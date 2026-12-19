@@ -29,7 +29,7 @@ public class SpringAgentRuntimeRegistry implements AgentRuntimeRegistry {
     public List<AgentRuntimeAvailability> availability() {
         List<AgentRuntimeAvailability> result = new ArrayList<AgentRuntimeAvailability>();
         result.add(AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX));
-        result.add(AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE));
+        result.add(AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY));
         nativeRegistration.filter(registration ->
                 !registration.operationalEnvironments().isEmpty()).ifPresent(registration ->
                 result.add(AgentRuntimeAvailability.availableOn(

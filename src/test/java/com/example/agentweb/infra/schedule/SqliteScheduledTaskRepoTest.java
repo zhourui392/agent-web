@@ -50,6 +50,7 @@ public class SqliteScheduledTaskRepoTest {
                         + "cron_expr TEXT NOT NULL,"
                         + "prompt TEXT NOT NULL,"
                         + "working_dir TEXT NOT NULL,"
+                        + "agent_type TEXT NOT NULL DEFAULT 'CODEX',"
                         + "enabled INTEGER NOT NULL DEFAULT 1,"
                         + "created_at TEXT NOT NULL,"
                         + "updated_at TEXT NOT NULL,"

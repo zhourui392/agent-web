@@ -1,8 +1,5 @@
 package com.example.agentweb.infra.workspace;
 
-import com.example.agentweb.app.workbench.port.WorkspaceHandoffGuard;
-import com.example.agentweb.domain.workspace.RepositoryScope;
-import com.example.agentweb.domain.workspace.ResolvedRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -14,13 +11,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 /**
- * 在主仓库 .gitignore 中追加 Workbench 自有产物条目，best-effort 不阻断创建。
+ * 在主仓库 .gitignore 中追加 聊天模式交接文件条目，best-effort 不阻断创建。
  *
  * @author alex
  * @since 2026-08-06
  */
 @Component
-public class FileSystemWorkspaceHandoffGuard implements WorkspaceHandoffGuard {
+public class FileSystemWorkspaceHandoffGuard {
 
     private static final Logger log = LoggerFactory.getLogger(
             FileSystemWorkspaceHandoffGuard.class);
@@ -29,24 +26,8 @@ public class FileSystemWorkspaceHandoffGuard implements WorkspaceHandoffGuard {
     private static final String WORKTREE_IGNORE_ENTRY = ".worktrees/";
     private static final String GITIGNORE_FILE = ".gitignore";
     private static final String APPEND_HEADER =
-            "\n# agent-web workbench artifacts\n";
+            "\n# agent-web artifacts\n";
 
-    @Override
-    public void ensureHandoffIgnored(RepositoryScope scope) {
-        if (scope == null) {
-            return;
-        }
-        ResolvedRepository primary = scope.primaryRepository();
-        if (primary == null) {
-            return;
-        }
-        ensureHandoffIgnored(Path.of(primary.getRepositoryRoot()));
-    }
-
-    /**
-     * 按目录直接保障（统一入口的 Chat 会话无 RepositoryScope，直接传工作目录）。
-     * best-effort：失败仅告警，不阻断交接导出。
-     */
     public void ensureHandoffIgnored(Path workingDir) {
         if (workingDir == null) {
             return;
@@ -55,7 +36,7 @@ public class FileSystemWorkspaceHandoffGuard implements WorkspaceHandoffGuard {
         try {
             ensureEntries(gitignore);
         } catch (IOException failure) {
-            log.warn("workbench-handoff-gitignore-failed repoRoot={} reason={}",
+            log.warn("handoff-gitignore-failed repoRoot={} reason={}",
                     workingDir, failure.getMessage());
         }
     }

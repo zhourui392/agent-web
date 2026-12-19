@@ -1,7 +1,7 @@
 package com.example.agentweb.app.runtime.port;
 
 import com.example.agentweb.domain.shared.AgentType;
-import com.example.agentweb.domain.workbench.RuntimeSelectionCanonical;
+import com.example.agentweb.domain.runtime.RuntimeSelectionCanonical;
 import lombok.Getter;
 
 import java.util.Objects;

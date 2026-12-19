@@ -71,51 +71,6 @@ class AgentExecutionPlanTest {
     }
 
     @Test
-    void attachmentsMustRemainUniqueBoundedAndInsideReadableRoots() {
-        RuntimeAttachmentExpectation expected = attachment(
-                "/workspace/service-a", "docs/design.md");
-        RuntimeAttachmentExpectation duplicate = attachment(
-                "/workspace/service-a", "docs/design.md");
-        RuntimeAttachmentExpectation unreadable = attachment(
-                "/workspace/service-b", "docs/design.md");
-
-        assertThrows(IllegalArgumentException.class,
-                () -> planWithAttachments(Collections.singletonList(unreadable)));
-        assertThrows(IllegalArgumentException.class,
-                () -> planWithAttachments(Arrays.asList(expected, duplicate)));
-        assertThrows(IllegalArgumentException.class,
-                () -> planWithAttachments(Collections.nCopies(9, expected)));
-    }
-
-    @Test
-    void uploadedAttachmentsDoNotPretendToBeReadableRepositoryRoots() {
-        RuntimeAttachmentExpectation uploaded = uploadedAttachment("attachment-1");
-
-        AgentExecutionPlan plan = planWithAttachments(
-                Collections.singletonList(uploaded));
-
-        assertSame(uploaded, plan.getAttachmentExpectations().get(0));
-        assertThrows(IllegalArgumentException.class,
-                () -> planWithAttachments(Arrays.asList(
-                        uploaded, uploadedAttachment("attachment-1"))));
-    }
-
-    @Test
-    void attachmentsAreDefensivelyCopiedAndImmutable() {
-        ArrayList<RuntimeAttachmentExpectation> attachments =
-                new ArrayList<RuntimeAttachmentExpectation>();
-        attachments.add(attachment(
-                "/workspace/service-a", "docs/design.md"));
-
-        AgentExecutionPlan plan = planWithAttachments(attachments);
-        attachments.clear();
-
-        assertEquals(1, plan.getAttachmentExpectations().size());
-        assertThrows(UnsupportedOperationException.class,
-                () -> plan.getAttachmentExpectations().clear());
-    }
-
-    @Test
     void readOnlySandboxRejectsWritableRoots() {
         assertThrows(IllegalArgumentException.class,
                 () -> new WorkspaceLayout("/workspace/service-a",
@@ -242,32 +197,6 @@ class AgentExecutionPlanTest {
                         Collections.<String>emptyList(), SandboxMode.READ_ONLY),
                 capabilityBinding(),
                 new RuntimeLimits(Duration.ofSeconds(30), 1024));
-    }
-
-    private static AgentExecutionPlan planWithAttachments(
-            List<RuntimeAttachmentExpectation> attachments) {
-        AgentExecutionPlan base = plan();
-        return new AgentExecutionPlan(
-                base.getExecutionIdentity(), base.getRuntimeSelection(),
-                base.getPromptPayload(), base.getWorkspaceLayout(),
-                base.getCapabilityBinding(), base.getRuntimeLimits(),
-                attachments);
-    }
-
-    private static RuntimeAttachmentExpectation attachment(
-            String repositoryRoot, String relativePath) {
-        return new RuntimeAttachmentExpectation(
-                "repository", repositoryRoot, relativePath,
-                CanonicalHashing.sha256("approved"), 8L);
-    }
-
-    private static RuntimeAttachmentExpectation uploadedAttachment(
-            String attachmentId) {
-        return RuntimeAttachmentExpectation.uploadedConversation(
-                attachmentId,
-                CanonicalHashing.sha256("storage-" + attachmentId),
-                "attachment-1234567890abcdefabcd.md",
-                CanonicalHashing.sha256("approved"), 8L);
     }
 
     private static ResolvedCapabilityBinding capabilityBinding() {

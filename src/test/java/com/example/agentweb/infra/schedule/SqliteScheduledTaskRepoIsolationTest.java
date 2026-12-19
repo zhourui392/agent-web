@@ -58,7 +58,7 @@ public class SqliteScheduledTaskRepoIsolationTest {
         jdbc = new JdbcTemplate(ds);
         jdbc.execute("CREATE TABLE scheduled_task ("
                 + "id TEXT PRIMARY KEY, name TEXT NOT NULL, cron_expr TEXT NOT NULL, "
-                + "prompt TEXT NOT NULL, working_dir TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, "
+                + "prompt TEXT NOT NULL, working_dir TEXT NOT NULL, agent_type TEXT NOT NULL DEFAULT 'CODEX', enabled INTEGER NOT NULL DEFAULT 1, "
                 + "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, last_run_at TEXT, "
                 + "last_session_id TEXT, user_id TEXT)");
         userContext = new StubUserContext();

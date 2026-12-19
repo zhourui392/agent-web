@@ -145,4 +145,33 @@ public class StreamOutputExtractorTest {
 
         assertEquals("Codex 任务失败", extractor.extractPlainText(codexStream));
     }
+
+    @Test
+    void extractPlainText_concatenates_consecutive_stream_event_text_deltas_without_tool() {
+        String stream = "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\" \"}}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"world!\"}}}";
+
+        assertEquals("Hello world!", extractor.extractPlainText(stream));
+    }
+
+    @Test
+    void extractPlainText_resets_after_tool_and_concatenates_final_stream_event_deltas() {
+        String stream = "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"先查\"}}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"日志\"}}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_start\","
+                + "\"content_block\":{\"type\":\"tool_use\",\"id\":\"call-1\",\"name\":\"run_command\"}}}\n"
+                + "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call-1\",\"content\":\"ok\"}]}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"诊断\"}}}\n"
+                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
+                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"完成。\"}}}";
+
+        assertEquals("诊断完成。", extractor.extractPlainText(stream));
+    }
 }

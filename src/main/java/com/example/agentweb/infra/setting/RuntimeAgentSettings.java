@@ -27,7 +27,7 @@ import java.util.Optional;
 public class RuntimeAgentSettings implements ChatAgentDefaults {
 
     /** 任何上游均缺失/非法时的最终兜底,与前端硬编码默认对齐。 */
-    private static final AgentType HARD_DEFAULT = AgentType.CLAUDE;
+    private static final AgentType HARD_DEFAULT = AgentType.CODEX;
 
     static final String KEY_CHAT_AGENT = "chat.default-agent";
     static final String KEY_CHAT_AGENT_VERSION = "chat.default-agent.version";

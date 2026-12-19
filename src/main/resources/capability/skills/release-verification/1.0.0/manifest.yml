@@ -9,7 +9,7 @@ entry: SKILL.md
 resources: []
 dependencies: []
 conflicts: []
-runtimes: [CODEX, CLAUDE]
+runtimes: [CODEX, ANTIGRAVITY]
 trustSource: PLATFORM
 capabilities:
   - kind: FILE

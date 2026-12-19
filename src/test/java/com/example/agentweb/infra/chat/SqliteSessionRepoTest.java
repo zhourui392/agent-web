@@ -145,18 +145,19 @@ public class SqliteSessionRepoTest {
     public void saveSession_shouldRoundTripAndRetireDynamicStageConversation() {
         Instant createdAt = Instant.parse("2026-08-05T10:00:00Z");
         Instant retiredAt = createdAt.plusSeconds(60);
-        ChatSession active = ChatSession.createWorkbenchStage(
-                "stage-session-1", AgentType.CODEX, "/workspace/product",
-                "workbench-1:stage-implementation", "owner-1", "Alex",
-                createdAt);
+        ChatSession active = new ChatSession(
+                "stage-session-1", AgentType.CODEX, "/workspace/product", createdAt,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        active.setUserId("owner-1");
+        active.setUserName("Alex");
         repo.saveSession(active);
 
         ChatSession persisted = repo.findById("stage-session-1");
         assertEquals(SessionKind.WORKBENCH_STAGE, persisted.getSessionKind());
         assertEquals("workbench-1:stage-implementation",
                 persisted.getContextId());
-        persisted.retire(retiredAt);
-        repo.saveSession(persisted);
+        jdbc.update("UPDATE chat_session SET retired_at=? WHERE id=?",
+                retiredAt.toString(), persisted.getId());
 
         ChatSession reloaded = repo.findById("stage-session-1");
         assertEquals(SessionKind.WORKBENCH_STAGE, reloaded.getSessionKind());
@@ -166,17 +167,18 @@ public class SqliteSessionRepoTest {
     @Test
     public void saveSession_shouldNotUpdateImmutableFactsOrRetirementForMismatchedDuplicateId() {
         Instant createdAt = Instant.parse("2026-08-01T10:00:00Z");
-        ChatSession original = ChatSession.createWorkbenchStage(
-                "stage-session-1", AgentType.CODEX, "/workspace/product",
-                "workbench-1:stage-implementation",
-                "owner-1", "Alex", createdAt);
+        ChatSession original = new ChatSession(
+                "stage-session-1", AgentType.CODEX, "/workspace/product", createdAt,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", null);
+        original.setUserId("owner-1");
+        original.setUserName("Alex");
         repo.saveSession(original);
 
-        ChatSession collision = ChatSession.createWorkbenchStage(
-                "stage-session-1", AgentType.CLAUDE, "/workspace/other",
-                "workbench-2:stage-design", "owner-2", "Bob",
-                createdAt.plusSeconds(1));
-        collision.retire(createdAt.plusSeconds(2));
+        ChatSession collision = new ChatSession(
+                "stage-session-1", AgentType.CLAUDE, "/workspace/other", createdAt.plusSeconds(1),
+                null, SessionKind.WORKBENCH_STAGE, "workbench-2:stage-design", createdAt.plusSeconds(2));
+        collision.setUserId("owner-2");
+        collision.setUserName("Bob");
 
         assertThrows(IllegalStateException.class, () -> repo.saveSession(collision));
 
@@ -612,7 +614,7 @@ public class SqliteSessionRepoTest {
     @Test
     public void findIdsWithLastMessageAfter_should_include_boundary_equal_ascending_order_excluding_earlier_sessions() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
-        repo.saveSession(new ChatSession("sess-old", AgentType.CLAUDE, "/w", t.minusSeconds(3600), null));
+        repo.saveSession(new ChatSession("sess-old-stage", AgentType.CODEX, "/w", t, null, SessionKind.WORKBENCH_STAGE, "stage", null));
         repo.saveSession(new ChatSession("sess-at", AgentType.CLAUDE, "/w", t, null));
         repo.saveSession(new ChatSession("sess-future", AgentType.CLAUDE, "/w", t.plusSeconds(60), null));
         repo.saveSession(new ChatSession("sess-new", AgentType.CLAUDE, "/w", t.plusSeconds(600), null));

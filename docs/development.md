@@ -7,15 +7,15 @@
 ```text
 src/main/java/com/example/agentweb/
 ├── interfaces/   REST Controller + DTO（Chat / Fs / Auth / Share / Worktree / ScheduledTask /
-│                 GitConfig / Metrics / RecallMetrics / Refinery* / Workbench / Admin*）
+│                 GitConfig / Metrics / RecallMetrics / Refinery* / Admin*）
 ├── app/          应用编排（无业务逻辑）：chat、schedule、agentrun、chatrun、git、metrics、
-│                 refinery、workbench、runtime、files；外部能力端口位于相应子域的 port 或边界包
+│                 refinery、runtime、files；外部能力端口位于相应子域的 port 或边界包
 ├── domain/       聚合根、值对象、领域服务和写侧仓储端口：chat、git、refinery、
-│                 issuelog、auth、schedule、slashcommand、worktree、workbench、workspace、
+│                 issuelog、auth、schedule、slashcommand、worktree、workspace、
 │                 capability、runtime、shared
 ├── infra/        CLI 方言与进程、SQLite、auth、git、schedule、log、metrics、refinery、
-│                 issuelog、workbench、workspace、capability、runtime、chat、files 等外部适配
-└── config/       Web MVC、Spring 装配和配置 Properties（含 capability、runtime、workbench、
+│                 issuelog、workspace、capability、runtime、chat、files 等外部适配
+└── config/       Web MVC、Spring 装配和配置 Properties（含 capability、runtime、
                   cli、chat、slashcommand）
 
 src/main/resources/
@@ -69,14 +69,10 @@ mvn pmd:check                                                  # Alibaba P3C
 cd frontend && npm run typecheck && npm run lint && npm run build
 cd tests && npm run typecheck && npm test                      # Vitest
 cd tests && npm run e2e                                       # 通用 Playwright E2E
-cd tests && npx playwright test -c playwright.workbench.config.ts
-cd tests && npx playwright test -c playwright.admin-workbench.config.ts
-cd tests && npx playwright test -c playwright.workbench-real.config.ts
 ```
 
 Playwright 必须在 `tests/` 目录运行，或者从仓库根显式传入 `-c tests/<config>.ts`，否则可能把 Vitest 单测误当作 E2E 加载。
 
-`playwright.workbench-real.config.ts` 中的“real”只表示使用真实 Spring、SQLite、进程编排和 Runtime Stub 边界，不会调用真实 Codex/Claude 模型或本机登录态，不能替代真实 CLI 试点。
 
 ### Maven 测试分组
 
@@ -97,10 +93,9 @@ Playwright 必须在 `tests/` 目录运行，或者从仓库根显式传入 `-c 
 - `FsControllerTest` / `UploadPicStoreTest`：文件系统与图片上传。
 - `SlashCommandScannerTest` / `SlashCommandExpanderTest`：自定义命令。
 - `WorktreeControllerTest` / `BranchNameValidatorTest`：Worktree 与分支名校验。
-- `cli/Claude|CodexCliDialectTest` / `cli/*EventNormalizer*Test`：CLI 方言与事件归一化。
+- `cli/CodexCliDialectTest` / `cli/*EventNormalizer*Test`：CLI 方言与事件归一化。
 - `infra/agentrun/CliAgentRuntimeLegacyTest`：CLI 兼容端口与类型兜底。
 - `domain/refinery/*` / `app/refinery/*` / `infra/refinery/*`：知识精炼评分、召回重排、embedding 和向量库。
-- `domain/workbench/*` / `app/workbench/*` / `infra/workbench/*` / `interfaces/workbench/*`：Workbench 不变量、编排、SQLite/文件适配和 API。
 - `ArchitectureTest`：分层约束和 Spring AOP 代理类不得 `final` 等架构守卫。
 
 ## 发布前门禁
@@ -113,6 +108,6 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 cd tests && npm run typecheck && npm test
 ```
 
-历史测试数量和旧发布快照不能替代当前工作树验证。Workbench 的慢分组、Runtime Stub 与真实浏览器边界以本节命令、`pom.xml` 分组和 `tests/package.json` 脚本为准。
+历史测试数量和旧发布快照不能替代当前工作树验证。
 
 除非任务明确要求，不主动执行 `mvn package`、服务重启或部署命令。

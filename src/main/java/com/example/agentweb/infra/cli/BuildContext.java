@@ -1,6 +1,11 @@
 package com.example.agentweb.infra.cli;
 
+import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.config.cli.AgentCliProperties;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 拼装 CLI 命令所需的上下文。预留 {@code workingDir} / {@code model} 字段以便后续 Codex 实现使用。
@@ -17,10 +22,9 @@ public final class BuildContext {
     private final String model;
     private final String endpoint;
     private final String reasoningEffort;
-    private final String appendSystemPrompt;
-    private final String permissionMode;
-    private final String mcpConfigPath;
-    private final String capabilityDir;
+    private final boolean explicitApiKey;
+    private final List<String> additionalDirs;
+    private final SandboxMode sandboxMode;
 
     private BuildContext(Builder builder) {
         this.config = builder.config;
@@ -30,10 +34,11 @@ public final class BuildContext {
         this.model = builder.model;
         this.endpoint = builder.endpoint;
         this.reasoningEffort = builder.reasoningEffort;
-        this.appendSystemPrompt = builder.appendSystemPrompt;
-        this.permissionMode = builder.permissionMode;
-        this.mcpConfigPath = builder.mcpConfigPath;
-        this.capabilityDir = builder.capabilityDir;
+        this.explicitApiKey = builder.explicitApiKey;
+        this.additionalDirs = builder.additionalDirs == null || builder.additionalDirs.isEmpty()
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(new ArrayList<String>(builder.additionalDirs));
+        this.sandboxMode = builder.sandboxMode;
     }
 
     public AgentCliProperties.Client getConfig() {
@@ -64,24 +69,16 @@ public final class BuildContext {
         return reasoningEffort;
     }
 
-    /** 模式默认提示词，映射 {@code --append-system-prompt}；null 表示不追加。 */
-    public String getAppendSystemPrompt() {
-        return appendSystemPrompt;
+    public boolean isExplicitApiKey() {
+        return explicitApiKey;
     }
 
-    /** per-run permission mode（CLI 原始值）；null 表示按方言缺省处理。 */
-    public String getPermissionMode() {
-        return permissionMode;
+    public List<String> getAdditionalDirs() {
+        return additionalDirs;
     }
 
-    /** 已物化的 MCP 配置文件路径，映射 {@code --mcp-config}；null 表示无。 */
-    public String getMcpConfigPath() {
-        return mcpConfigPath;
-    }
-
-    /** 已物化的命令/skills plugin 目录，映射 {@code --plugin-dir}；null 表示无。 */
-    public String getCapabilityDir() {
-        return capabilityDir;
+    public SandboxMode getSandboxMode() {
+        return sandboxMode;
     }
 
     public static Builder builder() {
@@ -99,10 +96,9 @@ public final class BuildContext {
         private String model;
         private String endpoint;
         private String reasoningEffort;
-        private String appendSystemPrompt;
-        private String permissionMode;
-        private String mcpConfigPath;
-        private String capabilityDir;
+        private boolean explicitApiKey;
+        private List<String> additionalDirs = Collections.emptyList();
+        private SandboxMode sandboxMode;
 
         public Builder config(AgentCliProperties.Client value) {
             this.config = value;
@@ -139,23 +135,18 @@ public final class BuildContext {
             return this;
         }
 
-        public Builder appendSystemPrompt(String value) {
-            this.appendSystemPrompt = value;
+        public Builder explicitApiKey(boolean value) {
+            this.explicitApiKey = value;
             return this;
         }
 
-        public Builder permissionMode(String value) {
-            this.permissionMode = value;
+        public Builder additionalDirs(List<String> value) {
+            this.additionalDirs = value == null ? Collections.emptyList() : value;
             return this;
         }
 
-        public Builder mcpConfigPath(String value) {
-            this.mcpConfigPath = value;
-            return this;
-        }
-
-        public Builder capabilityDir(String value) {
-            this.capabilityDir = value;
+        public Builder sandboxMode(SandboxMode value) {
+            this.sandboxMode = value;
             return this;
         }
 

@@ -128,6 +128,28 @@ public class ScheduledTaskServiceImplTest {
                 anyLong(), any(), any());
     }
 
+    @Test
+    public void doExecute_should_use_task_agent_type_when_antigravity_selected() throws Exception {
+        ScheduledTaskRepository taskRepo = mock(ScheduledTaskRepository.class);
+        SessionRepository sessionRepo = mock(SessionRepository.class);
+        AgentGateway gateway = mock(AgentGateway.class);
+        ScheduledTaskServiceImpl service = newService(taskRepo, sessionRepo, mock(SessionCache.class), gateway);
+
+        ScheduledTask task = task("agy-task", "run agy", "bob");
+        task.assignAgentType(com.example.agentweb.domain.shared.AgentType.ANTIGRAVITY,
+                Instant.parse("2026-07-23T08:00:00Z"));
+        when(taskRepo.findById("tid-agy")).thenReturn(task);
+
+        service.executeTask("tid-agy");
+
+        ArgumentCaptor<ChatSession> captor = ArgumentCaptor.forClass(ChatSession.class);
+        verify(sessionRepo).saveSession(captor.capture());
+        assertEquals(com.example.agentweb.domain.shared.AgentType.ANTIGRAVITY, captor.getValue().getAgentType());
+        verify(gateway).runStream(eq(com.example.agentweb.domain.shared.AgentType.ANTIGRAVITY),
+                eq("/tmp/wd"), eq("run agy"), any(), eq(null), eq(null),
+                anyLong(), any(), any());
+    }
+
     private void stubPromptAssemblyPassThrough(PromptAssemblyService service) {
         when(service.assemble(any(AgentRunContext.class))).thenAnswer(inv -> {
             AgentRunContext context = inv.getArgument(0);

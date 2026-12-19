@@ -16,6 +16,7 @@ import com.example.agentweb.infra.runtime.ProcessEnvironmentSanitizer;
 import com.example.agentweb.infra.cli.CliDialect;
 import com.example.agentweb.infra.git.GitProcessEnvCustomizer;
 import com.example.agentweb.infra.runtime.AgentProcessKernel;
+import com.example.agentweb.infra.runtime.RuntimeSecretResolver;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfile;
 import com.example.agentweb.infra.runtime.profile.AgentRuntimeProfileCatalog;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,7 +34,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Provider Runtime for Codex and Claude CLI.
+ * Provider Runtime for Codex CLI.
  *
  * <p>The public Runtime path owns provider-neutral plans and handles. The
  * {@link AgentGateway} implementation in this class is an explicit rollback
@@ -53,6 +54,7 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
     private final AgentProcessKernel kernel;
     private final AgentRuntimeProfileCatalog profiles;
     private final Map<AgentType, CliDialect> dialects;
+    private final RuntimeSecretResolver secretResolver;
 
     @Autowired
     public CliAgentRuntime(AgentCliProperties cliProperties,
@@ -61,9 +63,21 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
                            ProcessEnvironmentSanitizer environmentSanitizer,
                            AgentProcessKernel kernel,
                            AgentRuntimeProfileCatalog profiles,
+                           List<CliDialect> dialectBeans,
+                           RuntimeSecretResolver secretResolver) {
+        this(cliProperties, envProperties, gitEnvCustomizer, environmentSanitizer,
+                kernel, profiles, dialectBeans, false, secretResolver);
+    }
+
+    public CliAgentRuntime(AgentCliProperties cliProperties,
+                           EnvProperties envProperties,
+                           GitProcessEnvCustomizer gitEnvCustomizer,
+                           ProcessEnvironmentSanitizer environmentSanitizer,
+                           AgentProcessKernel kernel,
+                           AgentRuntimeProfileCatalog profiles,
                            List<CliDialect> dialectBeans) {
         this(cliProperties, envProperties, gitEnvCustomizer, environmentSanitizer,
-                kernel, profiles, dialectBeans, false);
+                kernel, profiles, dialectBeans, false, null);
     }
 
     /** Compatibility construction path retained for isolated legacy tests. */
@@ -74,7 +88,7 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         this(cliProperties, envProperties, gitEnvCustomizer,
                 new ProcessEnvironmentSanitizer(),
                 AgentProcessKernel.compatibilityKernel(), null,
-                dialectBeans, true);
+                dialectBeans, true, null);
     }
 
     private CliAgentRuntime(AgentCliProperties cliProperties,
@@ -84,7 +98,8 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
                             AgentProcessKernel kernel,
                             AgentRuntimeProfileCatalog profiles,
                             List<CliDialect> dialectBeans,
-                            boolean compatibilityConstruction) {
+                            boolean compatibilityConstruction,
+                            RuntimeSecretResolver secretResolver) {
         this.cliProperties = Objects.requireNonNull(cliProperties, "CLI properties");
         this.envProperties = Objects.requireNonNull(envProperties, "environment properties");
         this.gitEnvCustomizer = Objects.requireNonNull(
@@ -94,6 +109,7 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         this.kernel = Objects.requireNonNull(kernel, "process kernel");
         this.profiles = profiles;
         this.dialects = dialectIndex(dialectBeans);
+        this.secretResolver = secretResolver;
     }
 
     private Map<AgentType, CliDialect> dialectIndex(List<CliDialect> dialectBeans) {
@@ -110,15 +126,18 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
 
     @Override
     public Set<AgentType> supportedTypes() {
-        return EnumSet.of(AgentType.CODEX, AgentType.CLAUDE);
+        return EnumSet.of(AgentType.CODEX);
     }
 
     @Override
     public RuntimeHandle start(AgentExecutionPlan plan, RuntimeEventSink sink) {
+        AgentType type = plan.getRuntimeSelection().getAgentType();
+        if (plan.getSubAgentBinding() != null) {
+            return startSubAgent(plan, sink, type);
+        }
         if (profiles == null) {
             throw new IllegalStateException("common CLI Runtime is not configured");
         }
-        AgentType type = plan.getRuntimeSelection().getAgentType();
         String profileId = plan.getRuntimeSelection().getProfileId();
         AgentRuntimeProfile profile = profiles.byId(profileId);
         if (profileId != null && !profileId.isBlank()
@@ -129,6 +148,33 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
         AgentCliProperties.Client client = resolveClient(type);
         return kernel.start(plan, sink, dialect, client,
                 profile == null ? null : profile.getApiKey());
+    }
+
+
+    private RuntimeHandle startSubAgent(AgentExecutionPlan plan,
+                                        RuntimeEventSink sink,
+                                        AgentType type) {
+        if (type != AgentType.CODEX) {
+            throw new IllegalStateException("sub-agent Runtime currently supports Codex CLI only");
+        }
+        if (plan.getRuntimeSelection().getProfileId() != null) {
+            throw new IllegalStateException("sub-agent Runtime must not use a Runtime Profile");
+        }
+        if (secretResolver == null) {
+            throw new IllegalStateException("sub-agent Secret resolver is unavailable");
+        }
+        char[] secret = secretResolver.resolve(
+                plan.getSubAgentBinding().getCredentialReference());
+        if (secret == null || secret.length == 0) {
+            throw new IllegalStateException("sub-agent credential is unavailable");
+        }
+        try {
+            String apiKey = new String(secret);
+            return kernel.start(plan, sink, resolveDialect(type),
+                    resolveClient(type), apiKey);
+        } finally {
+            java.util.Arrays.fill(secret, '\0');
+        }
     }
 
     @Override
@@ -254,9 +300,6 @@ public class CliAgentRuntime implements AgentRuntime, AgentGateway {
     private AgentCliProperties.Client resolveClient(AgentType type) {
         if (type == AgentType.CODEX) {
             return cliProperties.getCodex();
-        }
-        if (type == AgentType.CLAUDE) {
-            return cliProperties.getClaude();
         }
         throw new IllegalArgumentException("Unsupported type: " + type);
     }

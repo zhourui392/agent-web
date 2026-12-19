@@ -11,6 +11,7 @@ import com.example.agentweb.app.chatrun.ChatRunView;
 import com.example.agentweb.app.chatrun.EventCursorExpiredException;
 import com.example.agentweb.app.chatrun.InvalidIdempotencyKeyException;
 import com.example.agentweb.app.chatrun.SubmitChatRunCommand;
+import com.example.agentweb.domain.subagent.SubAgentInvocationTarget;
 import com.example.agentweb.interfaces.dto.ChatRunSubmitRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
@@ -34,6 +35,7 @@ import java.net.URI;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -69,7 +71,12 @@ public class ChatRunController {
         ChatRunSubmission result = appService.submit(new SubmitChatRunCommand(
                 sessionId, request.getMessage(), request.getResumeId(),
                 request.isRecallEnabled(), idempotencyKey, request.getProfileId(),
-                request.getModel(), request.getReasoningEffort()));
+                request.getModel(), request.getReasoningEffort(),
+                request.getSubAgents() == null ? Collections.emptyList()
+                        : request.getSubAgents().stream()
+                        .map(value -> new SubAgentInvocationTarget(
+                                value.getAgentId(), value.getRevision()))
+                        .toList()));
         return ResponseEntity.accepted()
                 .location(URI.create("/api/chat/runs/" + result.getRunId()))
                 .body(result);

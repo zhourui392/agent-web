@@ -29,6 +29,7 @@ public class SqliteChatRunRetentionStore implements ChatRunRetentionStore {
         return jdbc.update("DELETE FROM chat_run WHERE rowid IN ("
                         + "SELECT r.rowid FROM chat_run r "
                         + "WHERE r.status NOT IN ('PENDING','RUNNING','CANCEL_REQUESTED') "
+                        + "AND r.run_origin='CHAT' "
                         + "AND r.updated_at<? AND NOT EXISTS ("
                         + "SELECT 1 FROM chat_run_event e WHERE e.run_id=r.id) "
                         + "ORDER BY r.updated_at ASC LIMIT ?)",

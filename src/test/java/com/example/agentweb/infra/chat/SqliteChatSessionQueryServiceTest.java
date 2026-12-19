@@ -8,6 +8,7 @@ import com.example.agentweb.domain.auth.LoginUser;
 import com.example.agentweb.domain.auth.UserContext;
 import com.example.agentweb.domain.chat.ChatMessage;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.shared.AgentType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -274,15 +275,13 @@ public class SqliteChatSessionQueryServiceTest {
 
     private void persistWorkbenchSession(String id, boolean retired) {
         Instant createdAt = Instant.parse("2026-08-01T10:00:00Z");
-        ChatSession session = ChatSession.createWorkbenchStage(
-                id, AgentType.CODEX, "/tmp/wd",
-                "workbench-1:stage-implementation",
-                "owner-1", "Alex", createdAt);
+        Instant retiredAt = retired ? createdAt.plusSeconds(1) : null;
+        ChatSession session = new ChatSession(
+                id, AgentType.CODEX, "/tmp/wd", createdAt,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", retiredAt);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
         repo.addSession(session);
-        if (retired) {
-            session.retire(createdAt.plusSeconds(1));
-            repo.saveSession(session);
-        }
     }
 
     private static String repeat(char c, int times) {

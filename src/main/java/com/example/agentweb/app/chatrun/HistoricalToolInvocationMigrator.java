@@ -38,7 +38,7 @@ public class HistoricalToolInvocationMigrator {
         while (true) {
             List<MessageRow> rows = jdbc.query("SELECT m.id,m.session_id,s.agent_type,m.timestamp,m.content "
                             + "FROM chat_message m JOIN chat_session s ON s.id=m.session_id "
-                            + "WHERE m.role='assistant' AND s.agent_type IN ('CLAUDE','CODEX') AND m.id>? "
+                            + "WHERE m.role='assistant' AND s.agent_type IN ('CLAUDE','CODEX','ANTIGRAVITY') AND m.id>? "
                             + "ORDER BY m.id LIMIT ?",
                     (rs, rowNum) -> new MessageRow(rs.getLong(1), rs.getString(2),
                             AgentType.valueOf(rs.getString(3)), rs.getString(4), rs.getString(5)),
@@ -80,53 +80,87 @@ public class HistoricalToolInvocationMigrator {
 
     private void parseMessage(MessageRow row, boolean dryRun, ToolInvocationMigrationReport report) {
         report.scannedMessage();
-        Map<Integer, Pending> byBlock = new HashMap<Integer, Pending>();
-        Map<String, Pending> byId = new HashMap<String, Pending>();
-        int index = 0;
+        ParseState state = new ParseState(row.provider, report);
         for (String line : row.content.split("\\R")) {
-            try {
-                JsonNode root = mapper.readTree(line);
-                if ("stream_event".equals(root.path("type").asText())) {
-                    JsonNode event = root.path("event");
-                    if ("content_block_start".equals(event.path("type").asText())
-                            && "tool_use".equals(event.path("content_block").path("type").asText())) {
-                        JsonNode block = event.path("content_block");
-                        String name = block.path("name").asText();
-                        ToolInvocationKind kind = row.provider == AgentType.CODEX && "shell".equals(name)
-                                ? ToolInvocationKind.COMMAND_EXECUTION
-                                : ("Skill".equals(name) ? ToolInvocationKind.SKILL : ToolInvocationKind.TOOL_USE);
-                        Pending pending = new Pending(++index, block.path("id").asText(), kind,
-                                kind == ToolInvocationKind.COMMAND_EXECUTION ? null : name,
-                                mapper.writeValueAsString(block.path("input")));
-                        byBlock.put(event.path("index").asInt(-1), pending);
-                        byId.put(pending.callId, pending);
-                        report.call(kind);
-                    } else if ("content_block_delta".equals(event.path("type").asText())
-                            && "input_json_delta".equals(event.path("delta").path("type").asText())) {
-                        Pending pending = byBlock.get(event.path("index").asInt(-1));
-                        if (pending != null) pending.input.append(event.path("delta").path("partial_json").asText(""));
-                    }
-                } else if ("user".equals(root.path("type").asText())) {
-                    for (JsonNode block : root.path("message").path("content")) {
-                        if (!"tool_result".equals(block.path("type").asText())) continue;
-                        Pending pending = byId.get(block.path("tool_use_id").asText());
-                        if (pending == null) {
-                            report.replayedResult();
-                        } else {
-                            JsonNode content = block.path("content");
-                            pending.output = content.isTextual() ? content.asText() : mapper.writeValueAsString(content);
-                            pending.error = block.path("is_error").asBoolean(false);
-                            pending.completed = true;
-                            report.matchedResult(pending.error);
-                        }
-                    }
-                }
-            } catch (Exception ignored) {
-                // 非 JSON 行是 CLI stderr 或普通文本，不构成迁移解析失败。
+            parseLine(line, state);
+        }
+        for (Pending pending : state.byId.values()) {
+            save(row, pending, dryRun, report);
+        }
+    }
+
+    private void parseLine(String line, ParseState state) {
+        try {
+            JsonNode root = mapper.readTree(line);
+            String type = root.path("type").asText();
+            if ("stream_event".equals(type)) {
+                parseStreamEvent(root.path("event"), state);
+            } else if ("user".equals(type)) {
+                parseUserToolResults(root.path("message").path("content"), state);
+            }
+        } catch (Exception ignored) {
+            // 非 JSON 行是 CLI stderr 或普通文本，不构成迁移解析失败。
+        }
+    }
+
+    private void parseStreamEvent(JsonNode event, ParseState state) throws Exception {
+        String eventType = event.path("type").asText();
+        if ("content_block_start".equals(eventType)
+                && "tool_use".equals(event.path("content_block").path("type").asText())) {
+            JsonNode block = event.path("content_block");
+            String name = block.path("name").asText();
+            ToolInvocationKind kind = isCommandExecution(state.provider, name)
+                    ? ToolInvocationKind.COMMAND_EXECUTION
+                    : ("Skill".equals(name) ? ToolInvocationKind.SKILL : ToolInvocationKind.TOOL_USE);
+            Pending pending = new Pending(++state.index, block.path("id").asText(), kind,
+                    kind == ToolInvocationKind.COMMAND_EXECUTION ? null : name,
+                    mapper.writeValueAsString(block.path("input")));
+            state.byBlock.put(event.path("index").asInt(-1), pending);
+            state.byId.put(pending.callId, pending);
+            state.report.call(kind);
+        } else if ("content_block_delta".equals(eventType)
+                && "input_json_delta".equals(event.path("delta").path("type").asText())) {
+            Pending pending = state.byBlock.get(event.path("index").asInt(-1));
+            if (pending != null) {
+                pending.input.append(event.path("delta").path("partial_json").asText(""));
             }
         }
-        for (Pending pending : byId.values()) {
-            save(row, pending, dryRun, report);
+    }
+
+    private void parseUserToolResults(JsonNode contentArray, ParseState state) throws Exception {
+        for (JsonNode block : contentArray) {
+            if (!"tool_result".equals(block.path("type").asText())) {
+                continue;
+            }
+            Pending pending = state.byId.get(block.path("tool_use_id").asText());
+            if (pending == null) {
+                state.report.replayedResult();
+            } else {
+                JsonNode content = block.path("content");
+                pending.output = content.isTextual() ? content.asText() : mapper.writeValueAsString(content);
+                pending.error = block.path("is_error").asBoolean(false);
+                pending.completed = true;
+                state.report.matchedResult(pending.error);
+            }
+        }
+    }
+
+    private boolean isCommandExecution(AgentType provider, String toolName) {
+        return (provider == AgentType.CODEX && "shell".equals(toolName))
+                || (provider == AgentType.ANTIGRAVITY && "run_command".equals(toolName));
+    }
+
+    /** 历史消息流式事件解析状态。 @since 2026-12-19 */
+    private static final class ParseState {
+        private final AgentType provider;
+        private final ToolInvocationMigrationReport report;
+        private final Map<Integer, Pending> byBlock = new HashMap<Integer, Pending>();
+        private final Map<String, Pending> byId = new HashMap<String, Pending>();
+        private int index;
+
+        private ParseState(AgentType provider, ToolInvocationMigrationReport report) {
+            this.provider = provider;
+            this.report = report;
         }
     }
 

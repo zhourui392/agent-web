@@ -1,0 +1,121 @@
+package com.example.agentweb.infra.subagent;
+
+import com.example.agentweb.domain.subagent.SubAgentBatchOutcome;
+import com.example.agentweb.domain.subagent.SubAgentDefinition;
+import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
+import com.example.agentweb.domain.subagent.SubAgentInvocation;
+import com.example.agentweb.domain.subagent.SubAgentInvocationStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.sqlite.SQLiteDataSource;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 子 agent 定义、发布版本、授权和调用状态的 SQLite 映射测试。
+ *
+ * @author alex
+ * @since 2026-11-07
+ */
+class SqliteSubAgentRepositoryTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-07T00:00:00Z");
+
+    @TempDir Path tempDir;
+    private JdbcTemplate jdbc;
+    private SqliteSubAgentRepository definitionRepository;
+
+    @BeforeEach
+    void setUp() {
+        SQLiteDataSource dataSource = new SQLiteDataSource();
+        dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("sub-agent.db"));
+        jdbc = new JdbcTemplate(dataSource);
+        jdbc.execute("CREATE TABLE sub_agent_definition (id TEXT PRIMARY KEY,"
+                + "mention_name TEXT NOT NULL UNIQUE,display_name TEXT NOT NULL,"
+                + "description TEXT NOT NULL,enabled INTEGER NOT NULL,draft_json TEXT NOT NULL,"
+                + "published_revision INTEGER,version INTEGER NOT NULL,"
+                + "created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)");
+        jdbc.execute("CREATE TABLE sub_agent_revision (agent_id TEXT NOT NULL,"
+                + "revision INTEGER NOT NULL,config_json TEXT NOT NULL,config_hash TEXT NOT NULL,"
+                + "schema_version TEXT NOT NULL,published_by TEXT NOT NULL,published_at INTEGER NOT NULL,"
+                + "PRIMARY KEY(agent_id,revision))");
+        jdbc.execute("CREATE TABLE sub_agent_grant (agent_id TEXT NOT NULL,user_id TEXT NOT NULL,"
+                + "granted_by TEXT NOT NULL,granted_at INTEGER NOT NULL,PRIMARY KEY(agent_id,user_id))");
+        jdbc.execute("CREATE TABLE sub_agent_invocation_batch (run_id TEXT PRIMARY KEY,"
+                + "request_hash TEXT NOT NULL,context_json TEXT NOT NULL,outcome TEXT,"
+                + "version INTEGER NOT NULL,created_at INTEGER NOT NULL,finished_at INTEGER)");
+        jdbc.execute("CREATE TABLE sub_agent_invocation (id TEXT PRIMARY KEY,run_id TEXT NOT NULL,"
+                + "agent_id TEXT NOT NULL,revision INTEGER NOT NULL,ordinal INTEGER NOT NULL,"
+                + "snapshot_json TEXT NOT NULL,status TEXT NOT NULL,runtime_handle_json TEXT,"
+                + "output_text TEXT NOT NULL,failure_code TEXT,public_error TEXT,"
+                + "version INTEGER NOT NULL,created_at INTEGER NOT NULL,started_at INTEGER,"
+                + "finished_at INTEGER,UNIQUE(run_id,agent_id),UNIQUE(run_id,ordinal))");
+        definitionRepository = new SqliteSubAgentRepository(
+                jdbc, new SubAgentJsonCodec(new ObjectMapper()));
+    }
+
+    @Test
+    void persistsPublishedRevisionAndActualGrantingAdministrator() {
+        SubAgentDefinition definition = SubAgentDefinition.create(
+                "agent-1", config(), NOW);
+        definitionRepository.save(definition);
+        definition.publish(definition.getVersion(), config(), "admin-1", NOW.plusSeconds(1));
+        definitionRepository.save(definition);
+        definition.replaceGrants(definition.getVersion(), Set.of("user-1"), NOW.plusSeconds(2));
+        definitionRepository.save(definition);
+        definitionRepository.replaceGrants(
+                definition.getId(), definition.getAllowedUserIds(), "admin-2", NOW.plusSeconds(2));
+
+        SubAgentDefinition restored = definitionRepository.findById("agent-1").orElseThrow();
+
+        assertEquals(1, restored.getPublishedRevision().getRevision());
+        assertTrue(restored.isAvailableTo("user-1"));
+        assertEquals("admin-2", jdbc.queryForObject(
+                "SELECT granted_by FROM sub_agent_grant WHERE agent_id='agent-1' AND user_id='user-1'",
+                String.class));
+    }
+
+    @Test
+    void persistsInvocationStateAndFinishesBatchOnce() {
+        SqliteSubAgentInvocationRepository repository =
+                new SqliteSubAgentInvocationRepository(jdbc);
+        SubAgentInvocation invocation = new SubAgentInvocation(
+                "inv-1", "run-1", "agent-1", 1, 0, "{}", NOW);
+        repository.createBatch("run-1", "a".repeat(64), "{}", List.of(invocation));
+        assertTrue(repository.existsBatch("run-1"));
+
+        SubAgentInvocation loaded = repository.findById("inv-1").orElseThrow();
+        assertTrue(loaded.start("{\"executionId\":\"inv-1\",\"handleId\":\"handle-1\"}",
+                NOW.plusSeconds(1)));
+        repository.update(loaded);
+        SubAgentInvocation running = repository.findById("inv-1").orElseThrow();
+        assertTrue(running.appendOutput("result"));
+        repository.update(running);
+        SubAgentInvocation completed = repository.findById("inv-1").orElseThrow();
+        assertTrue(completed.succeed(NOW.plusSeconds(2)));
+        repository.update(completed);
+        repository.finishBatch("run-1", SubAgentBatchOutcome.ALL_SUCCEEDED, NOW.plusSeconds(3));
+
+        assertEquals(SubAgentInvocationStatus.SUCCEEDED,
+                repository.findById("inv-1").orElseThrow().getStatus());
+        assertEquals("ALL_SUCCEEDED", jdbc.queryForObject(
+                "SELECT outcome FROM sub_agent_invocation_batch WHERE run_id='run-1'",
+                String.class));
+    }
+
+    private SubAgentDraftConfig config() {
+        return new SubAgentDraftConfig(
+                "reviewer", "Reviewer", "description", "https://gateway.example/v1",
+                "sub-agent-secret:TEST", "gpt-5", "high", 128000,
+                List.of(), List.of(), List.of(), "Review changes.");
+    }
+}

@@ -1,7 +1,6 @@
 package com.example.agentweb.infra.runtime;
 
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
-import com.example.agentweb.app.runtime.port.RuntimeAttachmentExpectation;
 import com.example.agentweb.app.runtime.port.RuntimeEvent;
 import com.example.agentweb.app.runtime.port.RuntimeEventSink;
 import com.example.agentweb.app.runtime.port.RuntimeEventType;
@@ -77,7 +76,6 @@ class AgentProcessKernelTest {
             throws Exception {
         Path primary = Files.createDirectory(tempDir.resolve("primary"));
         Path script = script("success.sh", "#!/bin/sh\n"
-                + "test -d \"${AGENT_WORKBENCH_ATTACHMENT_DIR-}\" || exit 42\n"
                 + "cat >/dev/null\n"
                 + "printf '%s\\n' \"{\\\"type\\\":\\\"item.completed\\\","
                 + "\\\"item\\\":{\\\"type\\\":\\\"agent_message\\\","
@@ -287,41 +285,6 @@ class AgentProcessKernelTest {
     }
 
     @Test
-    void changedAttachmentShouldPreventProcessStart() throws Exception {
-        Path primary = Files.createDirectory(tempDir.resolve("primary-attachment"));
-        Path marker = tempDir.resolve("attachment-process-started");
-        Path script = script("attachment.sh", "#!/bin/sh\n"
-                + "touch '" + marker + "'\n"
-                + "cat >/dev/null\n");
-        byte[] approved = "approved".getBytes(StandardCharsets.UTF_8);
-        Path attachment = Files.write(primary.resolve("design.md"), approved);
-        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
-                "exec-attachment", primary,
-                Collections.singletonList(primary));
-        RuntimeAttachmentExpectation expectation =
-                new RuntimeAttachmentExpectation(
-                        "primary", primary.toString(), "design.md",
-                        CanonicalHashing.sha256(approved), approved.length);
-        AgentExecutionPlan plan = new AgentExecutionPlan(
-                base.getExecutionIdentity(), base.getRuntimeSelection(),
-                base.getPromptPayload(), base.getWorkspaceLayout(),
-                base.getCapabilityBinding(), base.getRuntimeLimits(),
-                Collections.singletonList(expectation));
-        Files.write(attachment, "tampered".getBytes(StandardCharsets.UTF_8));
-        RuntimeProcessRegistry registry = new RuntimeProcessRegistry();
-        AgentProcessKernel kernel = kernel(
-                script, "runtime-attachment", registry);
-
-        IllegalStateException failure = assertThrows(
-                IllegalStateException.class, () -> kernel.start(plan, new Events()));
-
-        assertFalse(Files.exists(marker));
-        assertTrue(registry.activeHandles().isEmpty());
-        assertFalse(failure.toString().contains(primary.toString()));
-        assertFalse(failure.toString().contains("tampered"));
-    }
-
-    @Test
     void missingArchivedCapabilityShouldPreventProcessStart_T2() throws Exception {
         Path primary = Files.createDirectory(tempDir.resolve("primary-archive-miss"));
         Path marker = tempDir.resolve("archive-miss-process-started");
@@ -335,7 +298,7 @@ class AgentProcessKernelTest {
                 Collections.singletonList(
                         new com.example.agentweb.domain.capability.ResolvedSkillBinding(
                                 "java-tdd", "1.0.0",
-                                "WORKBENCH_STAGE_ARTIFACT",
+                                "CHAT_MODE_SNAPSHOT",
                                 CanonicalHashing.sha256("archived-skill"),
                                 "PLATFORM")),
                 Collections.emptyList(), Collections.emptyList(), "CODEX");
@@ -421,7 +384,7 @@ class AgentProcessKernelTest {
         return new AgentExecutionPlan(
                 plan.getExecutionIdentity(), plan.getRuntimeSelection(),
                 plan.getPromptPayload(), plan.getWorkspaceLayout(), binding,
-                plan.getRuntimeLimits(), plan.getAttachmentExpectations());
+                plan.getRuntimeLimits());
     }
 
     private McpServerDefinition mcpDefinition() {

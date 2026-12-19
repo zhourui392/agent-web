@@ -4,6 +4,7 @@ import com.example.agentweb.app.files.UploadFileStorage;
 import com.example.agentweb.app.files.UploadPicStorage;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.chat.ChatSession;
+import com.example.agentweb.domain.chat.SessionKind;
 import com.example.agentweb.domain.chat.ChatSessionNotFoundException;
 import com.example.agentweb.domain.chat.Feedback;
 import com.example.agentweb.domain.chat.FeedbackRating;
@@ -147,9 +148,8 @@ public class ChatAppServiceImplFeedbackTest {
 
     @Test
     public void feedbackShouldHideActiveAndRetiredWorkbenchSessionsWithoutPersistence() {
-        ChatSession active = workbenchSession("stage-active");
-        ChatSession retired = workbenchSession("stage-retired");
-        retired.retire(retired.getCreatedAt().plusSeconds(1));
+        ChatSession active = workbenchSession("stage-active", false);
+        ChatSession retired = workbenchSession("stage-retired", true);
         when(sessionRepository.findById("stage-active")).thenReturn(active);
         when(sessionRepository.findById("stage-retired")).thenReturn(retired);
 
@@ -161,10 +161,13 @@ public class ChatAppServiceImplFeedbackTest {
         verify(sessionRepository, never()).saveFeedback(anyString(), any());
     }
 
-    private ChatSession workbenchSession(String id) {
-        return ChatSession.createWorkbenchStage(
-                id, AgentType.CODEX, "/tmp/wd",
-                "workbench-1:stage-implementation", "owner-1", "Alex",
-                Instant.parse("2026-08-01T10:00:00Z"));
+    private ChatSession workbenchSession(String id, boolean retired) {
+        Instant createdAt = Instant.parse("2026-08-01T10:00:00Z");
+        ChatSession session = new ChatSession(
+                id, AgentType.CODEX, "/tmp/wd", createdAt,
+                null, SessionKind.WORKBENCH_STAGE, "workbench-1:stage-implementation", retired ? createdAt.plusSeconds(1) : null);
+        session.setUserId("owner-1");
+        session.setUserName("Alex");
+        return session;
     }
 }

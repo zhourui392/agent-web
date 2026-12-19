@@ -24,7 +24,7 @@ public final class PublicPaths {
      *   根本到不了后端，白名单不改变公网暴露面。</li>
      *   <li>分享 API：{@code /api/share/} 匿名查看。</li>
      * </ul>
-     * 主应用壳（首页、/workbench.html 等）不在白名单，仍需登录。
+     * 主应用壳（首页等）不在白名单，仍需登录。
      */
     public static boolean isPublic(String path) {
         return "/api/auth/logout".equals(path)

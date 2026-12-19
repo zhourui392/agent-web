@@ -71,8 +71,16 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
 
     @Override
     public ScheduledTask create(String name, String cronExpr, String prompt, String workingDir) {
-        ScheduledTask task = ScheduledTask.create(name, CronExpression.parse(cronExpr), prompt,
-                workingDir, currentUserProvider.currentUserId(), clock.instant());
+        return create(new ScheduledTaskCommand(name, cronExpr, prompt, workingDir, AgentType.CODEX));
+    }
+
+    @Override
+    public ScheduledTask create(ScheduledTaskCommand command) {
+        ScheduledTask task = ScheduledTask.create(command.getName(), CronExpression.parse(command.getCronExpr()),
+                command.getPrompt(), command.getWorkingDir(), currentUserProvider.currentUserId(), clock.instant());
+        if (command.getAgentType() != null) {
+            task.assignAgentType(command.getAgentType(), clock.instant());
+        }
         taskRepo.save(task);
         if (taskRegistrar != null) {
             taskRegistrar.refresh(task);
@@ -82,11 +90,20 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
 
     @Override
     public ScheduledTask update(String id, String name, String cronExpr, String prompt, String workingDir) {
+        return update(id, new ScheduledTaskCommand(name, cronExpr, prompt, workingDir, null));
+    }
+
+    @Override
+    public ScheduledTask update(String id, ScheduledTaskCommand command) {
         ScheduledTask task = taskRepo.findById(id);
         if (task == null) {
             throw new IllegalArgumentException("任务不存在: " + id);
         }
-        task.revise(name, cronExpr, prompt, workingDir, clock.instant());
+        task.revise(command.getName(), command.getCronExpr(), command.getPrompt(),
+                command.getWorkingDir(), clock.instant());
+        if (command.getAgentType() != null) {
+            task.assignAgentType(command.getAgentType(), clock.instant());
+        }
         taskRepo.update(task);
         if (taskRegistrar != null) {
             taskRegistrar.refresh(task);
@@ -141,7 +158,8 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
      */
     String doExecute(ScheduledTask task) {
         log.info("Executing scheduled task: {} ({})", task.getName(), task.getId());
-        final ChatSession session = ChatSession.forTask(task.getName(), AgentType.CODEX, task.getWorkingDir());
+        AgentType agentType = task.getAgentType();
+        final ChatSession session = ChatSession.forTask(task.getName(), agentType, task.getWorkingDir());
         // 透传任务归属到对话会话, 使执行产生的对话记录挂在任务创建者名下(后台执行无登录上下文, 只能取自任务)
         session.setUserId(task.getUserId());
         sessionCache.save(session);
@@ -150,11 +168,11 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
         // Persist user message (the prompt)
         sessionRepository.addMessage(session.getId(), new ChatMessage("user", task.getPrompt()));
 
-        final StreamChunkHandler handler = new StreamChunkHandler(sessionRepository, session.getId(), gateway, AgentType.CODEX);
+        final StreamChunkHandler handler = new StreamChunkHandler(sessionRepository, session.getId(), gateway, agentType);
         PromptAssemblyResult prompt = assemblePrompt(task);
 
         try {
-            gateway.runStream(AgentType.CODEX, task.getWorkingDir(), prompt.getPrompt(),
+            gateway.runStream(agentType, task.getWorkingDir(), prompt.getPrompt(),
                     session.getId(), null, null,
                     0L,
                     handler.onChunk(null),
@@ -175,7 +193,7 @@ public class ScheduledTaskServiceImpl implements ScheduledTaskService {
                 .originalInput(task.getPrompt())
                 .runForm(RunForm.SCHEDULED)
                 .sourceDomain(SourceType.GENERAL)
-                .agentType(AgentType.CODEX)
+                .agentType(task.getAgentType())
                 .workingDir(task.getWorkingDir())
                 .recallPolicy(runRecallPolicyFactory.forRun(RunForm.SCHEDULED, SourceType.GENERAL))
                 .build();

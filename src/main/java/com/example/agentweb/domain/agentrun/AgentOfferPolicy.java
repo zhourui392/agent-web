@@ -18,7 +18,9 @@ public final class AgentOfferPolicy {
     public static AgentOffer offer(AgentType type, AgentRuntimeAvailability runtime) {
         return switch (type) {
             case CODEX -> general(type, "Codex", runtime);
-            case CLAUDE -> general(type, "Claude", runtime);
+            case ANTIGRAVITY -> general(type, "Antigravity", runtime);
+            case CLAUDE -> throw new AgentPolicyViolationException(
+                    "AGENT_TYPE_RETIRED", "Agent " + type + " is available only in history");
             case NATIVE -> diagnosis(runtime);
         };
     }
@@ -43,6 +45,7 @@ public final class AgentOfferPolicy {
 
     public static boolean supportsSurface(AgentType type, AgentSurface surface) {
         return type != null
+                && !type.isHistoricalOnly()
                 && offer(type, AgentRuntimeAvailability.unavailable(type)).supportsSurface(surface);
     }
 
@@ -50,7 +53,7 @@ public final class AgentOfferPolicy {
                                       AgentRuntimeAvailability runtime) {
         return new AgentOffer(type, displayName, AgentPurpose.GENERAL,
                 EnumSet.of(AgentSurface.CHAT, AgentSurface.DEFAULT, AgentSurface.SCHEDULE,
-                        AgentSurface.WORKBENCH, AgentSurface.REFINERY),
+                        AgentSurface.REFINERY),
                 true, true, runtime);
     }
 

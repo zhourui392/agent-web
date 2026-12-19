@@ -13,8 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -32,8 +30,7 @@ import org.springframework.stereotype.Component;
  *   <li><b>commandDirs</b>: 目录下的 {@code *.md} 文件 (支持子目录, 用 {@code :} 拼前缀)</li>
  *   <li><b>skillDirs</b>: 目录下的子目录, 每个子目录里的 {@code SKILL.md} 解析为单个命令</li>
  * </ul>
- * <p>默认值同时覆盖 Claude ({@code .claude/commands}, {@code .claude/skills}) 与
- * Codex ({@code .codex/skills}), 通过 {@link SlashCommandProperties} 可在 yml 覆盖。</p>
+ * <p>默认扫描 {@code .codex/skills}，可通过 {@link SlashCommandProperties} 配置目录。</p>
  * <p>每个目录路径会被拼接到 {@code workingDir} (项目级, 优先) 与 {@code userHome} (主目录级, 同名 fallback)。</p>
  *
  * @author zhourui(V33215020)
@@ -43,10 +40,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class FileSlashCommandScanner implements SlashCommandScanner {
 
-    static final List<String> DEFAULT_COMMAND_DIRS =
-            Collections.unmodifiableList(Collections.singletonList(".claude/commands"));
-    static final List<String> DEFAULT_SKILL_DIRS =
-            Collections.unmodifiableList(Arrays.asList(".claude/skills", ".codex/skills"));
+    static final List<String> DEFAULT_COMMAND_DIRS = List.of();
+    static final List<String> DEFAULT_SKILL_DIRS = List.of(".codex/skills");
 
     private static final String FRONTMATTER_DELIMITER = "---";
     private static final String FRONTMATTER_END_MARKER = "\n---";

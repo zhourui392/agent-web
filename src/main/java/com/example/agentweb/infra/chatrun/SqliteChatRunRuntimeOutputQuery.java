@@ -63,6 +63,10 @@ public class SqliteChatRunRuntimeOutputQuery
                         resultSet.getString("payload"),
                         resultSet.getInt("payload_size")),
                 runId.getValue());
+        return recover(rows, true);
+    }
+
+    private RecoveredRuntimeOutput recover(List<EventRow> rows, boolean includeToolDetails) {
         StringBuilder output = new StringBuilder();
         long outputBytes = 0L;
         long previousSeq = 0L;
@@ -71,7 +75,7 @@ public class SqliteChatRunRuntimeOutputQuery
             if (row.seq <= previousSeq) {
                 return RecoveredRuntimeOutput.incomplete();
             }
-            ParsedEvent parsed = toStreamJson(row);
+            ParsedEvent parsed = toStreamJson(row, includeToolDetails);
             if (parsed == null
                     || parsed.runtimeSequence <= previousRuntimeSequence) {
                 return RecoveredRuntimeOutput.incomplete();
@@ -79,7 +83,8 @@ public class SqliteChatRunRuntimeOutputQuery
             byte[] encoded = parsed.json.getBytes(StandardCharsets.UTF_8);
             long separatorBytes = output.length() == 0 ? 0L : 1L;
             if (encoded.length > maximumOutputBytes - outputBytes - separatorBytes) {
-                return RecoveredRuntimeOutput.incomplete();
+                // Tool details use only the capacity left after the original output.
+                return includeToolDetails ? recover(rows, false) : RecoveredRuntimeOutput.incomplete();
             }
             if (separatorBytes > 0L) {
                 output.append('\n');
@@ -92,7 +97,7 @@ public class SqliteChatRunRuntimeOutputQuery
         return RecoveredRuntimeOutput.complete(output.toString());
     }
 
-    private ParsedEvent toStreamJson(EventRow row) {
+    private ParsedEvent toStreamJson(EventRow row, boolean includeToolDetails) {
         try {
             if (row.payload == null) return null;
             if (row.payloadSize
@@ -115,7 +120,7 @@ public class SqliteChatRunRuntimeOutputQuery
                     json = toolStartedStreamJson(root);
                     break;
                 case "tool_finished":
-                    json = toolFinishedStreamJson(root);
+                    json = toolFinishedStreamJson(root, includeToolDetails);
                     break;
                 default:
                     return null;
@@ -176,20 +181,12 @@ public class SqliteChatRunRuntimeOutputQuery
     }
 
     @SuppressWarnings("unchecked")
-    private String toolFinishedStreamJson(JsonNode root) {
+    private String toolFinishedStreamJson(JsonNode root, boolean includeToolDetails) {
         JsonNode callId = root.get("callId");
-        JsonNode status = root.get("status");
         JsonNode outputContent = root.get("outputContent");
         if (callId == null) return null;
-        Map<String, Object> content = new LinkedHashMap<>();
-        content.put("type", "tool_result");
-        content.put("tool_use_id", callId.textValue());
-        content.put("content", status != null ? status.textValue() : "");
-        if ("FAILED".equals(status != null ? status.textValue() : null)) {
-            content.put("is_error", true);
-        }
         Map<String, Object> message = new LinkedHashMap<>();
-        message.put("content", List.of(content));
+        message.put("content", List.of(toolResultBlock(root, callId.textValue(), includeToolDetails)));
         Map<String, Object> wrapper = new LinkedHashMap<>();
         wrapper.put("type", "user");
         wrapper.put("message", message);
@@ -200,6 +197,35 @@ public class SqliteChatRunRuntimeOutputQuery
             return MAPPER.writeValueAsString(wrapper);
         } catch (java.io.IOException failure) {
             return null;
+        }
+    }
+
+    private Map<String, Object> toolResultBlock(JsonNode root, String callId, boolean includeToolDetails) {
+        JsonNode status = root.path("status");
+        Map<String, Object> block = new LinkedHashMap<>();
+        block.put("type", "tool_result");
+        block.put("tool_use_id", callId);
+        block.put("content", status.isMissingNode() ? "" : status.textValue());
+        if ("FAILED".equals(status.textValue())) {
+            block.put("is_error", true);
+        }
+        if (includeToolDetails) {
+            appendToolResultDetails(root, block, status);
+        }
+        return block;
+    }
+
+    private void appendToolResultDetails(JsonNode root, Map<String, Object> block, JsonNode status) {
+        if (status.isTextual()) {
+            block.put("status", status.textValue());
+        }
+        JsonNode toolName = root.path("tool");
+        if (toolName.isTextual()) {
+            block.put("name", toolName.textValue());
+        }
+        JsonNode durationMs = root.path("durationMs");
+        if (durationMs.isIntegralNumber() && durationMs.canConvertToLong()) {
+            block.put("durationMs", durationMs.longValue());
         }
     }
 

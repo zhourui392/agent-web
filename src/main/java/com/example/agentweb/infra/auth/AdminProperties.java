@@ -26,7 +26,7 @@ public class AdminProperties {
             "/api/metrics",
             "/api/admin-users",
             "/api/admin-settings",
-            "/api/admin/workbenches",
+            "/api/admin/sub-agents",
             "/api/refinery"
     ));
 }

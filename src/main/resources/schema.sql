@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS chat_tool_invocation (
     source                TEXT    NOT NULL,
     source_message_id     INTEGER,
     migration_confidence  TEXT,
-    CHECK (provider IN ('CLAUDE', 'CODEX', 'NATIVE')),
+    CHECK (provider IN ('CLAUDE', 'CODEX', 'ANTIGRAVITY', 'NATIVE')),
     CHECK (invocation_kind IN ('TOOL_USE', 'COMMAND_EXECUTION', 'SKILL')),
     CHECK ((invocation_kind = 'TOOL_USE' AND tool_name IS NOT NULL AND skill_name IS NULL)
         OR (invocation_kind = 'COMMAND_EXECUTION' AND tool_name IS NULL AND skill_name IS NULL)
@@ -234,6 +234,7 @@ CREATE TABLE IF NOT EXISTS scheduled_task (
     cron_expr       TEXT    NOT NULL,
     prompt          TEXT    NOT NULL,
     working_dir     TEXT    NOT NULL,
+    agent_type      TEXT    NOT NULL DEFAULT 'CODEX',
     enabled         INTEGER NOT NULL DEFAULT 1,
     created_at      TEXT    NOT NULL,
     updated_at      TEXT    NOT NULL,
@@ -413,110 +414,7 @@ CREATE TABLE IF NOT EXISTS app_setting (
     updated_at    INTEGER NOT NULL
 );
 
--- 公共 Workspace Snapshot 是不可变观察事实；父行保存领域 Hash 与子项数量，恢复时拒绝半截聚合。
-CREATE TABLE IF NOT EXISTS workspace_snapshot (
-    snapshot_id            TEXT    PRIMARY KEY,
-    purpose                TEXT    NOT NULL,
-    workspace_root         TEXT    NOT NULL,
-    primary_repository_key TEXT    NOT NULL,
-    topology_hash          TEXT    NOT NULL,
-    clean                  INTEGER NOT NULL,
-    state_hash             TEXT    NOT NULL,
-    capture_started_at     INTEGER NOT NULL,
-    captured_at            INTEGER NOT NULL,
-    repository_count       INTEGER NOT NULL,
-    anomaly_count          INTEGER NOT NULL,
-    CHECK (length(snapshot_id) BETWEEN 1 AND 128),
-    CHECK (length(purpose) BETWEEN 1 AND 64
-        AND purpose GLOB '[A-Z]*' AND purpose NOT GLOB '*[^A-Z0-9_]*'),
-    CHECK (length(workspace_root) BETWEEN 1 AND 4096),
-    CHECK (length(primary_repository_key) BETWEEN 1 AND 512),
-    CHECK (length(topology_hash) = 64
-        AND topology_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (clean IN (0, 1)),
-    CHECK (length(state_hash) = 64
-        AND state_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (captured_at >= capture_started_at),
-    CHECK (repository_count >= 1),
-    CHECK (anomaly_count >= 0)
-);
-
-CREATE TABLE IF NOT EXISTS workspace_snapshot_repository (
-    snapshot_id         TEXT    NOT NULL,
-    repository_key      TEXT    NOT NULL,
-    repository_order    INTEGER NOT NULL,
-    repository_root     TEXT    NOT NULL,
-    branch              TEXT    NOT NULL,
-    git_head            TEXT    NOT NULL,
-    clean               INTEGER NOT NULL,
-    diff_hash           TEXT    NOT NULL,
-    captured_at         INTEGER NOT NULL,
-    primary_repository  INTEGER NOT NULL,
-    changed_file_count  INTEGER NOT NULL,
-    PRIMARY KEY(snapshot_id, repository_key),
-    UNIQUE(snapshot_id, repository_order),
-    FOREIGN KEY(snapshot_id) REFERENCES workspace_snapshot(snapshot_id) ON DELETE CASCADE,
-    CHECK (length(repository_key) BETWEEN 1 AND 512),
-    CHECK (repository_order >= 0),
-    CHECK (length(repository_root) BETWEEN 1 AND 4096),
-    CHECK (length(branch) BETWEEN 1 AND 512),
-    CHECK (length(git_head) IN (40, 64)
-        AND git_head NOT GLOB '*[^0-9a-f]*'),
-    CHECK (clean IN (0, 1)),
-    CHECK (length(diff_hash) = 64
-        AND diff_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (primary_repository IN (0, 1)),
-    CHECK (changed_file_count >= 0)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_workspace_snapshot_one_primary
-    ON workspace_snapshot_repository(snapshot_id) WHERE primary_repository = 1;
-
-CREATE TABLE IF NOT EXISTS workspace_snapshot_changed_file (
-    snapshot_id       TEXT    NOT NULL,
-    repository_key    TEXT    NOT NULL,
-    file_path         TEXT    NOT NULL,
-    file_order        INTEGER NOT NULL,
-    status            TEXT    NOT NULL,
-    state_fingerprint TEXT    NOT NULL,
-    sensitive         INTEGER NOT NULL,
-    PRIMARY KEY(snapshot_id, repository_key, file_path),
-    UNIQUE(snapshot_id, repository_key, file_order),
-    FOREIGN KEY(snapshot_id, repository_key)
-        REFERENCES workspace_snapshot_repository(snapshot_id, repository_key)
-        ON DELETE CASCADE,
-    CHECK (length(file_path) BETWEEN 1 AND 4096),
-    CHECK (file_order >= 0),
-    CHECK (length(status) BETWEEN 1 AND 64),
-    CHECK (length(state_fingerprint) = 64
-        AND state_fingerprint NOT GLOB '*[^0-9a-f]*'),
-    CHECK (sensitive IN (0, 1))
-);
-
-CREATE TABLE IF NOT EXISTS workspace_snapshot_anomaly (
-    snapshot_id    TEXT    NOT NULL,
-    anomaly_order  INTEGER NOT NULL,
-    kind           TEXT    NOT NULL,
-    repository_key TEXT,
-    detail         TEXT    NOT NULL,
-    PRIMARY KEY(snapshot_id, anomaly_order),
-    FOREIGN KEY(snapshot_id) REFERENCES workspace_snapshot(snapshot_id) ON DELETE CASCADE,
-    FOREIGN KEY(snapshot_id, repository_key)
-        REFERENCES workspace_snapshot_repository(snapshot_id, repository_key)
-        ON DELETE CASCADE,
-    CHECK (anomaly_order >= 0),
-    CHECK (kind IN ('CAPTURE_FAILED', 'OUTPUT_TRUNCATED', 'PATH_OUT_OF_BOUNDS',
-        'SECONDARY_VERIFY_MISMATCH', 'CHANGED_FILES_LIMIT_EXCEEDED', 'OTHER')),
-    CHECK (repository_key IS NULL OR length(repository_key) BETWEEN 1 AND 512),
-    CHECK (length(detail) BETWEEN 1 AND 2048)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workspace_snapshot_purpose_captured
-    ON workspace_snapshot(purpose, captured_at);
-CREATE INDEX IF NOT EXISTS idx_workspace_snapshot_anomaly_kind
-    ON workspace_snapshot_anomaly(kind, snapshot_id);
-
--- Local Development Workbench 写模型。Workbench 是状态唯一来源；归档只读保留，不提供物理删除端口。
+-- 聊天模式使用的能力来源与版本。表名沿用既有 SQLite 布局。
 CREATE TABLE IF NOT EXISTS workbench_capability_source_configuration (
     singleton_id               INTEGER PRIMARY KEY CHECK(singleton_id = 1),
     command_directories_json   TEXT    NOT NULL,
@@ -570,673 +468,6 @@ CREATE TABLE IF NOT EXISTS workbench_mcp_server_definition_revision (
         AND definition_hash NOT GLOB '*[^0-9a-f]*'),
     CHECK (length(payload_hash) = 64 AND payload_hash NOT GLOB '*[^0-9a-f]*')
 );
-
-CREATE TABLE IF NOT EXISTS workbench_stage_catalog (
-    singleton_id    INTEGER PRIMARY KEY CHECK(singleton_id = 1),
-    catalog_version INTEGER NOT NULL CHECK(catalog_version >= 1),
-    updated_at      INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_definition (
-    definition_identifier      TEXT    PRIMARY KEY,
-    current_published_revision INTEGER,
-    disabled                   INTEGER NOT NULL CHECK(disabled IN (0, 1)),
-    created_by_id              TEXT    NOT NULL,
-    created_by_name            TEXT    NOT NULL,
-    created_at                 INTEGER NOT NULL,
-    updated_by_id              TEXT    NOT NULL,
-    updated_by_name            TEXT    NOT NULL,
-    updated_at                 INTEGER NOT NULL,
-    version                    INTEGER NOT NULL CHECK(version >= 1)
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_draft (
-    definition_identifier        TEXT PRIMARY KEY,
-    based_on_published_revision  INTEGER,
-    draft_content_json           TEXT    NOT NULL,
-    draft_hash                   TEXT    NOT NULL,
-    saved_by_id                  TEXT    NOT NULL,
-    saved_by_name                TEXT    NOT NULL,
-    saved_at                     INTEGER NOT NULL,
-    FOREIGN KEY(definition_identifier)
-        REFERENCES workbench_stage_definition(definition_identifier) ON DELETE CASCADE,
-    CHECK (length(draft_hash) = 64 AND draft_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_definition_revision (
-    definition_identifier TEXT    NOT NULL,
-    revision_number       INTEGER NOT NULL CHECK(revision_number >= 1),
-    sequence_number       INTEGER NOT NULL CHECK(sequence_number >= 1),
-    display_name          TEXT    NOT NULL,
-    description           TEXT    NOT NULL,
-    stage_rules           TEXT    NOT NULL,
-    allowed_run_modes_json TEXT   NOT NULL,
-    definition_hash       TEXT    NOT NULL,
-    hash_schema           TEXT    NOT NULL DEFAULT 'workbench-stage-revision@1',
-    execution_defaults_json TEXT,
-    delivery_contract_json  TEXT,
-    created_by_id         TEXT    NOT NULL,
-    created_by_name       TEXT    NOT NULL,
-    created_at            INTEGER NOT NULL,
-    published_at          INTEGER NOT NULL,
-    PRIMARY KEY(definition_identifier, revision_number),
-    FOREIGN KEY(definition_identifier)
-        REFERENCES workbench_stage_definition(definition_identifier) ON DELETE RESTRICT,
-    CHECK (length(definition_hash) = 64
-        AND definition_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_definition_command (
-    definition_identifier TEXT    NOT NULL,
-    revision_number       INTEGER NOT NULL,
-    command_order         INTEGER NOT NULL CHECK(command_order >= 0),
-    capability_identifier TEXT    NOT NULL,
-    capability_version    TEXT    NOT NULL,
-    capability_hash       TEXT    NOT NULL,
-    PRIMARY KEY(definition_identifier, revision_number, command_order),
-    UNIQUE(definition_identifier, revision_number, capability_identifier),
-    FOREIGN KEY(definition_identifier, revision_number)
-        REFERENCES workbench_stage_definition_revision(
-            definition_identifier, revision_number) ON DELETE CASCADE,
-    CHECK (length(capability_hash) = 64
-        AND capability_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_definition_skill (
-    definition_identifier TEXT    NOT NULL,
-    revision_number       INTEGER NOT NULL,
-    skill_order           INTEGER NOT NULL CHECK(skill_order >= 0),
-    capability_identifier TEXT    NOT NULL,
-    capability_version    TEXT    NOT NULL,
-    capability_hash       TEXT    NOT NULL,
-    required              INTEGER NOT NULL CHECK(required IN (0, 1)),
-    PRIMARY KEY(definition_identifier, revision_number, skill_order),
-    UNIQUE(definition_identifier, revision_number, capability_identifier),
-    FOREIGN KEY(definition_identifier, revision_number)
-        REFERENCES workbench_stage_definition_revision(
-            definition_identifier, revision_number) ON DELETE CASCADE,
-    CHECK (length(capability_hash) = 64
-        AND capability_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_definition_mcp_server (
-    definition_identifier TEXT    NOT NULL,
-    revision_number       INTEGER NOT NULL,
-    mcp_order             INTEGER NOT NULL CHECK(mcp_order >= 0),
-    capability_identifier TEXT    NOT NULL,
-    capability_version    TEXT    NOT NULL,
-    capability_hash       TEXT    NOT NULL,
-    required              INTEGER NOT NULL CHECK(required IN (0, 1)),
-    maximum_access        TEXT    NOT NULL CHECK(maximum_access IN ('READ', 'WRITE')),
-    transport             TEXT    NOT NULL CHECK(transport IN ('STDIO', 'STREAMABLE_HTTP')),
-    PRIMARY KEY(definition_identifier, revision_number, mcp_order),
-    UNIQUE(definition_identifier, revision_number, capability_identifier),
-    FOREIGN KEY(definition_identifier, revision_number)
-        REFERENCES workbench_stage_definition_revision(
-            definition_identifier, revision_number) ON DELETE CASCADE,
-    CHECK (length(capability_hash) = 64
-        AND capability_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench (
-    id                                TEXT    PRIMARY KEY,
-    owner_id                          TEXT    NOT NULL,
-    owner_name                        TEXT    NOT NULL,
-    title                             TEXT    NOT NULL,
-    original_goal                     TEXT    NOT NULL,
-    agent_type                        TEXT    NOT NULL,
-    environment                       TEXT,
-    workspace_root                    TEXT    NOT NULL,
-    primary_repository_key            TEXT    NOT NULL,
-    repository_scope_hash             TEXT    NOT NULL,
-    creation_snapshot_id              TEXT    NOT NULL,
-    creation_snapshot_topology_hash   TEXT    NOT NULL,
-    creation_snapshot_state_hash      TEXT    NOT NULL,
-    creation_snapshot_repository_count INTEGER NOT NULL,
-    active_write_run_id               TEXT,
-    use_worktree                      INTEGER NOT NULL DEFAULT 0,
-    worktree_path                     TEXT,
-    worktree_branch                   TEXT,
-    status                            TEXT    NOT NULL,
-    created_at                        INTEGER NOT NULL,
-    updated_at                        INTEGER NOT NULL,
-    version                           INTEGER NOT NULL,
-    FOREIGN KEY(creation_snapshot_id)
-        REFERENCES workspace_snapshot(snapshot_id) ON DELETE RESTRICT,
-    CHECK (use_worktree IN (0, 1)),
-    CHECK (worktree_path IS NULL OR length(worktree_path) BETWEEN 1 AND 4096),
-    CHECK (worktree_branch IS NULL OR length(worktree_branch) BETWEEN 1 AND 512),
-    CHECK (use_worktree = 0 OR worktree_path IS NOT NULL),
-    CHECK (length(id) BETWEEN 1 AND 128),
-    CHECK (length(owner_id) BETWEEN 1 AND 128),
-    CHECK (length(owner_name) BETWEEN 1 AND 256),
-    CHECK (length(title) BETWEEN 1 AND 512),
-    CHECK (length(original_goal) BETWEEN 1 AND 16000),
-    CHECK (agent_type IN ('CODEX', 'CLAUDE', 'NATIVE')),
-    CHECK (environment IS NULL OR length(environment) BETWEEN 1 AND 256),
-    CHECK (length(workspace_root) BETWEEN 1 AND 4096),
-    CHECK (length(primary_repository_key) BETWEEN 1 AND 512),
-    CHECK (length(repository_scope_hash) = 64
-        AND repository_scope_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(creation_snapshot_topology_hash) = 64
-        AND creation_snapshot_topology_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(creation_snapshot_state_hash) = 64
-        AND creation_snapshot_state_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (creation_snapshot_repository_count >= 1),
-    CHECK (status IN ('ACTIVE', 'ARCHIVED')),
-    CHECK (updated_at >= created_at),
-    CHECK (version >= 0)
-);
-
-CREATE TABLE IF NOT EXISTS workbench_repository_scope (
-    workbench_id        TEXT    NOT NULL,
-    repository_key     TEXT    NOT NULL,
-    relative_path      TEXT    NOT NULL,
-    repository_root    TEXT    NOT NULL,
-    root_fingerprint   TEXT    NOT NULL,
-    primary_repository INTEGER NOT NULL,
-    PRIMARY KEY(workbench_id, repository_key),
-    UNIQUE(workbench_id, repository_root),
-    FOREIGN KEY(workbench_id) REFERENCES workbench(id) ON DELETE CASCADE,
-    CHECK (length(repository_key) BETWEEN 1 AND 512),
-    CHECK (relative_path = repository_key),
-    CHECK (length(repository_root) BETWEEN 1 AND 4096),
-    CHECK (length(root_fingerprint) = 64
-        AND root_fingerprint NOT GLOB '*[^0-9a-f]*'),
-    CHECK (primary_repository IN (0, 1))
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_workbench_scope_one_primary
-    ON workbench_repository_scope(workbench_id) WHERE primary_repository = 1;
-
--- Workbench Stage Instance。Stage Snapshot 创建后不可变，不回查当前 Stage Catalog。
-CREATE TABLE IF NOT EXISTS workbench_stage (
-    workbench_id                TEXT    NOT NULL,
-    stage_instance_identifier   TEXT    NOT NULL,
-    definition_identifier       TEXT    NOT NULL,
-    definition_revision         INTEGER NOT NULL,
-    definition_hash             TEXT    NOT NULL,
-    sequence_number             INTEGER NOT NULL,
-    stage_snapshot_json         TEXT    NOT NULL,
-    stage_snapshot_hash         TEXT    NOT NULL,
-    status                      TEXT    NOT NULL,
-    conversation_generation     INTEGER NOT NULL,
-    active_run_id               TEXT,
-    active_run_mode             TEXT,
-    active_run_prepared_at      INTEGER,
-    last_activity_at            INTEGER,
-    completed_at                INTEGER,
-    PRIMARY KEY(workbench_id, stage_instance_identifier),
-    UNIQUE(workbench_id, definition_identifier),
-    UNIQUE(workbench_id, sequence_number),
-    FOREIGN KEY(workbench_id) REFERENCES workbench(id) ON DELETE CASCADE,
-    CHECK (length(stage_instance_identifier) BETWEEN 1 AND 128),
-    CHECK (length(definition_identifier) BETWEEN 1 AND 128),
-    CHECK (definition_revision >= 1),
-    CHECK (sequence_number >= 1),
-    CHECK (length(definition_hash) = 64
-        AND definition_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(stage_snapshot_json) >= 2),
-    CHECK (length(stage_snapshot_hash) = 64
-        AND stage_snapshot_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (status IN ('NOT_STARTED', 'IN_PROGRESS', 'HUMAN_COMPLETED')),
-    CHECK (conversation_generation >= 0),
-    CHECK (active_run_mode IS NULL
-        OR active_run_mode IN ('DISCUSS_READ_ONLY', 'MODIFY_WORKSPACE')),
-    CHECK ((active_run_id IS NULL AND active_run_mode IS NULL
-            AND active_run_prepared_at IS NULL)
-        OR (active_run_id IS NOT NULL AND active_run_mode IS NOT NULL
-            AND active_run_prepared_at IS NOT NULL)),
-    CHECK (status = 'HUMAN_COMPLETED' OR completed_at IS NULL),
-    CHECK (status <> 'HUMAN_COMPLETED' OR completed_at IS NOT NULL)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_workbench_stage_one_modify_run
-    ON workbench_stage(workbench_id) WHERE active_run_mode = 'MODIFY_WORKSPACE';
-
-CREATE TABLE IF NOT EXISTS workbench_stage_conversation (
-    workbench_id                TEXT    NOT NULL,
-    stage_instance_identifier   TEXT    NOT NULL,
-    generation                  INTEGER NOT NULL,
-    session_id                  TEXT    NOT NULL,
-    created_by_id               TEXT    NOT NULL,
-    created_by_name             TEXT    NOT NULL,
-    created_at                  INTEGER NOT NULL,
-    retired_at                  INTEGER,
-    PRIMARY KEY(workbench_id, stage_instance_identifier, generation),
-    UNIQUE(session_id),
-    FOREIGN KEY(workbench_id, stage_instance_identifier)
-        REFERENCES workbench_stage(
-            workbench_id, stage_instance_identifier) ON DELETE CASCADE,
-    CHECK (generation >= 0),
-    CHECK (length(session_id) BETWEEN 1 AND 128),
-    CHECK (length(created_by_id) BETWEEN 1 AND 128),
-    CHECK (length(created_by_name) BETWEEN 1 AND 256),
-    CHECK (retired_at IS NULL OR retired_at >= created_at)
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS
-    idx_workbench_stage_conversation_exact_binding
-    ON workbench_stage_conversation(
-        workbench_id, stage_instance_identifier, generation, session_id);
-
--- Stage Run 只引用冻结 Stage Snapshot 和精确 Stage Instance。
-CREATE TABLE IF NOT EXISTS workbench_stage_run_snapshot (
-    run_id                           TEXT    PRIMARY KEY,
-    workbench_id                     TEXT    NOT NULL,
-    stage_instance_identifier        TEXT    NOT NULL,
-    stage_definition_identifier      TEXT    NOT NULL,
-    stage_definition_revision        INTEGER NOT NULL,
-    stage_snapshot_hash              TEXT    NOT NULL,
-    submission_idempotency_key       TEXT    NOT NULL,
-    submission_request_hash          TEXT    NOT NULL,
-    run_mode                         TEXT    NOT NULL,
-    repository_scope_hash            TEXT    NOT NULL,
-    workspace_snapshot_id            TEXT    NOT NULL,
-    workspace_snapshot_topology_hash TEXT    NOT NULL,
-    workspace_snapshot_state_hash    TEXT    NOT NULL,
-    workspace_snapshot_repository_count INTEGER NOT NULL,
-    capability_bindings_json         TEXT    NOT NULL,
-    capability_snapshot_hash         TEXT    NOT NULL,
-    command_binding_json             TEXT,
-    command_binding_hash             TEXT,
-    context_version                  INTEGER NOT NULL,
-    context_hash                     TEXT    NOT NULL,
-    context_documents_json           TEXT    NOT NULL,
-    prompt_parts_json                TEXT    NOT NULL,
-    prompt_hash                      TEXT    NOT NULL,
-    attachments_json                 TEXT    NOT NULL DEFAULT '[]',
-    runtime_enforcement_json         TEXT    NOT NULL,
-    created_at                       INTEGER NOT NULL,
-    FOREIGN KEY(workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY(workbench_id, stage_instance_identifier)
-        REFERENCES workbench_stage(workbench_id, stage_instance_identifier)
-        ON DELETE RESTRICT,
-    FOREIGN KEY(workspace_snapshot_id)
-        REFERENCES workspace_snapshot(snapshot_id) ON DELETE RESTRICT,
-    UNIQUE(workbench_id, stage_instance_identifier,
-        submission_idempotency_key),
-    CHECK (length(stage_instance_identifier) BETWEEN 1 AND 128),
-    CHECK (stage_definition_revision >= 1),
-    CHECK (length(stage_snapshot_hash) = 64
-        AND stage_snapshot_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(submission_idempotency_key) BETWEEN 1 AND 128),
-    CHECK (length(submission_request_hash) = 64
-        AND submission_request_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (run_mode IN ('DISCUSS_READ_ONLY', 'MODIFY_WORKSPACE')),
-    CHECK (length(repository_scope_hash) = 64
-        AND repository_scope_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(workspace_snapshot_topology_hash) = 64
-        AND workspace_snapshot_topology_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(workspace_snapshot_state_hash) = 64
-        AND workspace_snapshot_state_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (workspace_snapshot_repository_count >= 1),
-    CHECK (length(capability_snapshot_hash) = 64
-        AND capability_snapshot_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK ((command_binding_json IS NULL AND command_binding_hash IS NULL)
-        OR (command_binding_json IS NOT NULL
-            AND length(command_binding_hash) = 64
-            AND command_binding_hash NOT GLOB '*[^0-9a-f]*')),
-    CHECK (context_version >= 0),
-    CHECK (length(context_hash) = 64
-        AND context_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(prompt_hash) = 64
-        AND prompt_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE UNIQUE INDEX IF NOT EXISTS
-    idx_workbench_stage_run_snapshot_prompt_binding
-    ON workbench_stage_run_snapshot(run_id, prompt_hash, created_at);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_stage_run_snapshot_workbench
-    ON workbench_stage_run_snapshot(workbench_id, created_at DESC);
-
--- Stage Runtime 的私有 Prompt；公开 API 只暴露 Snapshot Hash。
-CREATE TABLE IF NOT EXISTS workbench_stage_run_prompt_payload (
-    run_id            TEXT    PRIMARY KEY,
-    final_prompt      TEXT    NOT NULL,
-    prompt_hash       TEXT    NOT NULL,
-    history_delivery  TEXT    NOT NULL,
-    created_at        INTEGER NOT NULL,
-    FOREIGN KEY(run_id, prompt_hash, created_at)
-        REFERENCES workbench_stage_run_snapshot(run_id, prompt_hash, created_at)
-        ON DELETE RESTRICT,
-    CHECK (length(trim(final_prompt)) >= 1),
-    CHECK (length(prompt_hash) = 64
-        AND prompt_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (history_delivery IN ('PROMPT_PREFIX', 'PROVIDER_RESUME', 'TYPED'))
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_owner_updated
-    ON workbench(owner_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_workbench_status_updated
-    ON workbench(status, updated_at DESC);
-
--- Admin 对异常 Workbench Run 的停止/对账动作只追加审计，不借用 Owner 身份。
-CREATE TABLE IF NOT EXISTS workbench_admin_audit (
-    audit_id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    workbench_id        TEXT    NOT NULL,
-    run_id              TEXT    NOT NULL,
-    action              TEXT    NOT NULL,
-    outcome             TEXT    NOT NULL,
-    administrator_id    TEXT    NOT NULL,
-    administrator_name  TEXT    NOT NULL,
-    occurred_at          INTEGER NOT NULL,
-    FOREIGN KEY(workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    CHECK (length(run_id) BETWEEN 1 AND 128),
-    CHECK (action IN ('STOP', 'RECONCILE')),
-    CHECK (length(outcome) BETWEEN 1 AND 64
-        AND outcome GLOB '[A-Z]*' AND outcome NOT GLOB '*[^A-Z0-9_]*'),
-    CHECK (length(administrator_id) BETWEEN 1 AND 128),
-    CHECK (length(administrator_name) BETWEEN 1 AND 256),
-    CHECK (occurred_at >= 0)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_admin_audit_workbench
-    ON workbench_admin_audit(workbench_id, occurred_at DESC, audit_id DESC);
-
--- Stage 上传附件只保存逻辑身份和不可逆摘要；storage_key 是服务端不透明键。
-CREATE TABLE IF NOT EXISTS workbench_stage_uploaded_attachment (
-    attachment_id              TEXT    PRIMARY KEY,
-    owner_id                   TEXT    NOT NULL,
-    owner_name                 TEXT    NOT NULL,
-    workbench_id               TEXT    NOT NULL,
-    stage_instance_identifier  TEXT    NOT NULL,
-    conversation_id            TEXT    NOT NULL,
-    conversation_generation    INTEGER NOT NULL,
-    display_name               TEXT    NOT NULL,
-    media_type                 TEXT    NOT NULL,
-    size_bytes                 INTEGER NOT NULL,
-    sha256                     TEXT    NOT NULL,
-    storage_key                TEXT    NOT NULL UNIQUE,
-    status                     TEXT    NOT NULL,
-    bound_run_id               TEXT,
-    created_at                 INTEGER NOT NULL,
-    expires_at                 INTEGER NOT NULL,
-    updated_at                 INTEGER NOT NULL,
-    version                    INTEGER NOT NULL,
-    FOREIGN KEY(
-        workbench_id, stage_instance_identifier,
-        conversation_generation, conversation_id)
-        REFERENCES workbench_stage_conversation(
-            workbench_id, stage_instance_identifier,
-            generation, session_id) ON DELETE RESTRICT,
-    CHECK (length(attachment_id) BETWEEN 1 AND 128),
-    CHECK (length(owner_id) BETWEEN 1 AND 128),
-    CHECK (length(owner_name) BETWEEN 1 AND 256),
-    CHECK (length(stage_instance_identifier) BETWEEN 1 AND 128),
-    CHECK (length(conversation_id) BETWEEN 1 AND 128),
-    CHECK (conversation_generation >= 0),
-    CHECK (length(display_name) BETWEEN 1 AND 255),
-    CHECK (instr(display_name, '/') = 0
-        AND instr(display_name, char(92)) = 0),
-    CHECK (length(media_type) BETWEEN 1 AND 160),
-    CHECK (size_bytes BETWEEN 1 AND 2147483647),
-    CHECK (length(sha256) = 64
-        AND sha256 NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(storage_key) = 64
-        AND storage_key NOT GLOB '*[^0-9a-f]*'),
-    CHECK (status IN ('AVAILABLE', 'BOUND', 'RELEASE_PENDING')),
-    CHECK ((status = 'AVAILABLE' AND bound_run_id IS NULL)
-        OR (status = 'BOUND' AND bound_run_id IS NOT NULL)
-        OR status = 'RELEASE_PENDING'),
-    CHECK (expires_at >= created_at),
-    CHECK (updated_at >= created_at),
-    CHECK (version >= 0)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_stage_uploaded_attachment_quota
-    ON workbench_stage_uploaded_attachment(
-        owner_id, workbench_id, stage_instance_identifier,
-        conversation_id, conversation_generation, status, expires_at);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_stage_uploaded_attachment_cleanup
-    ON workbench_stage_uploaded_attachment(
-        status, expires_at, attachment_id);
-
-CREATE TABLE IF NOT EXISTS workbench_creation_request (
-    owner_id        TEXT    NOT NULL,
-    owner_name      TEXT    NOT NULL,
-    idempotency_key TEXT    NOT NULL,
-    request_hash    TEXT    NOT NULL,
-    workbench_id    TEXT    NOT NULL,
-    created_at      INTEGER NOT NULL,
-    PRIMARY KEY(owner_id, idempotency_key),
-    UNIQUE(workbench_id),
-    FOREIGN KEY(workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    CHECK (length(owner_id) BETWEEN 1 AND 128),
-    CHECK (length(owner_name) BETWEEN 1 AND 256),
-    CHECK (length(idempotency_key) BETWEEN 1 AND 128),
-    CHECK (length(request_hash) = 64
-        AND request_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_conversation_restart_receipt (
-    owner_id                   TEXT    NOT NULL,
-    owner_name                 TEXT    NOT NULL,
-    idempotency_key            TEXT    NOT NULL,
-    workbench_id               TEXT    NOT NULL,
-    stage_instance_identifier  TEXT    NOT NULL,
-    previous_session_id        TEXT    NOT NULL,
-    session_id                 TEXT    NOT NULL,
-    conversation_generation    INTEGER NOT NULL,
-    workbench_version          INTEGER NOT NULL,
-    created_at                 INTEGER NOT NULL,
-    PRIMARY KEY(owner_id, idempotency_key),
-    UNIQUE(session_id),
-    FOREIGN KEY(workbench_id, stage_instance_identifier)
-        REFERENCES workbench_stage(
-            workbench_id, stage_instance_identifier) ON DELETE RESTRICT,
-    FOREIGN KEY(previous_session_id)
-        REFERENCES chat_session(id) ON DELETE RESTRICT,
-    FOREIGN KEY(session_id)
-        REFERENCES chat_session(id) ON DELETE RESTRICT,
-    CHECK (length(owner_id) BETWEEN 1 AND 128),
-    CHECK (length(owner_name) BETWEEN 1 AND 256),
-    CHECK (length(idempotency_key) BETWEEN 1 AND 128),
-    CHECK (length(stage_instance_identifier) BETWEEN 1 AND 128),
-    CHECK (length(previous_session_id) BETWEEN 1 AND 128),
-    CHECK (length(session_id) BETWEEN 1 AND 128),
-    CHECK (previous_session_id <> session_id),
-    CHECK (conversation_generation >= 1),
-    CHECK (workbench_version >= 0)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_stage_conversation_restart_created
-    ON workbench_stage_conversation_restart_receipt(
-        workbench_id, stage_instance_identifier, created_at DESC);
-
--- ============ Workbench 托管交付与交接（M1） ============
-
-CREATE TABLE IF NOT EXISTS workbench_context (
-    workbench_id TEXT    NOT NULL PRIMARY KEY,
-    version      INTEGER NOT NULL,
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    CHECK (version >= 0)
-);
-
-CREATE TABLE IF NOT EXISTS workbench_context_candidate (
-    candidate_id                   TEXT    NOT NULL PRIMARY KEY,
-    workbench_id                   TEXT    NOT NULL,
-    artifact_id                    TEXT    NOT NULL,
-    source_kind                    TEXT    NOT NULL,
-    source_stage_instance_identifier TEXT NOT NULL,
-    source_run_id                  TEXT    NOT NULL,
-    contract_id                    TEXT    NOT NULL,
-    title                          TEXT    NOT NULL,
-    summary                        TEXT,
-    canonical_json                 TEXT    NOT NULL,
-    markdown_projection            TEXT    NOT NULL,
-    markdown_template_version      TEXT    NOT NULL,
-    content_hash                   TEXT    NOT NULL,
-    status                         TEXT    NOT NULL,
-    version                        INTEGER NOT NULL,
-    created_at                     INTEGER NOT NULL,
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY (source_run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
-    UNIQUE (source_run_id, contract_id, content_hash),
-    CHECK (source_kind = 'MANAGED_ARTIFACT'),
-    CHECK (status IN ('DRAFT', 'PUBLISHED', 'REJECTED')),
-    CHECK (version >= 0),
-    CHECK (length(candidate_id) BETWEEN 1 AND 128),
-    CHECK (length(artifact_id) BETWEEN 1 AND 128),
-    CHECK (length(contract_id) BETWEEN 1 AND 64),
-    CHECK (length(content_hash) = 64
-        AND content_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(canonical_json) BETWEEN 1 AND 65536),
-    CHECK (length(markdown_projection) BETWEEN 1 AND 65536)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_context_candidate_stage
-    ON workbench_context_candidate(
-        workbench_id, source_stage_instance_identifier, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS workbench_context_revision (
-    workbench_id              TEXT    NOT NULL,
-    artifact_id               TEXT    NOT NULL,
-    revision                  INTEGER NOT NULL,
-    source_kind               TEXT    NOT NULL,
-    candidate_id              TEXT    NOT NULL,
-    contract_id               TEXT    NOT NULL,
-    title                     TEXT    NOT NULL,
-    summary                   TEXT,
-    canonical_json            TEXT    NOT NULL,
-    markdown_projection       TEXT    NOT NULL,
-    markdown_template_version TEXT    NOT NULL,
-    content_hash              TEXT    NOT NULL,
-    confirmed_by_owner_id     TEXT    NOT NULL,
-    confirmed_by_owner_name   TEXT    NOT NULL,
-    confirmed_at              INTEGER NOT NULL,
-    PRIMARY KEY (workbench_id, artifact_id, revision),
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY (candidate_id) REFERENCES workbench_context_candidate(candidate_id)
-        ON DELETE RESTRICT,
-    UNIQUE (candidate_id),
-    CHECK (source_kind = 'MANAGED_ARTIFACT'),
-    CHECK (revision >= 1),
-    CHECK (length(artifact_id) BETWEEN 1 AND 128),
-    CHECK (length(content_hash) = 64
-        AND content_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(canonical_json) BETWEEN 1 AND 65536)
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_handoff (
-    handoff_id                       TEXT    NOT NULL PRIMARY KEY,
-    workbench_id                     TEXT    NOT NULL,
-    artifact_id                      TEXT    NOT NULL,
-    artifact_revision                INTEGER NOT NULL,
-    content_hash                     TEXT    NOT NULL,
-    target_stage_instance_identifier TEXT    NOT NULL,
-    target_conversation_generation   INTEGER NOT NULL,
-    request_fingerprint              TEXT    NOT NULL,
-    idempotency_key                  TEXT    NOT NULL,
-    target_run_id                    TEXT    NOT NULL,
-    confirmed_by_owner_id            TEXT    NOT NULL,
-    confirmed_by_owner_name          TEXT    NOT NULL,
-    submitted_at                     INTEGER NOT NULL,
-    status                           TEXT    NOT NULL,
-    failure_code                     TEXT,
-    version                          INTEGER NOT NULL,
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY (workbench_id, artifact_id, artifact_revision)
-        REFERENCES workbench_context_revision(
-            workbench_id, artifact_id, revision) ON DELETE RESTRICT,
-    FOREIGN KEY (target_run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
-    UNIQUE (workbench_id, idempotency_key),
-    UNIQUE (target_run_id),
-    UNIQUE (workbench_id, target_stage_instance_identifier,
-            target_conversation_generation),
-    CHECK (status IN (
-        'SUBMITTED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'INTERRUPTED')),
-    CHECK (artifact_revision >= 1),
-    CHECK (target_conversation_generation >= 1),
-    CHECK (version >= 0),
-    CHECK (length(content_hash) = 64
-        AND content_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(request_fingerprint) = 64
-        AND request_fingerprint NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_stage_run_input (
-    run_id                           TEXT    NOT NULL PRIMARY KEY,
-    workbench_id                     TEXT    NOT NULL,
-    artifact_id                      TEXT    NOT NULL,
-    revision                         INTEGER NOT NULL,
-    source_kind                      TEXT    NOT NULL,
-    content_hash                     TEXT    NOT NULL,
-    binding_hash                     TEXT    NOT NULL,
-    target_stage_instance_identifier TEXT    NOT NULL,
-    target_conversation_generation   INTEGER NOT NULL,
-    handoff_id                       TEXT,
-    FOREIGN KEY (run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY (workbench_id, artifact_id, revision)
-        REFERENCES workbench_context_revision(
-            workbench_id, artifact_id, revision) ON DELETE RESTRICT,
-    FOREIGN KEY (handoff_id) REFERENCES workbench_stage_handoff(handoff_id)
-        ON DELETE RESTRICT,
-    CHECK (source_kind = 'MANAGED_ARTIFACT'),
-    CHECK (revision >= 1),
-    CHECK (target_conversation_generation >= 1),
-    CHECK (length(content_hash) = 64
-        AND content_hash NOT GLOB '*[^0-9a-f]*'),
-    CHECK (length(binding_hash) = 64
-        AND binding_hash NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_stage_run_input_generation
-    ON workbench_stage_run_input(
-        workbench_id, target_stage_instance_identifier,
-        target_conversation_generation);
-
-CREATE TABLE IF NOT EXISTS workbench_delivery_collection (
-    run_id         TEXT    NOT NULL PRIMARY KEY,
-    contract_id    TEXT,
-    status         TEXT    NOT NULL,
-    candidate_id   TEXT,
-    error_code     TEXT,
-    attempt_count  INTEGER NOT NULL,
-    next_retry_at  INTEGER,
-    updated_at     INTEGER NOT NULL,
-    FOREIGN KEY (run_id) REFERENCES chat_run(id) ON DELETE RESTRICT,
-    FOREIGN KEY (candidate_id) REFERENCES workbench_context_candidate(candidate_id)
-        ON DELETE RESTRICT,
-    CHECK (status IN ('DONE', 'INVALID', 'RETRY_PENDING')),
-    CHECK (attempt_count >= 0)
-);
-
-CREATE INDEX IF NOT EXISTS idx_workbench_delivery_collection_retry
-    ON workbench_delivery_collection(status, next_retry_at, run_id);
-
-CREATE TABLE IF NOT EXISTS workbench_delivery_revision_receipt (
-    workbench_id         TEXT    NOT NULL,
-    idempotency_key      TEXT    NOT NULL,
-    source_candidate_id  TEXT    NOT NULL,
-    request_fingerprint  TEXT    NOT NULL,
-    new_candidate_id     TEXT    NOT NULL,
-    created_at           INTEGER NOT NULL,
-    PRIMARY KEY (workbench_id, idempotency_key),
-    FOREIGN KEY (workbench_id) REFERENCES workbench(id) ON DELETE RESTRICT,
-    FOREIGN KEY (source_candidate_id)
-        REFERENCES workbench_context_candidate(candidate_id) ON DELETE RESTRICT,
-    FOREIGN KEY (new_candidate_id)
-        REFERENCES workbench_context_candidate(candidate_id) ON DELETE RESTRICT,
-    CHECK (length(idempotency_key) BETWEEN 1 AND 128),
-    CHECK (length(request_fingerprint) = 64
-        AND request_fingerprint NOT GLOB '*[^0-9a-f]*')
-);
-
-CREATE TABLE IF NOT EXISTS workbench_delivery_collection_cursor (
-    cursor_name         TEXT    NOT NULL PRIMARY KEY,
-    last_finished_at    INTEGER NOT NULL,
-    last_run_id         TEXT    NOT NULL,
-    updated_at          INTEGER NOT NULL,
-    CHECK (length(cursor_name) BETWEEN 1 AND 64),
-    CHECK (last_finished_at >= 0),
-    CHECK (length(last_run_id) BETWEEN 0 AND 128)
-);
-
--- ============ 统一 Chat/Workbench：模式（ChatMode）与交接（HandoffDocument） ============
 
 -- chat_session 模式绑定与切换血缘（DDL 追加列见 SqliteInitializer；新列全部可空，NULL = 原纯 Chat 行为）
 -- mode_id / mode_snapshot / switched_from_session_id / handoff_document_id
@@ -1336,3 +567,84 @@ CREATE TABLE IF NOT EXISTS handoff_document (
 
 CREATE INDEX IF NOT EXISTS idx_handoff_document_to_session
     ON handoff_document(to_session_id);
+
+-- 管理员定义的可复用子 agent。运行配置冻结在 revision，草稿不参与执行。
+CREATE TABLE IF NOT EXISTS sub_agent_definition (
+    id                  TEXT PRIMARY KEY,
+    mention_name        TEXT NOT NULL UNIQUE,
+    display_name        TEXT NOT NULL,
+    description         TEXT NOT NULL DEFAULT '',
+    enabled             INTEGER NOT NULL DEFAULT 0 CHECK (enabled IN (0, 1)),
+    draft_json          TEXT NOT NULL,
+    published_revision  INTEGER CHECK (published_revision IS NULL OR published_revision > 0),
+    version             INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sub_agent_revision (
+    agent_id            TEXT NOT NULL,
+    revision            INTEGER NOT NULL CHECK (revision > 0),
+    config_json         TEXT NOT NULL,
+    config_hash         TEXT NOT NULL,
+    schema_version      TEXT NOT NULL,
+    published_by        TEXT NOT NULL,
+    published_at        INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, revision),
+    FOREIGN KEY (agent_id) REFERENCES sub_agent_definition(id) ON DELETE CASCADE,
+    CHECK (length(config_hash) = 64 AND config_hash NOT GLOB '*[^0-9a-f]*')
+);
+
+CREATE TABLE IF NOT EXISTS sub_agent_grant (
+    agent_id            TEXT NOT NULL,
+    user_id             TEXT NOT NULL,
+    granted_by          TEXT NOT NULL,
+    granted_at          INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, user_id),
+    FOREIGN KEY (agent_id) REFERENCES sub_agent_definition(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_sub_agent_grant_user
+    ON sub_agent_grant(user_id, agent_id);
+
+-- 一项父 ChatRun 可拥有多个独立子 agent 调用。
+CREATE TABLE IF NOT EXISTS sub_agent_invocation_batch (
+    run_id              TEXT PRIMARY KEY,
+    request_hash        TEXT NOT NULL,
+    context_json        TEXT NOT NULL,
+    outcome             TEXT,
+    version             INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at          INTEGER NOT NULL,
+    finished_at         INTEGER,
+    FOREIGN KEY (run_id) REFERENCES chat_run(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sub_agent_invocation (
+    id                  TEXT PRIMARY KEY,
+    run_id              TEXT NOT NULL,
+    agent_id            TEXT NOT NULL,
+    revision            INTEGER NOT NULL,
+    ordinal             INTEGER NOT NULL CHECK (ordinal >= 0),
+    snapshot_json       TEXT NOT NULL,
+    status              TEXT NOT NULL,
+    runtime_handle_json TEXT,
+    output_text         TEXT NOT NULL DEFAULT '',
+    failure_code        TEXT,
+    public_error        TEXT,
+    version             INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at          INTEGER NOT NULL,
+    started_at          INTEGER,
+    finished_at         INTEGER,
+    UNIQUE (run_id, agent_id),
+    UNIQUE (run_id, ordinal),
+    FOREIGN KEY (run_id) REFERENCES sub_agent_invocation_batch(run_id) ON DELETE CASCADE,
+    FOREIGN KEY (agent_id, revision)
+        REFERENCES sub_agent_revision(agent_id, revision),
+    CHECK (status IN (
+        'PENDING', 'RUNNING', 'CANCEL_REQUESTED',
+        'SUCCEEDED', 'FAILED', 'CANCELLED', 'INTERRUPTED'
+    ))
+);
+
+CREATE INDEX IF NOT EXISTS idx_sub_agent_invocation_run
+    ON sub_agent_invocation(run_id, ordinal);

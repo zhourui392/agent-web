@@ -72,14 +72,17 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
                 .workingDir(workingDir)
                 .model(model)
                 .build());
+        if (type == AgentType.ANTIGRAVITY) {
+            cmd = AntigravityExecutableResolver.resolveCommand(cmd);
+        }
 
-        return runProcess(dialect, cmd, workingDir, prompt, cfg.isStdin(), timeoutSeconds);
+        return runProcess(dialect, cfg, cmd, new InvocationTarget(workingDir, prompt, cfg.isStdin(), timeoutSeconds));
     }
 
-    private String runProcess(CliDialect dialect, List<String> cmd, String workingDir, String prompt,
-                              boolean writeStdin, long timeoutSeconds) {
+    private String runProcess(CliDialect dialect, AgentCliProperties.Client cfg,
+                              List<String> cmd, InvocationTarget target) {
         ProcessBuilder pb = new ProcessBuilder(cmd);
-        pb.directory(new File(workingDir));
+        pb.directory(new File(target.workingDir));
         pb.redirectErrorStream(true);
 
         Process process;
@@ -90,20 +93,20 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
                     "failed to spawn CLI process", e);
         }
 
-        feedStdin(process, prompt, writeStdin);
+        feedStdin(process, dialect, cfg, target.prompt, target.writeStdin);
 
         StringBuilder buffer = new StringBuilder();
         Thread reader = startStdoutReader(dialect, process, buffer);
 
         try {
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+            boolean finished = process.waitFor(target.timeoutSeconds, TimeUnit.SECONDS);
             if (!finished) {
                 process.destroyForcibly();
                 // destroyForcibly 是异步请求: 子进程未真正退出前仍持有工作目录句柄,
                 // 调用方 (含测试 @TempDir) 随即清理工作目录会失败。有界等待确保进程被回收。
                 awaitTermination(process);
                 throw new CliInvokeException(CliInvokeException.Reason.TIMEOUT,
-                        "CLI process timed out after " + timeoutSeconds + "s");
+                        "CLI process timed out after " + target.timeoutSeconds + "s");
             }
             reader.join(TimeUnit.SECONDS.toMillis(3));
             int code = process.exitValue();
@@ -122,6 +125,25 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
         }
     }
 
+    /**
+     * 同步 CLI 调用的目标目录、提示词与超时参数。
+     *
+     * @since 2026-12-19
+     */
+    private static final class InvocationTarget {
+        private final String workingDir;
+        private final String prompt;
+        private final boolean writeStdin;
+        private final long timeoutSeconds;
+
+        private InvocationTarget(String workingDir, String prompt, boolean writeStdin, long timeoutSeconds) {
+            this.workingDir = workingDir;
+            this.prompt = prompt;
+            this.writeStdin = writeStdin;
+            this.timeoutSeconds = timeoutSeconds;
+        }
+    }
+
     /** 强杀后有界等待进程退出, 确保工作目录句柄释放; 被中断时恢复中断标志后返回, 不抛出。 */
     private void awaitTermination(Process process) {
         try {
@@ -131,7 +153,8 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
         }
     }
 
-    private void feedStdin(Process process, String prompt, boolean writeStdin) {
+    private void feedStdin(Process process, CliDialect dialect, AgentCliProperties.Client cfg,
+                           String prompt, boolean writeStdin) {
         if (!writeStdin) {
             try {
                 process.getOutputStream().close();
@@ -140,8 +163,12 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
             }
             return;
         }
+        String payload = dialect.formatStdinInput(prompt, cfg);
         try (OutputStream os = process.getOutputStream()) {
-            os.write(prompt.getBytes(StandardCharsets.UTF_8));
+            os.write(payload.getBytes(StandardCharsets.UTF_8));
+            if (dialect.requiresStdinTrailingNewline(cfg)) {
+                os.write('\n');
+            }
             os.flush();
         } catch (IOException e) {
             log.warn("agent-cli-invoke-stdin-write-failed", e);
@@ -159,7 +186,7 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
     }
 
     /**
-     * 启动 stdout 读取线程,每行先经 dialect 归一化(codex 原始 NDJSON → Claude 兼容形态)
+     * 启动 stdout 读取线程，将 Codex NDJSON 转为聊天流事件。
      * 再落入 buffer,使下游 {@link StreamOutputExtractor} 面对统一格式——避免 codex 同步路径
      * (issue-log refine / merge / dedup-match)漏归一化导致整段输出被静默丢弃。
      */
@@ -193,10 +220,10 @@ public class AgentCliInvokerImpl implements AgentCliInvoker {
 
     private AgentCliProperties.Client resolveClient(AgentType type) {
         switch (type) {
-            case CLAUDE:
-                return props.getClaude();
             case CODEX:
                 return props.getCodex();
+            case ANTIGRAVITY:
+                return props.getAntigravity();
             default:
                 throw new CliInvokeException(CliInvokeException.Reason.IO_FAILURE,
                         "unsupported agent type: " + type);

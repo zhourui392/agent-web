@@ -18,13 +18,15 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 模式读侧查询：我的模式、模板库（stage catalog 重解释）、能力目录。
+ * 查询聊天模式、历史模板和能力目录。
  *
  * @author alex
  * @since 2026-08-20
  */
 @Component
 public class SqliteModeQueryService implements ModeQueryService {
+
+    private static final int LEGACY_TEMPLATE_TABLE_COUNT = 5;
 
     private final JdbcTemplate jdbc;
     private final ChatModeRepository modeRepository;
@@ -78,6 +80,9 @@ public class SqliteModeQueryService implements ModeQueryService {
 
     @Override
     public List<ModeTemplateView> listTemplates() {
+        if (!hasLegacyTemplateTables()) {
+            return List.of();
+        }
         return jdbc.query(
                 "SELECT r.definition_identifier, r.revision_number, r.display_name, r.description, "
                         + "(SELECT COUNT(*) FROM workbench_stage_definition_command c "
@@ -108,6 +113,9 @@ public class SqliteModeQueryService implements ModeQueryService {
     @Override
     public ModeTemplateRevisionView findTemplateRevision(
             String definitionIdentifier, long revisionId) {
+        if (!hasLegacyTemplateTables()) {
+            return null;
+        }
         List<ModeTemplateRevisionView> found = jdbc.query(
                 "SELECT definition_identifier, revision_number, display_name, description, "
                         + "stage_rules "
@@ -147,6 +155,16 @@ public class SqliteModeQueryService implements ModeQueryService {
         return new ModeTemplateRevisionView(view.revisionId(), view.definitionIdentifier(),
                 view.displayName(), view.description(), view.stageRules(),
                 commands, skills, mcpServers);
+    }
+
+    private boolean hasLegacyTemplateTables() {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN "
+                        + "('workbench_stage_definition', 'workbench_stage_definition_revision', "
+                        + "'workbench_stage_definition_command', 'workbench_stage_definition_skill', "
+                        + "'workbench_stage_definition_mcp_server')",
+                Integer.class);
+        return Integer.valueOf(LEGACY_TEMPLATE_TABLE_COUNT).equals(count);
     }
 
     private ModeTemplateRevisionView templateRevision(java.sql.ResultSet rs)

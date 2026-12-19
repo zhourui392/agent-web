@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -84,11 +86,13 @@ public final class AgentProcessKernel implements AutoCloseable {
     private final RuntimeCleanup cleanup;
     private final Executor monitorExecutor;
     private final LongSupplier toolNanoTimeSource;
-    private final RuntimeAttachmentVerifier attachmentVerifier;
     private final ScheduledExecutorService watchdogScheduler;
     private final boolean ownsWatchdogScheduler;
     private final ConcurrentMap<String, ExecutionContext> contexts =
             new ConcurrentHashMap<String, ExecutionContext>();
+    private final ProcessEnvironmentSanitizer subAgentEnvironmentSanitizer =
+            new ProcessEnvironmentSanitizer();
+    private final RuntimeHookMaterializer hookMaterializer = new RuntimeHookMaterializer();
 
     public AgentProcessKernel(RuntimeCommandFactory commandFactory,
                               RuntimeWorkspaceMaterializer workspaceMaterializer,
@@ -178,7 +182,6 @@ public final class AgentProcessKernel implements AutoCloseable {
         this.monitorExecutor = Objects.requireNonNull(monitorExecutor, "monitorExecutor");
         this.toolNanoTimeSource = Objects.requireNonNull(
                 toolNanoTimeSource, "toolNanoTimeSource");
-        this.attachmentVerifier = new RuntimeAttachmentVerifier();
         this.watchdogScheduler = new ScheduledThreadPoolExecutor(
                 1, namedFactory("runtime-watchdog"));
         ((ScheduledThreadPoolExecutor) this.watchdogScheduler)
@@ -205,24 +208,22 @@ public final class AgentProcessKernel implements AutoCloseable {
         return startInternal(plan, sink, null, null, null);
     }
 
-    /**
-     * 模式会话的 Claude 能力下发物化（mcp.json + plugin 目录）。
-     * 产物位于 capabilityRoot 内，随既有 executionRoot 清理路径回收。
-     */
-    private ClaudeBuildContextExtras materializeClaudeDelivery(
-            java.nio.file.Path capabilityRoot, RuntimeCapabilityMaterialization capabilities,
-            com.example.agentweb.app.runtime.port.ModeRuntimeDelivery delivery) {
-        try {
-            ClaudeCapabilityDeliveryWriter.ClaudeDelivery written =
-                    new ClaudeCapabilityDeliveryWriter(capabilityRoot)
-                            .write(capabilities, delivery);
-            return new ClaudeBuildContextExtras(
-                    delivery.getAppendSystemPrompt(), delivery.getPermissionMode(),
-                    written.mcpConfigPath(), written.pluginDirPath());
-        } catch (IOException | RuntimeException failure) {
-            throw new IllegalStateException(
-                    "claude capability delivery could not be materialized", failure);
+
+    private void materializeSubAgentEnvironment(
+            AgentExecutionPlan plan,
+            RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
+            Map<String, String> environment) throws IOException {
+        if (plan.getSubAgentBinding() == null) {
+            return;
         }
+        Path codexHome = workspace.getIsolatedHome().resolve(".codex");
+        Files.createDirectories(codexHome);
+        Files.setPosixFilePermissions(codexHome,
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        hookMaterializer.materialize(plan.getSubAgentBinding(), codexHome);
+        subAgentEnvironmentSanitizer.sanitizeForSubAgent(
+                environment, workspace.getIsolatedHome().toString(),
+                codexHome.toString());
     }
 
     /**
@@ -261,17 +262,7 @@ public final class AgentProcessKernel implements AutoCloseable {
         try {
             workspace = workspaceMaterializer.materialize(plan);
             capabilities = capabilityMaterializer.materialize(plan, workspace);
-            ClaudeBuildContextExtras claudeExtras =
-                    dialect == null || dialect.type()
-                            != com.example.agentweb.domain.shared.AgentType.CLAUDE
-                            || plan.getModeRuntimeDelivery() == null
-                            ? ClaudeBuildContextExtras.NONE
-                            : materializeClaudeDelivery(
-                                    workspace.getExecutionRoot().resolve("capabilities"),
-                                    capabilities, plan.getModeRuntimeDelivery());
-            List<String> command = dialect == null
-                    || (dialect.type() == com.example.agentweb.domain.shared.AgentType.CODEX
-                    && legacyBridge == null)
+            List<String> command = legacyBridge == null
                     ? commandFactory.create(plan, workspace, capabilities)
                     : dialect.buildCommand(BuildContext.builder()
                     .config(client)
@@ -281,11 +272,8 @@ public final class AgentProcessKernel implements AutoCloseable {
                     .model(plan.getRuntimeSelection().getModel())
                     .endpoint(plan.getRuntimeSelection().getEndpoint())
                     .reasoningEffort(plan.getRuntimeSelection().getReasoningEffort())
-                    .appendSystemPrompt(claudeExtras.appendSystemPrompt())
-                    .permissionMode(claudeExtras.permissionMode())
-                    .mcpConfigPath(claudeExtras.mcpConfigPath())
-                    .capabilityDir(claudeExtras.pluginDir())
-                    .build());            ProcessBuilder builder = new ProcessBuilder(command);
+                    .build());
+            ProcessBuilder builder = new ProcessBuilder(command);
             builder.directory(workspace.getPrimaryRepositoryRoot().toFile());
             builder.redirectErrorStream(true);
             processEnvironment = builder.environment();
@@ -293,9 +281,7 @@ public final class AgentProcessKernel implements AutoCloseable {
                 processEnvironment.clear();
                 processEnvironment.putAll(baseEnvironment);
             }
-            processEnvironment.put(
-                    "AGENT_WORKBENCH_ATTACHMENT_DIR",
-                    workspace.getAttachmentRoot().toString());
+            materializeSubAgentEnvironment(plan, workspace, processEnvironment);
             if (dialect != null) {
                 if (apiKey != null && !apiKey.isBlank()) {
                     processEnvironment.put(
@@ -307,7 +293,6 @@ public final class AgentProcessKernel implements AutoCloseable {
                             plan.getRuntimeSelection().getEndpoint());
                 }
             }
-            attachmentVerifier.verify(plan, workspace);
             capabilities.applySecretEnvironment(processEnvironment);
             process = builder.start();
             capabilities.clearSecretEnvironment(processEnvironment);
@@ -632,7 +617,6 @@ public final class AgentProcessKernel implements AutoCloseable {
                           RuntimeTerminationReason reason) {
         context.closeWatchdog();
         context.releaseTiming();
-        eventDecoder.clearExecution(context.getHandle().getExecutionId());
         context.getCapabilities().close();
         RuntimeCleanup.CleanupResult cleanupResult = cleanup.cleanup(
                 context.getWorkspace().getExecutionRoot());
@@ -913,7 +897,7 @@ public final class AgentProcessKernel implements AutoCloseable {
                 RuntimeEventDecoder decoder, String line) {
             RuntimeEventDecoder.DecodedEvent decoded = decoder.decode(
                     handle.getExecutionId(), sequence.incrementAndGet(), line,
-                    capabilities, plan.getWorkspaceLayout(), dialect);
+                    capabilities, plan.getWorkspaceLayout());
             if (decoded.getEvent() != null) {
                 sink.onEvent(toolTiming.enhance(decoded.getEvent()));
             }

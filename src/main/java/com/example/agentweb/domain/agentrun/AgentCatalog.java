@@ -23,6 +23,9 @@ public final class AgentCatalog {
         EnumMap<AgentType, AgentRuntimeAvailability> availability = availabilityByType(runtimes);
         EnumMap<AgentType, AgentOffer> result = new EnumMap<AgentType, AgentOffer>(AgentType.class);
         for (AgentType type : AgentType.values()) {
+            if (type.isHistoricalOnly()) {
+                continue;
+            }
             AgentRuntimeAvailability runtime = availability.getOrDefault(
                     type, AgentRuntimeAvailability.unavailable(type));
             result.put(type, AgentOfferPolicy.offer(type, runtime));
@@ -34,7 +37,8 @@ public final class AgentCatalog {
         if (type == null) {
             throw new AgentPolicyViolationException("UNKNOWN_AGENT_TYPE", "agentType is blank");
         }
-        return offers.get(type);
+        AgentOffer offer = offers.get(type);
+        return offer == null ? AgentOfferPolicy.offer(type, AgentRuntimeAvailability.unavailable(type)) : offer;
     }
 
     public List<AgentOffer> offers() {

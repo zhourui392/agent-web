@@ -6,9 +6,14 @@ import com.example.agentweb.domain.capability.McpTransport;
 import com.example.agentweb.domain.shared.AgentType;
 
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 根据完整执行计划生成不经 Shell 拼接的 Provider 命令 token。
@@ -62,13 +67,14 @@ public final class RuntimeCommandFactory {
         if (plan.getRuntimeSelection().getAgentType() != AgentType.CODEX) {
             throw new IllegalStateException("process Runtime currently supports Codex only");
         }
-        List<String> command = createCommonRuntimeCodexJsonPreamble();
+        List<String> command = createCommonRuntimeCodexJsonPreamble(plan);
         if (plan.getResumeId() != null && !plan.getResumeId().isBlank()) {
             command.add("resume");
             command.add(plan.getResumeId().trim());
         }
         SandboxMode sandboxMode = plan.getWorkspaceLayout().getSandboxMode();
-        if (!sandboxBypass) {
+        boolean subAgentExecution = plan.getSubAgentBinding() != null;
+        if (!sandboxBypass && !subAgentExecution) {
             Collections.addAll(command, "--sandbox", sandboxToken(sandboxMode));
         }
         command.add("--cd");
@@ -86,7 +92,7 @@ public final class RuntimeCommandFactory {
                 Collections.addAll(command, "--add-dir", root.toString());
             }
         }
-        addSkillOverrides(command, capabilities.getSkills());
+        addSkillOverrides(command, plan, workspace, capabilities.getSkills());
         addMcpOverrides(command, capabilities.getMcpServers());
         if (plan.getRuntimeSelection().getModel() != null
                 && !plan.getRuntimeSelection().getModel().isBlank()) {
@@ -99,21 +105,41 @@ public final class RuntimeCommandFactory {
             command.add("model_reasoning_effort="
                     + plan.getRuntimeSelection().getReasoningEffort());
         }
+        addSubAgentOverrides(command, plan);
         command.add("-");
         return Collections.unmodifiableList(command);
     }
 
-    private List<String> createCommonRuntimeCodexJsonPreamble() {
+    private List<String> createCommonRuntimeCodexJsonPreamble(AgentExecutionPlan plan) {
         List<String> command = new ArrayList<String>();
         command.add(codexCommand);
-        if (sandboxBypass) {
+        boolean subAgentExecution = plan.getSubAgentBinding() != null;
+        if (sandboxBypass || subAgentExecution) {
             Collections.addAll(command, "--dangerously-bypass-approvals-and-sandbox", "exec");
         } else {
             Collections.addAll(command, "--ask-for-approval", "never", "exec");
         }
+        if (subAgentExecution && !plan.getSubAgentBinding().getHooks().isEmpty()) {
+            command.add("--dangerously-bypass-hook-trust");
+        }
         addOverride(command, "allow_login_shell=false");
         Collections.addAll(command, "--ephemeral", "--json");
         return command;
+    }
+
+    private void addSubAgentOverrides(List<String> command, AgentExecutionPlan plan) {
+        if (plan.getSubAgentBinding() == null) {
+            return;
+        }
+        addOverride(command, "skills.bundled.enabled=false");
+        if (plan.getSubAgentBinding().getContextWindowTokens() != null) {
+            addOverride(command, "model_context_window="
+                    + plan.getSubAgentBinding().getContextWindowTokens());
+        }
+        if (!plan.getSubAgentBinding().getDeveloperInstructions().isBlank()) {
+            addOverride(command, "developer_instructions="
+                    + quoted(plan.getSubAgentBinding().getDeveloperInstructions()));
+        }
     }
 
     private String sandboxToken(SandboxMode sandboxMode) {
@@ -128,21 +154,55 @@ public final class RuntimeCommandFactory {
 
     private void addSkillOverrides(
             List<String> command,
+            AgentExecutionPlan plan,
+            RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
             List<RuntimeCapabilityMaterialization.MaterializedSkill> skills) {
-        if (skills.isEmpty()) {
+        List<SkillConfigEntry> entries = new ArrayList<SkillConfigEntry>();
+        if (plan.getSubAgentBinding() != null) {
+            for (Path repositorySkill : discoverRepositorySkills(
+                    workspace.getPrimaryRepositoryRoot())) {
+                entries.add(new SkillConfigEntry(repositorySkill, false));
+            }
+        }
+        for (RuntimeCapabilityMaterialization.MaterializedSkill skill : skills) {
+            entries.add(new SkillConfigEntry(skill.getEntryPath(), true));
+        }
+        if (entries.isEmpty()) {
             return;
         }
         StringBuilder value = new StringBuilder("skills.config=[");
-        for (int index = 0; index < skills.size(); index++) {
+        for (int index = 0; index < entries.size(); index++) {
             if (index > 0) {
                 value.append(',');
             }
+            SkillConfigEntry entry = entries.get(index);
             value.append("{path=")
-                    .append(quoted(skills.get(index).getEntryPath().toString()))
-                    .append(",enabled=true}");
+                    .append(quoted(entry.path().toString()))
+                    .append(",enabled=").append(entry.enabled()).append('}');
         }
         value.append(']');
         addOverride(command, value.toString());
+    }
+
+    private List<Path> discoverRepositorySkills(Path repositoryRoot) {
+        List<Path> result = new ArrayList<Path>();
+        for (String relativeRoot : List.of(".agents/skills", ".codex/skills")) {
+            Path root = repositoryRoot.resolve(relativeRoot);
+            if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+                continue;
+            }
+            try (Stream<Path> paths = Files.walk(root)) {
+                paths.filter(path -> path.getFileName().toString().equals("SKILL.md"))
+                        .filter(path -> Files.isRegularFile(
+                                path, LinkOption.NOFOLLOW_LINKS))
+                        .forEach(path -> result.add(path.toAbsolutePath().normalize()));
+            } catch (IOException failure) {
+                throw new IllegalStateException(
+                        "repository Skills could not be isolated", failure);
+            }
+        }
+        result.sort(Comparator.comparing(Path::toString));
+        return result;
     }
 
     private void addMcpOverrides(
@@ -252,5 +312,8 @@ public final class RuntimeCommandFactory {
             throw new IllegalArgumentException(name + " is unsafe");
         }
         return value;
+    }
+
+    private record SkillConfigEntry(Path path, boolean enabled) {
     }
 }

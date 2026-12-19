@@ -20,9 +20,10 @@ import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.RunOrigin;
+import com.example.agentweb.domain.mode.ModeSnapshot;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.shared.CanonicalHashing;
-import com.example.agentweb.domain.workbench.RunMode;
+import com.example.agentweb.domain.runtime.RunMode;
 
 import java.util.Collections;
 import java.util.Objects;
@@ -119,10 +120,8 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                 context.getUserMessageId(), context.isRecallEnabled());
         requireSupportedContext(requiredRun, context);
 
-        // 模式会话：按冻结快照解析能力绑定与 Claude 下发事实；无模式走默认空绑定（零行为变化）
-        com.example.agentweb.domain.mode.ModeSnapshot modeSnapshot = context.getModeSnapshot();
+        ModeSnapshot modeSnapshot = context.getModeSnapshot();
         ResolvedCapabilityBinding binding = this.capabilityBinding;
-        com.example.agentweb.app.runtime.port.ModeRuntimeDelivery modeDelivery = null;
         com.example.agentweb.app.chatrun.ChatRunPromptExtras extras =
                 com.example.agentweb.app.chatrun.ChatRunPromptExtras.none();
         if (modeSnapshot != null) {
@@ -134,19 +133,35 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                     modeCapabilityResolver.resolve(
                             modeSnapshot, context.getAgentType(), runtimeCompatibility);
             binding = resolved.getBinding();
-            modeDelivery = new com.example.agentweb.app.runtime.port.ModeRuntimeDelivery(
-                    modeSnapshot.getDefaultPrompt(), modeSnapshot.getPermissionMode(),
-                    resolved.getCommands().stream()
-                            .map(command -> new com.example.agentweb.app.runtime.port
-                                    .ModeRuntimeDelivery.CommandPayload(
-                                    command.getIdentifier(), command.getPromptTemplate()))
-                            .collect(Collectors.toList()));
             extras = new com.example.agentweb.app.chatrun.ChatRunPromptExtras(
                     context.getHandoffFilePath(),
                     readHandoffContent(context),
-                    capabilityAnnouncement(modeSnapshot, resolved));
+                    capabilityAnnouncement(modeSnapshot));
         }
 
+        return new AgentExecutionPlan(
+                new ExecutionIdentity(
+                        requiredRun.getId().getValue(), context.getUserId(),
+                        "chat:" + requiredRun.getSessionId(), context.getSessionId(),
+                        context.getUserMessageId()),
+                applyModeOverrides(runtimeSelection(requiredRun, context), modeSnapshot),
+                preparePayload(context, extras), workspaceLayout(context.getWorkingDir()),
+                binding, runtimeLimits, context.getResumeId());
+    }
+
+    private RuntimeSelection applyModeOverrides(RuntimeSelection selection, ModeSnapshot modeSnapshot) {
+        if (modeSnapshot == null) {
+            return selection;
+        }
+        return new RuntimeSelection(selection.getProfileId(), selection.getAgentType(),
+                selection.getEndpoint(),
+                modeSnapshot.getModel() != null ? modeSnapshot.getModel() : selection.getModel(),
+                modeSnapshot.getEffort() != null ? modeSnapshot.getEffort() : selection.getReasoningEffort(),
+                selection.getRuntimeEnvironment(), selection.getRuntimeVersionPolicy());
+    }
+
+    private PromptPayload preparePayload(
+            ChatRunExecutionContext context, com.example.agentweb.app.chatrun.ChatRunPromptExtras extras) {
         PreparedChatRunPrompt prepared = Objects.requireNonNull(
                 extras.isEmpty()
                         ? promptBuilder.prepareDetailed(context, context.getMessage())
@@ -154,41 +169,18 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                         com.example.agentweb.app.agentrun.port.HistoryDeliveryMode.PROMPT_PREFIX,
                         extras),
                 "prepared Chat Runtime prompt");
-        String prompt = prepared.getPrompt();
-        String workspaceRoot = context.getWorkingDir();
-        RuntimeSelection runtimeSelection = runtimeSelection(requiredRun, context);
-        if (modeSnapshot != null) {
-            // 模式覆盖运行时 profile 的 model/effort 默认（其余 profile 绑定保持）
-            runtimeSelection = new RuntimeSelection(
-                    runtimeSelection.getProfileId(), runtimeSelection.getAgentType(),
-                    runtimeSelection.getEndpoint(),
-                    modeSnapshot.getModel() != null ? modeSnapshot.getModel()
-                            : runtimeSelection.getModel(),
-                    modeSnapshot.getEffort() != null ? modeSnapshot.getEffort()
-                            : runtimeSelection.getReasoningEffort(),
-                    runtimeSelection.getRuntimeEnvironment(),
-                    runtimeSelection.getRuntimeVersionPolicy());
+        if (context.getAgentType() == AgentType.NATIVE) {
+            return new PromptPayload(context.getMessage(), CanonicalHashing.sha256(context.getMessage()),
+                    HistoryDelivery.TYPED, context.getHistory().stream().map(message -> new AgentHistoryMessage(
+                            message.getRole(), message.getContent())).collect(Collectors.toList()));
         }
-        boolean nativeRuntime = context.getAgentType() == AgentType.NATIVE;
-        PromptPayload payload = nativeRuntime
-                ? new PromptPayload(context.getMessage(),
-                CanonicalHashing.sha256(context.getMessage()), HistoryDelivery.TYPED,
-                context.getHistory().stream().map(message -> new AgentHistoryMessage(
-                        message.getRole(), message.getContent())).collect(Collectors.toList()))
-                : new PromptPayload(
-                prompt, CanonicalHashing.sha256(prompt), HistoryDelivery.PROMPT_PREFIX);
-        return new AgentExecutionPlan(
-                new ExecutionIdentity(
-                        requiredRun.getId().getValue(), context.getUserId(),
-                        "chat:" + requiredRun.getSessionId(), context.getSessionId(),
-                        context.getUserMessageId()), runtimeSelection,
-                payload,
-                new WorkspaceLayout(
-                        workspaceRoot, Collections.singletonList(workspaceRoot),
-                        Collections.singletonList(workspaceRoot),
-                        SandboxMode.WORKSPACE_WRITE),
-                binding, runtimeLimits, Collections.emptyList(), context.getResumeId(),
-                modeDelivery);
+        String prompt = prepared.getPrompt();
+        return new PromptPayload(prompt, CanonicalHashing.sha256(prompt), HistoryDelivery.PROMPT_PREFIX);
+    }
+
+    private WorkspaceLayout workspaceLayout(String root) {
+        return new WorkspaceLayout(root, Collections.singletonList(root),
+                Collections.singletonList(root), SandboxMode.WORKSPACE_WRITE);
     }
 
     private String readHandoffContent(ChatRunExecutionContext context) {
@@ -199,23 +191,14 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                 context.getWorkingDir(), context.getHandoffFilePath());
     }
 
-    /** SELECTED_CAPABILITIES part：宣告模式能力及其 plugin 命名空间用法。 */
+    /** SELECTED_CAPABILITIES part：列出已绑定的运行时能力。 */
     private String capabilityAnnouncement(
-            com.example.agentweb.domain.mode.ModeSnapshot snapshot,
-            com.example.agentweb.domain.mode.ResolvedModeCapabilities resolved) {
+            ModeSnapshot snapshot) {
         StringBuilder announcement = new StringBuilder();
         announcement.append("当前会话绑定了模式「")
                 .append(snapshot.getDisplayName()).append("」。\n");
-        if (!resolved.getCommands().isEmpty()) {
-            announcement.append("可用斜杠命令（以 agent-mode 命名空间注册，直接调用即可）:\n");
-            for (com.example.agentweb.domain.capability.CommandDefinition command
-                    : resolved.getCommands()) {
-                announcement.append("- /agent-mode:").append(command.getIdentifier())
-                        .append(": ").append(command.getDescription()).append('\n');
-            }
-        }
         if (!snapshot.getSkills().isEmpty()) {
-            announcement.append("可用 Skills（agent-mode 插件已加载）: ");
+            announcement.append("可用 Skills: ");
             announcement.append(snapshot.getSkills().stream()
                     .map(com.example.agentweb.domain.mode.ModeCapabilities.SkillRef::getIdentifier)
                     .collect(Collectors.joining(", "))).append('\n');
@@ -230,11 +213,14 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
 
     private void requireSupportedContext(
             ChatRun run, ChatRunExecutionContext context) {
+        com.example.agentweb.domain.agentrun.AgentOfferPolicy.requireSurfaceEligible(
+                context.getAgentType(), com.example.agentweb.domain.agentrun.AgentSurface.CHAT);
         boolean profilesConfigured = profilesConfigured(context.getAgentType());
-        if (!profilesConfigured && context.getAgentType() != AgentType.CODEX
-                && context.getAgentType() != AgentType.CLAUDE) {
+        if (!profilesConfigured
+                && context.getAgentType() != AgentType.CODEX
+                && context.getAgentType() != AgentType.ANTIGRAVITY) {
             throw new IllegalStateException(
-                    "common Chat Runtime currently supports Codex and Claude CLI");
+                    "common Chat Runtime currently supports Codex and Antigravity CLI without a profile");
         }
         if (!profilesConfigured && run.isRecallEnabled()) {
             throw new IllegalStateException(
