@@ -51,8 +51,12 @@
       <div ref="chatContainer" class="chat-messages" @scroll="onMessagesScroll">
         <ConversationTimeline
           :messages="conversationMessages"
+          :busy-delegation-actions="busyDelegationActions"
           @open-document="() => {}"
           @stop-sub-agent="stopSubAgent"
+          @stop-delegation="stopDelegation"
+          @integrate-delegation="integrateDelegation"
+          @cleanup-delegation="cleanupDelegation"
         >
           <template #message-actions="{ view }">
             <button
@@ -156,6 +160,16 @@ import { useFeedback } from '../composables/useFeedback.js';
 import { useImageUpload } from '../composables/useImageUpload.js';
 import { useSlashCommandInteraction } from '../composables/useSlashCommandInteraction.ts';
 import { useResumableRun } from '../composables/useResumableRun.js';
+import {
+  listSessionDelegations,
+  stopRunDelegation,
+  integrateRunDelegation,
+  cleanupRunDelegationWorktree,
+} from '../api/delegation.js';
+import {
+  mergeDelegationSnapshots,
+  applyWorktreeActionResult,
+} from '../lib/delegation-state.js';
 import { ref, computed, onMounted, nextTick, watch, provide } from 'vue';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import ConversationTimeline from './conversation/ConversationTimeline.vue';
@@ -189,6 +203,7 @@ const ChatPanel = {
       const messages = ref([]);
       const userInput = ref('');
       const subAgentTargets = ref([]);
+      const busyDelegationActions = ref({});
       const sending = ref(false);
       const sessionId = ref('');
       const resumeId = ref('');
@@ -330,6 +345,7 @@ const ChatPanel = {
             recall: msg.recall || null,
             documentReferences: [],
             streaming: isLastAgent && sending.value,
+            delegations: msg.delegations || [],
           };
         });
         // 连接中断提示
@@ -345,6 +361,7 @@ const ChatPanel = {
             recall: null,
             documentReferences: [],
             streaming: false,
+            delegations: [],
           });
         }
         return result;
@@ -394,6 +411,64 @@ const ChatPanel = {
         ElMessage.success('上下文已清除');
       };
 
+      async function hydrateSessionDelegations(sid) {
+        if (!sid) return;
+        let groups;
+        try {
+          groups = await listSessionDelegations(sid);
+        } catch (e) {
+          return;
+        }
+        if (!Array.isArray(groups) || groups.length === 0) return;
+        for (const group of groups) {
+          if (!group || !Array.isArray(group.delegations) || group.delegations.length === 0) continue;
+          if (sending.value && activeRunId.value && group.runId === activeRunId.value) continue;
+          const merged = mergeDelegationSnapshots([], group.runId, group.delegations);
+          if (group.assistantMessageId != null) {
+            const assistantMsg = messages.value.find(
+              (m) => m.role === 'agent' && m.id === group.assistantMessageId,
+            );
+            if (assistantMsg) {
+              assistantMsg.runId = group.runId;
+              assistantMsg.delegations = mergeDelegationSnapshots(
+                assistantMsg.delegations || [],
+                group.runId,
+                group.delegations,
+              );
+              continue;
+            }
+          }
+          const existingByRun = messages.value.find(
+            (m) => m.role === 'agent' && m.runId === group.runId,
+          );
+          if (existingByRun) {
+            existingByRun.delegations = mergeDelegationSnapshots(
+              existingByRun.delegations || [],
+              group.runId,
+              group.delegations,
+            );
+            continue;
+          }
+          const orphanMsg = {
+            id: null,
+            role: 'agent',
+            runId: group.runId,
+            segments: [],
+            delegations: merged,
+            recall: null,
+            recallOpen: false,
+          };
+          const userIdx = messages.value.findIndex(
+            (m) => m.role === 'user' && m.id === group.userMessageId,
+          );
+          if (userIdx >= 0) {
+            messages.value.splice(userIdx + 1, 0, orphanMsg);
+          } else {
+            messages.value.push(orphanMsg);
+          }
+        }
+      }
+
       async function reloadMessages() {
         try {
           const prevRecalls = messages.value
@@ -421,6 +496,7 @@ const ChatPanel = {
               if (!m.recall && prev && prev.recall) { m.recall = prev.recall; m.recallOpen = prev.recallOpen; }
             }
           });
+          await hydrateSessionDelegations(sessionId.value);
           nextTick(() => {
             if (chatContainer.value) chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
           });
@@ -507,6 +583,87 @@ const ChatPanel = {
         }
       };
 
+      const setDelegationBusy = (delegationId, action, busy) => {
+        busyDelegationActions.value = {
+          ...busyDelegationActions.value,
+          [`${delegationId}:${action}`]: busy,
+        };
+      };
+
+      const updateDelegationCard = (runId, updater) => {
+        for (const msg of messages.value) {
+          if (msg.role !== 'agent' || !Array.isArray(msg.delegations)) continue;
+          if (msg.runId === runId || msg.delegations.some((d) => d.runId === runId)) {
+            msg.delegations = updater(msg.delegations);
+          }
+        }
+      };
+
+      const stopDelegation = async ({ runId, delegationId }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !delegationId) return;
+        setDelegationBusy(delegationId, 'stop', true);
+        try {
+          const updated = await stopRunDelegation(targetRunId, delegationId);
+          updateDelegationCard(targetRunId, (cards) =>
+            mergeDelegationSnapshots(cards, targetRunId, [updated]));
+          ElMessage.success('已请求停止该角色任务');
+        } catch (error) {
+          ElMessage.error('停止角色任务失败: ' + ((error && error.message) || error));
+        } finally {
+          setDelegationBusy(delegationId, 'stop', false);
+        }
+      };
+
+      const integrateDelegation = async ({ runId, delegationId }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !delegationId) return;
+        setDelegationBusy(delegationId, 'integrate', true);
+        try {
+          const result = await integrateRunDelegation(targetRunId, delegationId);
+          updateDelegationCard(targetRunId, (cards) =>
+            applyWorktreeActionResult(cards, result));
+          if (result.integrationStatus === 'INTEGRATED') {
+            ElMessage.success('已合入当前分支（未自动推送）');
+          } else if (result.integrationStatus === 'CONFLICT') {
+            ElMessage.warning('存在合并冲突，主工作区保持未修改');
+          } else {
+            ElMessage.info(result.message || '合入状态已更新');
+          }
+        } catch (error) {
+          ElMessage.error('合入失败: ' + ((error && error.message) || error));
+        } finally {
+          setDelegationBusy(delegationId, 'integrate', false);
+        }
+      };
+
+      const cleanupDelegation = async ({ runId, delegationId, discard }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !delegationId) return;
+        if (discard) {
+          try {
+            await ElMessageBox.confirm(
+              '丢弃后将清理该角色的隔离 Worktree 目录与未合入私有分支改动，是否继续？',
+              '丢弃工作区确认',
+              { confirmButtonText: '确认丢弃', cancelButtonText: '取消', type: 'warning' },
+            );
+          } catch {
+            return;
+          }
+        }
+        setDelegationBusy(delegationId, 'cleanup', true);
+        try {
+          const result = await cleanupRunDelegationWorktree(targetRunId, delegationId);
+          updateDelegationCard(targetRunId, (cards) =>
+            applyWorktreeActionResult(cards, result));
+          ElMessage.success(discard ? '工作区已丢弃并清理' : '工作区已清理');
+        } catch (error) {
+          ElMessage.error('清理工作区失败: ' + ((error && error.message) || error));
+        } finally {
+          setDelegationBusy(delegationId, 'cleanup', false);
+        }
+      };
+
       const clearConversation = () => {
         resetRunState();
         sending.value = false;
@@ -517,6 +674,7 @@ const ChatPanel = {
         pendingImages.value = [];
         pendingFile.value = null;
         subAgentTargets.value = [];
+        busyDelegationActions.value = {};
       };
 
       const shareSession = () => shareSessionFn(sessionId.value);
@@ -573,6 +731,7 @@ const ChatPanel = {
             }
           });
           loadFeedback(sid);
+          await hydrateSessionDelegations(sid);
           addMessage('system', '已恢复历史会话');
           ElMessage.success('已恢复历史会话');
           await restoreActiveRun(sid);
@@ -635,6 +794,7 @@ const ChatPanel = {
       return {
         // state
         messages, conversationMessages, userInput, sending, sessionId, activeRunId, runStatus, reconnecting, chatContainer,
+        busyDelegationActions,
         feedback, feedbackDialogVisible, feedbackCommentDraft, feedbackSaving,
         showCommandPopup, selectedCommandIdx, filteredCommands,
         pendingImages, maxImagesPerMessage, pendingFile,
@@ -648,7 +808,7 @@ const ChatPanel = {
         setRating, openFeedbackDialog, submitFeedbackComment, shareSession,
         rewindToMessage, rewindByMessageId, copySegment,
         handleArrowUp, handleArrowDown, selectCommand, hideCommandPopup, handlePaste,
-        clearContext, stopSession, stopSubAgent, sendMessageStream,
+        clearContext, stopSession, stopSubAgent, stopDelegation, integrateDelegation, cleanupDelegation, sendMessageStream,
         uploadChatImage, beforeChatImageUpload, removePendingImage,
         uploadChatFile, beforeChatFileUpload, removePendingFile, formatChatFileSize,
       };

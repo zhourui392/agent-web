@@ -77,7 +77,7 @@ class ChatRunControllerTest {
     @Test
     void submit_should_map_profile_selection_failure_to_runtime_profile_not_found() throws Exception {
         when(appService.submit(any())).thenThrow(new RuntimeProfileSelectionException(
-                "runtime profile is unavailable or ambiguous for CLAUDE"));
+                "runtime profile is unavailable or ambiguous for ANTIGRAVITY"));
 
         mvc.perform(post("/api/chat/session/session-1/runs")
                         .header("Idempotency-Key", "key-1")

@@ -54,7 +54,7 @@ public class ChatAppServiceImplShareTest {
     }
 
     private ChatSession session(String id) {
-        return new ChatSession(id, AgentType.CLAUDE, "/tmp/wd", Instant.now(), new ArrayList<>());
+        return new ChatSession(id, AgentType.ANTIGRAVITY, "/tmp/wd", Instant.now(), new ArrayList<>());
     }
 
     @Test

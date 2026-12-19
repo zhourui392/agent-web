@@ -114,7 +114,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveSession_then_findById_should_round_trip_aggregate_fields() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         session.setTitle("review patch");
         session.setEnv("test");
         session.setResumeId("resume-abc");
@@ -127,7 +127,7 @@ public class SqliteSessionRepoTest {
         ChatSession loaded = repo.findById("sess-1");
         assertNotNull(loaded);
         assertEquals("sess-1", loaded.getId());
-        assertEquals(AgentType.CLAUDE, loaded.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, loaded.getAgentType());
         assertEquals("/tmp/work", loaded.getWorkingDir());
         assertEquals("review patch", loaded.getTitle());
         assertEquals("test", loaded.getEnv());
@@ -175,7 +175,7 @@ public class SqliteSessionRepoTest {
         repo.saveSession(original);
 
         ChatSession collision = new ChatSession(
-                "stage-session-1", AgentType.CLAUDE, "/workspace/other", createdAt.plusSeconds(1),
+                "stage-session-1", AgentType.ANTIGRAVITY, "/workspace/other", createdAt.plusSeconds(1),
                 null, SessionKind.WORKBENCH_STAGE, "workbench-2:stage-design", createdAt.plusSeconds(2));
         collision.setUserId("owner-2");
         collision.setUserName("Bob");
@@ -196,7 +196,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveSession_duplicate_primary_key_should_be_swallowed_by_insert_or_ignore_without_throwing_or_overwriting() {
-        ChatSession first = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession first = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         first.setTitle("original");
         repo.saveSession(first);
 
@@ -207,12 +207,12 @@ public class SqliteSessionRepoTest {
         ChatSession loaded = repo.findById("sess-1");
         assertEquals("original", loaded.getTitle());
         assertEquals("/tmp/work", loaded.getWorkingDir());
-        assertEquals(AgentType.CLAUDE, loaded.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, loaded.getAgentType());
     }
 
     @Test
     public void addSession_duplicatePrimaryKeyShouldFailWithoutOverwritingExistingSession() {
-        ChatSession first = newSession("sess-strict", "/tmp/work", AgentType.CLAUDE);
+        ChatSession first = newSession("sess-strict", "/tmp/work", AgentType.ANTIGRAVITY);
         ChatSession collision = newSession("sess-strict", "/other/dir", AgentType.CODEX);
         repo.addSession(first);
 
@@ -220,12 +220,12 @@ public class SqliteSessionRepoTest {
 
         ChatSession loaded = repo.findById("sess-strict");
         assertEquals("/tmp/work", loaded.getWorkingDir());
-        assertEquals(AgentType.CLAUDE, loaded.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, loaded.getAgentType());
     }
 
     @Test
     public void addMessage_then_findById_should_round_trip_messages_by_id_order() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         repo.addMessage("sess-1", new com.example.agentweb.domain.chat.ChatMessage(
@@ -243,7 +243,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void updateResumeId_should_be_idempotent_and_allow_null() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         session.setResumeId("old-resume");
         repo.saveSession(session);
 
@@ -263,7 +263,7 @@ public class SqliteSessionRepoTest {
      */
     @Test
     public void loadMessages_should_populate_id() {
-        ChatSession session = newSession("sess-load-id", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-load-id", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
         repo.addMessage("sess-load-id", new com.example.agentweb.domain.chat.ChatMessage(
                 "user", "msg1", Instant.parse("2026-05-25T10:00:00Z")));
@@ -283,7 +283,7 @@ public class SqliteSessionRepoTest {
      */
     @Test
     public void truncateFrom_nonexistent_id_should_delete_zero() {
-        ChatSession session = newSession("sess-truncate-noop", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-truncate-noop", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
         repo.addMessage("sess-truncate-noop", new com.example.agentweb.domain.chat.ChatMessage(
                 "user", "only", Instant.parse("2026-05-25T10:00:00Z")));
@@ -296,7 +296,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void truncateFrom_should_delete_messages_and_clear_resume_id() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         session.setResumeId("resume-x");
         repo.saveSession(session);
         repo.addMessage("sess-1", new com.example.agentweb.domain.chat.ChatMessage(
@@ -348,7 +348,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void setShareToken_first_write_returns_new_token_repeat_call_returns_old_token() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         String first = repo.setShareToken("sess-1", "share-aaa");
@@ -366,7 +366,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveFeedback_should_persist_rating_and_be_read_by_findById() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         Instant ratedAt = Instant.parse("2026-05-25T10:30:00Z");
@@ -383,7 +383,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void deleteById_should_cascade_delete_messages() {
-        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-1", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
         repo.addMessage("sess-1", new com.example.agentweb.domain.chat.ChatMessage(
                 "user", "bye", Instant.parse("2026-05-25T10:00:00Z")));
@@ -429,7 +429,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveSession_should_initialize_last_message_at_to_created_at() {
-        ChatSession session = newSession("sess-init-lma", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-init-lma", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         Long lastMessageAt = jdbc.queryForObject(
@@ -443,7 +443,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void addMessage_should_bump_last_message_at_to_message_timestamp() {
-        ChatSession session = newSession("sess-bump-lma", "/tmp/work", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-bump-lma", "/tmp/work", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         Instant msgAt = Instant.parse("2026-05-25T12:34:56Z");
@@ -460,11 +460,11 @@ public class SqliteSessionRepoTest {
     @Test
     public void findIdsWithLastMessageBefore_should_filter_and_return_in_ascending_time_order() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
-        ChatSession older = new ChatSession("sess-old", AgentType.CLAUDE,
+        ChatSession older = new ChatSession("sess-old", AgentType.ANTIGRAVITY,
                 "/w", t.minusSeconds(3600), null);
-        ChatSession newer = new ChatSession("sess-new", AgentType.CLAUDE,
+        ChatSession newer = new ChatSession("sess-new", AgentType.ANTIGRAVITY,
                 "/w", t.minusSeconds(600), null);
-        ChatSession future = new ChatSession("sess-future", AgentType.CLAUDE,
+        ChatSession future = new ChatSession("sess-future", AgentType.ANTIGRAVITY,
                 "/w", t.plusSeconds(60), null);
         repo.saveSession(older);
         repo.saveSession(newer);
@@ -481,7 +481,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_should_apply_limit() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         for (int i = 0; i < 5; i++) {
-            ChatSession s = new ChatSession("sess-" + i, AgentType.CLAUDE,
+            ChatSession s = new ChatSession("sess-" + i, AgentType.ANTIGRAVITY,
                     "/w", t.minusSeconds(3600L - i), null);
             repo.saveSession(s);
         }
@@ -497,7 +497,7 @@ public class SqliteSessionRepoTest {
         jdbc.update(
                 "INSERT INTO chat_session (id, agent_type, working_dir, created_at, last_message_at) "
                         + "VALUES (?, ?, ?, ?, NULL)",
-                "sess-null-lma", "CLAUDE", "/w", t.toString());
+                "sess-null-lma", "ANTIGRAVITY", "/w", t.toString());
 
         List<String> ids = repo.findIdsWithLastMessageBefore(
                 t.plusSeconds(99999).toEpochMilli(), BELOW, 3, 10);
@@ -509,7 +509,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_should_exclude_successful_sessions_without_new_messages() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         Instant lma = t.minusSeconds(600);
-        ChatSession s = new ChatSession("sess-done", AgentType.CLAUDE, "/w", lma, null);
+        ChatSession s = new ChatSession("sess-done", AgentType.ANTIGRAVITY, "/w", lma, null);
         repo.saveSession(s);
         // 成功(last_error=null)且 last_message_at_seen == last_message_at
         insertRagState("sess-done", lma, null, 0);
@@ -523,7 +523,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_should_exclude_below_threshold_sessions() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         Instant lma = t.minusSeconds(600);
-        repo.saveSession(new ChatSession("sess-bt", AgentType.CLAUDE, "/w", lma, null));
+        repo.saveSession(new ChatSession("sess-bt", AgentType.ANTIGRAVITY, "/w", lma, null));
         insertRagState("sess-bt", lma, BELOW, 0);
 
         List<String> ids = repo.findIdsWithLastMessageBefore(t.toEpochMilli(), BELOW, 3, 10);
@@ -535,7 +535,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_real_failure_under_retry_cap_should_be_picked_for_retry() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         Instant lma = t.minusSeconds(600);
-        repo.saveSession(new ChatSession("sess-err", AgentType.CLAUDE, "/w", lma, null));
+        repo.saveSession(new ChatSession("sess-err", AgentType.ANTIGRAVITY, "/w", lma, null));
         insertRagState("sess-err", lma, "boom", 1);  // retry_count=1 < 3
 
         List<String> ids = repo.findIdsWithLastMessageBefore(t.toEpochMilli(), BELOW, 3, 10);
@@ -547,7 +547,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_real_failure_at_retry_cap_should_be_excluded() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         Instant lma = t.minusSeconds(600);
-        repo.saveSession(new ChatSession("sess-err", AgentType.CLAUDE, "/w", lma, null));
+        repo.saveSession(new ChatSession("sess-err", AgentType.ANTIGRAVITY, "/w", lma, null));
         insertRagState("sess-err", lma, "boom", 3);  // retry_count=3 >= 3
 
         List<String> ids = repo.findIdsWithLastMessageBefore(t.toEpochMilli(), BELOW, 3, 10);
@@ -559,7 +559,7 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageBefore_successful_but_with_new_messages_should_be_picked_for_rescore() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         Instant lma = t.minusSeconds(600);
-        ChatSession s = new ChatSession("sess-bumped", AgentType.CLAUDE, "/w", lma, null);
+        ChatSession s = new ChatSession("sess-bumped", AgentType.ANTIGRAVITY, "/w", lma, null);
         repo.saveSession(s);
         // state 停留在更早的消息时间, 而当前 last_message_at = lma (saveSession 初始化为 createdAt) → 不等 → 有新消息
         insertRagState("sess-bumped", lma.minusSeconds(300), null, 0);
@@ -577,11 +577,11 @@ public class SqliteSessionRepoTest {
         for (int i = 0; i < 5; i++) {
             Instant lma = base.plusSeconds(i);          // 队头, 时间最早
             String id = "old-" + i;
-            repo.saveSession(new ChatSession(id, AgentType.CLAUDE, "/w", lma, null));
+            repo.saveSession(new ChatSession(id, AgentType.ANTIGRAVITY, "/w", lma, null));
             insertRagState(id, lma, null, 0);           // 已成功
         }
         Instant newLma = base.plusSeconds(1000);        // 队尾, 时间最晚
-        repo.saveSession(new ChatSession("fresh", AgentType.CLAUDE, "/w", newLma, null));
+        repo.saveSession(new ChatSession("fresh", AgentType.ANTIGRAVITY, "/w", newLma, null));
 
         List<String> ids = repo.findIdsWithLastMessageBefore(
                 base.plusSeconds(99999).toEpochMilli(), BELOW, 3, 5);
@@ -601,7 +601,7 @@ public class SqliteSessionRepoTest {
         jdbc.update(
                 "INSERT INTO chat_session (id, agent_type, working_dir, created_at, last_message_at) "
                         + "VALUES (?, ?, ?, ?, ?)",
-                "sess-prec", "CLAUDE", "/w", "2026-05-24T10:14:47Z", secPrecision.toEpochMilli());
+                "sess-prec", "ANTIGRAVITY", "/w", "2026-05-24T10:14:47Z", secPrecision.toEpochMilli());
         insertRagState("sess-prec", msPrecision, null, 0);  // 成功, 但 state 是毫秒精度
 
         List<String> ids = repo.findIdsWithLastMessageBefore(
@@ -615,9 +615,9 @@ public class SqliteSessionRepoTest {
     public void findIdsWithLastMessageAfter_should_include_boundary_equal_ascending_order_excluding_earlier_sessions() {
         Instant t = Instant.parse("2026-05-25T10:00:00Z");
         repo.saveSession(new ChatSession("sess-old-stage", AgentType.CODEX, "/w", t, null, SessionKind.WORKBENCH_STAGE, "stage", null));
-        repo.saveSession(new ChatSession("sess-at", AgentType.CLAUDE, "/w", t, null));
-        repo.saveSession(new ChatSession("sess-future", AgentType.CLAUDE, "/w", t.plusSeconds(60), null));
-        repo.saveSession(new ChatSession("sess-new", AgentType.CLAUDE, "/w", t.plusSeconds(600), null));
+        repo.saveSession(new ChatSession("sess-at", AgentType.ANTIGRAVITY, "/w", t, null));
+        repo.saveSession(new ChatSession("sess-future", AgentType.ANTIGRAVITY, "/w", t.plusSeconds(60), null));
+        repo.saveSession(new ChatSession("sess-new", AgentType.ANTIGRAVITY, "/w", t.plusSeconds(600), null));
 
         List<String> ids = repo.findIdsWithLastMessageAfter(t.toEpochMilli());
 
@@ -631,7 +631,7 @@ public class SqliteSessionRepoTest {
         jdbc.update(
                 "INSERT INTO chat_session (id, agent_type, working_dir, created_at, last_message_at) "
                         + "VALUES (?, ?, ?, ?, NULL)",
-                "sess-null-lma", "CLAUDE", "/w", t.toString());
+                "sess-null-lma", "ANTIGRAVITY", "/w", t.toString());
 
         List<String> ids = repo.findIdsWithLastMessageAfter(t.minusSeconds(99999).toEpochMilli());
 
@@ -640,7 +640,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void addMessageReturningId_should_return_autoincrement_id_monotonically_increasing() {
-        ChatSession session = newSession("sess-rid", "/w", AgentType.CLAUDE);
+        ChatSession session = newSession("sess-rid", "/w", AgentType.ANTIGRAVITY);
         repo.saveSession(session);
 
         long id1 = repo.addMessageReturningId("sess-rid",
@@ -657,8 +657,8 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveRecall_should_persist_per_message() {
-        repo.saveSession(newSession("s-A", "/w", AgentType.CLAUDE));
-        repo.saveSession(newSession("s-B", "/w", AgentType.CLAUDE));
+        repo.saveSession(newSession("s-A", "/w", AgentType.ANTIGRAVITY));
+        repo.saveSession(newSession("s-B", "/w", AgentType.ANTIGRAVITY));
         long aMsg = repo.addMessageReturningId("s-A",
                 new com.example.agentweb.domain.chat.ChatMessage("assistant", "ans", Instant.parse("2026-05-25T10:00:00Z")));
         long bMsg = repo.addMessageReturningId("s-B",
@@ -675,7 +675,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void saveRecall_duplicate_message_id_should_overwrite() {
-        repo.saveSession(newSession("s-A", "/w", AgentType.CLAUDE));
+        repo.saveSession(newSession("s-A", "/w", AgentType.ANTIGRAVITY));
         long msg = repo.addMessageReturningId("s-A",
                 new com.example.agentweb.domain.chat.ChatMessage("assistant", "ans", Instant.parse("2026-05-25T10:00:00Z")));
 
@@ -688,7 +688,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void deleteById_should_cascade_delete_recall_details() {
-        repo.saveSession(newSession("s-A", "/w", AgentType.CLAUDE));
+        repo.saveSession(newSession("s-A", "/w", AgentType.ANTIGRAVITY));
         long msg = repo.addMessageReturningId("s-A",
                 new com.example.agentweb.domain.chat.ChatMessage("assistant", "ans", Instant.parse("2026-05-25T10:00:00Z")));
         repo.saveRecall(msg, "{\"hits\":[]}");
@@ -702,7 +702,7 @@ public class SqliteSessionRepoTest {
 
     @Test
     public void truncateFrom_should_remove_recall_details_for_truncated_messages() {
-        repo.saveSession(newSession("s-A", "/w", AgentType.CLAUDE));
+        repo.saveSession(newSession("s-A", "/w", AgentType.ANTIGRAVITY));
         long keep = repo.addMessageReturningId("s-A",
                 new com.example.agentweb.domain.chat.ChatMessage("user", "u1", Instant.parse("2026-05-25T10:00:00Z")));
         long cut = repo.addMessageReturningId("s-A",

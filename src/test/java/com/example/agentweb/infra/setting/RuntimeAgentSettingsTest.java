@@ -40,7 +40,7 @@ class RuntimeAgentSettingsTest {
     }
 
     @Test
-    void retiredClaudeDefaultShouldFallBackToCodex() {
+    void removedClaudeDefaultShouldFallBackToCodex() {
         when(repo.get(RuntimeAgentSettings.KEY_CHAT_AGENT)).thenReturn(Optional.of("CLAUDE"));
 
         assertEquals(AgentType.CODEX, newSettings().getChatDefaultAgent());

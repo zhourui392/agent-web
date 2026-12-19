@@ -2,7 +2,10 @@ package com.example.agentweb.domain.mode;
 
 import com.example.agentweb.domain.shared.CanonicalHashing;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,11 +16,12 @@ import java.util.Objects;
  * 会话创建时冻结的模式能力快照。
  *
  * <p>序列化为 JSON 存入 {@code chat_session.mode_snapshot}；模式后续编辑不影响
- * 已冻结快照——"会话内能力稳定"不变量由本对象的不可变性表达（无任何变更方法）。</p>
+ * 已冻结快照——"会话内能力稳定"不变量由本对象的不可变性表达。</p>
  *
  * @author alex
  * @since 2026-08-20
  */
+@JsonIgnoreProperties(ignoreUnknown = true)
 public final class ModeSnapshot {
 
     private final String sourceModeId;
@@ -25,12 +29,12 @@ public final class ModeSnapshot {
     private final String displayName;
     private final String description;
     private final String defaultPrompt;
-    private final String permissionMode;
     private final String model;
     private final String effort;
     private final List<ModeCapabilities.CommandRef> commands;
     private final List<ModeCapabilities.SkillRef> skills;
     private final List<ModeCapabilities.McpServerRef> mcpServers;
+    private OrchestrationPolicy orchestrationPolicy;
 
     @JsonCreator
     public ModeSnapshot(
@@ -39,7 +43,6 @@ public final class ModeSnapshot {
             @JsonProperty("displayName") String displayName,
             @JsonProperty("description") String description,
             @JsonProperty("defaultPrompt") String defaultPrompt,
-            @JsonProperty("permissionMode") String permissionMode,
             @JsonProperty("model") String model,
             @JsonProperty("effort") String effort,
             @JsonProperty("commands") List<ModeCapabilities.CommandRef> commands,
@@ -50,9 +53,6 @@ public final class ModeSnapshot {
         this.displayName = displayName;
         this.description = description;
         this.defaultPrompt = defaultPrompt;
-        // 构造期即校验合法值, 防止持久化 JSON 被写坏后运行时才爆
-        this.permissionMode = permissionMode == null
-                ? null : ModePermissionMode.fromCliValue(permissionMode).cliValue();
         this.model = model;
         this.effort = effort;
         this.commands = immutable(commands);
@@ -65,11 +65,35 @@ public final class ModeSnapshot {
         return new ModeSnapshot(mode.getId(), mode.getIdentifier(),
                 mode.getDisplayName(), mode.getDescription(),
                 mode.getDefaultPrompt(),
-                mode.getPermissionMode() == null
-                        ? null : mode.getPermissionMode().cliValue(),
                 mode.getModel(), mode.getEffort(),
                 capabilities.getCommands(), capabilities.getSkills(),
-                capabilities.getMcpServers());
+                capabilities.getMcpServers())
+                .withOrchestrationPolicy(mode.getOrchestrationPolicy());
+    }
+
+    /**
+     * 基于当前快照返回附带指定编排策略的不可变副本。
+     *
+     * @param policy 编排策略，可为 {@code null}
+     * @return 新的快照副本
+     */
+    public ModeSnapshot withOrchestrationPolicy(OrchestrationPolicy policy) {
+        ModeSnapshot copy = new ModeSnapshot(
+                sourceModeId, identifier, displayName, description,
+                defaultPrompt, model, effort,
+                commands, skills, mcpServers);
+        copy.orchestrationPolicy = policy;
+        return copy;
+    }
+
+    @JsonSetter("orchestrationPolicy")
+    void initOrchestrationPolicy(OrchestrationPolicy policy) {
+        this.orchestrationPolicy = policy;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public OrchestrationPolicy getOrchestrationPolicy() {
+        return orchestrationPolicy;
     }
 
     public String getSourceModeId() {
@@ -90,11 +114,6 @@ public final class ModeSnapshot {
 
     public String getDefaultPrompt() {
         return defaultPrompt;
-    }
-
-    /** CLI 原始值；{@code null} 表示不传 {@code --permission-mode}。 */
-    public String getPermissionMode() {
-        return permissionMode;
     }
 
     public String getModel() {
@@ -119,6 +138,8 @@ public final class ModeSnapshot {
 
     /**
      * 冻结快照的规范 hash，用作能力绑定重验的 profile hash。
+     *
+     * <p>无编排策略时不追加额外字符，与一期 {@code mode-snapshot@1} 哈希保持一致。</p>
      */
     public String snapshotHash() {
         StringBuilder canonical = new StringBuilder();
@@ -126,7 +147,6 @@ public final class ModeSnapshot {
         canonical.append(sourceModeId).append('\n')
                 .append(identifier).append('\n')
                 .append(nullToEmpty(defaultPrompt)).append('\n')
-                .append(nullToEmpty(permissionMode)).append('\n')
                 .append(nullToEmpty(model)).append('\n')
                 .append(nullToEmpty(effort)).append('\n');
         appendRefs(canonical, commands);
@@ -138,6 +158,9 @@ public final class ModeSnapshot {
                     .append(ref.getMaximumAccess()).append('\0')
                     .append(ref.getTransport()).append('\0')
                     .append(ref.getSortOrder()).append('\n');
+        }
+        if (orchestrationPolicy != null) {
+            orchestrationPolicy.appendCanonical(canonical);
         }
         return CanonicalHashing.sha256(canonical.toString());
     }

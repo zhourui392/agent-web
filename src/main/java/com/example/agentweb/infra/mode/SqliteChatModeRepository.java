@@ -4,9 +4,11 @@ import com.example.agentweb.domain.mode.ChatMode;
 import com.example.agentweb.domain.mode.ChatModeRepository;
 import com.example.agentweb.domain.mode.ModeCapabilities;
 import com.example.agentweb.domain.mode.ModeNotFoundException;
-import com.example.agentweb.domain.mode.ModePermissionMode;
-import com.example.agentweb.domain.shared.DomainText;
+import com.example.agentweb.domain.mode.OrchestrationPolicy;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,9 +43,22 @@ public class SqliteChatModeRepository implements ChatModeRepository {
     }
 
     private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper;
 
     public SqliteChatModeRepository(JdbcTemplate jdbc) {
+        this(jdbc, new ObjectMapper());
+    }
+
+    /**
+     * 构造 SQLite 模式仓储并注入 JSON 映射器。
+     *
+     * @param jdbc JDBC 模板
+     * @param objectMapper JSON 映射器，为空时使用默认实例
+     */
+    @Autowired
+    public SqliteChatModeRepository(JdbcTemplate jdbc, ObjectMapper objectMapper) {
         this.jdbc = jdbc;
+        this.objectMapper = objectMapper == null ? new ObjectMapper() : objectMapper;
     }
 
     @Override
@@ -70,14 +85,15 @@ public class SqliteChatModeRepository implements ChatModeRepository {
     private void insert(ChatMode mode) {
         try {
             jdbc.update("INSERT INTO chat_mode (id, user_id, identifier, display_name, "
-                            + "description, default_prompt, permission_mode, model, effort, "
-                            + "source_revision_id, created_at, updated_at, version) "
+                            + "description, default_prompt, model, effort, "
+                            + "source_revision_id, orchestration_policy_json, created_at, updated_at, version) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     mode.getId(), mode.getUserId(), mode.getIdentifier(),
                     mode.getDisplayName(), mode.getDescription(), mode.getDefaultPrompt(),
-                    permissionText(mode), mode.getModel(), mode.getEffort(),
-                    mode.getSourceRevisionId(), mode.getCreatedAt().toString(),
-                    mode.getUpdatedAt().toString(), mode.getVersion());
+                    mode.getModel(), mode.getEffort(),
+                    mode.getSourceRevisionId(), writePolicy(mode.getOrchestrationPolicy()),
+                    mode.getCreatedAt().toString(), mode.getUpdatedAt().toString(),
+                    mode.getVersion());
         } catch (DataAccessException ex) {
             // SQLite 驱动的唯一约束冲突常未被 Spring 翻译为 DataIntegrityViolation，按消息识别
             if (ex.getMessage() != null && ex.getMessage().contains("UNIQUE")) {
@@ -90,10 +106,11 @@ public class SqliteChatModeRepository implements ChatModeRepository {
 
     private void update(ChatMode mode) {
         int rows = jdbc.update("UPDATE chat_mode SET display_name = ?, description = ?, "
-                        + "default_prompt = ?, permission_mode = ?, model = ?, effort = ?, "
-                        + "updated_at = ?, version = ? WHERE id = ?",
+                        + "default_prompt = ?, model = ?, effort = ?, "
+                        + "orchestration_policy_json = ?, updated_at = ?, version = ? WHERE id = ?",
                 mode.getDisplayName(), mode.getDescription(), mode.getDefaultPrompt(),
-                permissionText(mode), mode.getModel(), mode.getEffort(),
+                mode.getModel(), mode.getEffort(),
+                writePolicy(mode.getOrchestrationPolicy()),
                 mode.getUpdatedAt().toString(), mode.getVersion(), mode.getId());
         if (rows == 0) {
             throw new ModeWriteConflictException("chat mode update lost race: " + mode.getId());
@@ -131,8 +148,9 @@ public class SqliteChatModeRepository implements ChatModeRepository {
         try {
             ChatMode mode = jdbc.queryForObject(
                     "SELECT id, user_id, identifier, display_name, description, default_prompt, "
-                            + "permission_mode, model, effort, source_revision_id, created_at, "
-                            + "updated_at, version FROM chat_mode WHERE id = ?",
+                            + "model, effort, source_revision_id, "
+                            + "orchestration_policy_json, created_at, updated_at, version "
+                            + "FROM chat_mode WHERE id = ?",
                     (rs, n) -> mapMode(rs), id);
             return Optional.ofNullable(mode);
         } catch (EmptyResultDataAccessException ex) {
@@ -156,19 +174,17 @@ public class SqliteChatModeRepository implements ChatModeRepository {
     }
 
     private ChatMode mapMode(ResultSet rs) throws SQLException {
-        String permission = rs.getString("permission_mode");
         // SQLite 对小整数返回 Integer，禁止直接强转 Long
         long rawSourceRevisionId = rs.getLong("source_revision_id");
         Long resolvedSourceRevisionId =
                 rs.wasNull() ? null : Long.valueOf(rawSourceRevisionId);
-        return ChatMode.restore(
+        ChatMode mode = ChatMode.restore(
                 rs.getString("id"),
                 rs.getString("user_id"),
                 rs.getString("identifier"),
                 rs.getString("display_name"),
                 rs.getString("description"),
                 rs.getString("default_prompt"),
-                permission == null ? null : ModePermissionMode.fromCliValue(permission),
                 rs.getString("model"),
                 rs.getString("effort"),
                 resolvedSourceRevisionId,
@@ -176,6 +192,30 @@ public class SqliteChatModeRepository implements ChatModeRepository {
                 Instant.parse(rs.getString("created_at")),
                 Instant.parse(rs.getString("updated_at")),
                 rs.getInt("version"));
+        return mode.withRestoredOrchestrationPolicy(
+                readPolicy(rs.getString("orchestration_policy_json")));
+    }
+
+    private String writePolicy(OrchestrationPolicy policy) {
+        if (policy == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(policy);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("orchestration policy serialization failed", ex);
+        }
+    }
+
+    private OrchestrationPolicy readPolicy(String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.readValue(json, OrchestrationPolicy.class);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("stored orchestration policy is invalid", ex);
+        }
     }
 
     private ModeCapabilities loadCapabilities(String modeId) {
@@ -203,10 +243,5 @@ public class SqliteChatModeRepository implements ChatModeRepository {
                             rs.getString(4), rs.getString(5), rs.getInt(6)));
                 }, modeId);
         return new ModeCapabilities(commands, skills, mcpServers);
-    }
-
-    private static String permissionText(ChatMode mode) {
-        return mode.getPermissionMode() == null
-                ? null : mode.getPermissionMode().cliValue();
     }
 }

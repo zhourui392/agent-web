@@ -36,8 +36,8 @@ class AdminChatModeControllerTest {
     @Test
     void list_delegatesToQueryServiceAllModes() {
         List<AdminModeView> expected = List.of(new AdminModeView(
-                "m1", "reviewer", "评审模式", null, null, "plan", null, null,
-                null, List.of(), List.of(), List.of(), "u1", "alice"));
+                "m1", "reviewer", "评审模式", null, null, null, null,
+                null, List.of(), List.of(), List.of(), null, "u1", "alice"));
         when(modeQueryService.listAll()).thenReturn(expected);
 
         List<AdminModeView> result = controller.list();

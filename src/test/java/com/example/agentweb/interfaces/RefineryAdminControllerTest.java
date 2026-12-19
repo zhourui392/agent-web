@@ -255,13 +255,13 @@ class RefineryAdminControllerTest {
 
     private static DiscardedRefineView discarded(String id) {
         return new DiscardedRefineView(id, "低分标题", 0.3d, 0.5d, "GENERAL", "结论",
-                "CHAT", "sess-1", "CLAUDE", "test", "2026-06-04T00:00:00Z",
+                "CHAT", "sess-1", "CODEX", "test", "2026-06-04T00:00:00Z",
                 "score below threshold", DiscardedRefineView.STATUS_DISCARDED);
     }
 
     private static RefineryChunkView chunk(String id, String status) {
         return new RefineryChunkView(id, "标题", 0.8d, "BUSINESS", "结论",
-                Collections.singletonList("信号1"), "sess-1", "msg_1..msg_3", "CLAUDE",
+                Collections.singletonList("信号1"), "sess-1", "msg_1..msg_3", "CODEX",
                 "2026-06-01T00:00:00Z", "2099-01-01T00:00:00Z", null, status);
     }
 

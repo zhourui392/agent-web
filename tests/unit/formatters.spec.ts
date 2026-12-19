@@ -219,17 +219,17 @@ describe('Runtime tool event stream projection', () => {
     }]);
   });
 
-  it('merges a later Claude tool snapshot that supplies the Bash command', () => {
+  it('merges a later tool snapshot that supplies the shell command', () => {
     const initial = runtimeToolStartedToStreamJson(JSON.stringify({
       runtimeSequence: 2,
-      tool: 'Bash',
-      callId: 'toolu-bash',
+      tool: 'shell',
+      callId: 'call-cmd',
       status: 'RUNNING',
     }));
     const snapshot = runtimeToolStartedToStreamJson(JSON.stringify({
       runtimeSequence: 3,
-      tool: 'Bash',
-      callId: 'toolu-bash',
+      tool: 'shell',
+      callId: 'call-cmd',
       status: 'RUNNING',
       commandContent: 'pwd && ls -la',
     }));
@@ -237,7 +237,7 @@ describe('Runtime tool event stream projection', () => {
     const segments = parseStreamJson([initial, snapshot].join('\n'));
 
     expect(segments).toHaveLength(1);
-    expect(segments[0]).toMatchObject({ type: 'tool', name: 'Bash' });
+    expect(segments[0]).toMatchObject({ type: 'tool', name: 'shell' });
     expect(segments[0].content).toContain('pwd && ls -la');
   });
 
@@ -465,8 +465,8 @@ describe('isStreamJson', () => {
   });
 
   it('stderr warning lines before first JSON line still returns true', () => {
-    const polluted = 'Ignoring 11 permissions.allow entries from .claude/settings.local.json: '
-      + 'this workspace has not been trusted.\n' + initLine + '\n' + deltaLine;
+    const polluted = 'WARN: workspace configuration notice emitted on stderr.\n'
+      + initLine + '\n' + deltaLine;
     expect(isStreamJson(polluted)).toBe(true);
   });
 

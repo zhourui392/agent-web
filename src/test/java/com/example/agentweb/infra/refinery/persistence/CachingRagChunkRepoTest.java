@@ -158,7 +158,7 @@ class CachingRagChunkRepoTest {
     private void insertRowBypassingRepo(String id) {
         jdbc.update("INSERT INTO chat_rag_chunk (id, source_session_id, title, ttl_category, score, "
                         + "created_at, agent_type, embedding_model, embedding) "
-                        + "VALUES (?, 's-ghost', 'ghost', 'GENERAL', 0.5, ?, 'CLAUDE', 'm', ?)",
+                        + "VALUES (?, 's-ghost', 'ghost', 'GENERAL', 0.5, ?, 'CODEX', 'm', ?)",
                 id, NOW.toEpochMilli(), EmbeddingCodec.encode(new float[]{0.1f}));
     }
 
@@ -166,7 +166,7 @@ class CachingRagChunkRepoTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("s1")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("标题", Collections.singletonList("sig"), "c", "p", "x"))
                 .score(0.8)
                 .ttlCategory(TtlCategory.GENERAL)

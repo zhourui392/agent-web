@@ -46,6 +46,18 @@ public class SessionAuthFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
+        if (com.example.agentweb.infra.orchestration.InternalOrchestrationMcpFilter.INTERNAL_MCP_PATH
+                .equals(path)) {
+            if (httpRequest.getAttribute(
+                    com.example.agentweb.infra.orchestration.InternalOrchestrationMcpFilter.ATTR_LEASE) != null) {
+                chain.doFilter(request, response);
+                return;
+            }
+            httpResponse.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            httpResponse.setContentType("application/json;charset=UTF-8");
+            httpResponse.getWriter().write("{\"error\":\"Unauthorized internal MCP request\"}");
+            return;
+        }
         String sessionToken = readCookie(httpRequest, authProperties.getCookieName());
         LoginUser user = authAppService.resolveUser(sessionToken).orElse(null);
         if (user != null) {

@@ -2,12 +2,15 @@ package com.example.agentweb.infra.database;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.sqlite.SQLiteDataSource;
 
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 验证新库与存量老库在 {@code chat_tool_invocation} 上均允许写入 {@code ANTIGRAVITY}。
@@ -31,6 +34,9 @@ class SqliteInitializerAntigravityMigrationTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM chat_tool_invocation WHERE provider='ANTIGRAVITY'",
                 Integer.class));
+        DataAccessException ex = assertThrows(DataAccessException.class,
+                () -> insertInvocation(jdbc, "s-2", "r-2", "CLAUDE", "call-2"));
+        assertTrue(ex.getMessage().contains("CHECK constraint failed"));
     }
 
     @Test
@@ -49,7 +55,7 @@ class SqliteInitializerAntigravityMigrationTest {
                 + "started_at INTEGER, completed_at INTEGER, created_at INTEGER NOT NULL, "
                 + "updated_at INTEGER NOT NULL, source TEXT NOT NULL, source_message_id INTEGER, "
                 + "migration_confidence TEXT, "
-                + "CHECK (provider IN ('CLAUDE', 'CODEX', 'NATIVE')))");
+                + "CHECK (provider IN ('CODEX', 'NATIVE')))");
         insertInvocation(jdbc, "s-old", "r-old", "CODEX", "call-old");
 
         new ToolInvocationProviderMigration(jdbc).migrate();
@@ -63,6 +69,9 @@ class SqliteInitializerAntigravityMigrationTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT count(*) FROM chat_tool_invocation WHERE provider='ANTIGRAVITY'",
                 Integer.class));
+        DataAccessException ex = assertThrows(DataAccessException.class,
+                () -> insertInvocation(jdbc, "s-legacy", "r-legacy", "CLAUDE", "call-legacy"));
+        assertTrue(ex.getMessage().contains("CHECK constraint failed"));
     }
 
     private JdbcTemplate newJdbc(String fileName) {

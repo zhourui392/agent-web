@@ -8,6 +8,8 @@
  * @since 2026-08-04
  */
 
+import type { DelegationCardState } from './delegation-state.js';
+
 /** 消息角色 */
 export type ConversationMessageRole = 'USER' | 'ASSISTANT' | 'SYSTEM' | 'ERROR';
 
@@ -83,6 +85,8 @@ export interface ConversationMessageView {
   documentReferences: ReadonlyArray<AuthorizedDocumentReference>;
   /** 是否为流式消息（当前活动 Run） */
   streaming: boolean;
+  /** 动态主 Agent 委派卡片列表（无编排任务时为空/省略） */
+  delegations?: ReadonlyArray<DelegationCardState>;
 }
 
 // ---- messageKey 生成辅助 ----

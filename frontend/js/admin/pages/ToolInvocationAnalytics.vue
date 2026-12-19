@@ -5,7 +5,7 @@
       <el-card shadow="never" class="filters" data-test="tool-statistics-filter">
         <el-form inline>
           <el-form-item label="时间"><el-select v-model="range" style="width:130px" @change="applyRange"><el-option label="最近7天" value="7"/><el-option label="最近30天" value="30"/><el-option label="最近90天" value="90"/><el-option label="全部" value="all"/></el-select></el-form-item>
-          <el-form-item label="Provider"><el-select v-model="filter.provider" data-test="provider-filter" clearable style="width:120px"><el-option label="Claude" value="CLAUDE"/><el-option label="Codex" value="CODEX"/><el-option label="Antigravity" value="ANTIGRAVITY"/><el-option label="Native" value="NATIVE"/></el-select></el-form-item>
+          <el-form-item label="Provider"><el-select v-model="filter.provider" data-test="provider-filter" clearable style="width:120px"><el-option label="Codex" value="CODEX"/><el-option label="Antigravity" value="ANTIGRAVITY"/><el-option label="Native" value="NATIVE"/></el-select></el-form-item>
           <el-form-item label="类别"><el-select v-model="filter.invocationKind" clearable style="width:130px"><el-option label="工具" value="TOOL_USE"/><el-option label="命令执行" value="COMMAND_EXECUTION"/><el-option label="Skill" value="SKILL"/></el-select></el-form-item>
           <el-form-item label="状态"><el-select v-model="filter.status" clearable style="width:120px"><el-option v-for="s in statuses" :key="s" :label="statusLabel(s)" :value="s"/></el-select></el-form-item>
           <el-form-item label="来源"><el-select v-model="filter.source" data-test="source-filter" clearable style="width:150px"><el-option label="实时记录" value="LIVE"/><el-option label="历史迁移" value="HISTORY_MIGRATION"/></el-select></el-form-item>

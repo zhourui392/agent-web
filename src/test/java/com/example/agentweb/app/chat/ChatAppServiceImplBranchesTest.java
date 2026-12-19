@@ -240,7 +240,7 @@ class ChatAppServiceImplBranchesTest {
                 messageWithId("user", "前一句", 10L),
                 messageWithId("user", "目标消息", 11L),
                 messageWithId("assistant", "答", 12L));
-        session.setResumeId("claude-r");
+        session.setResumeId("codex-r");
         when(sessionRepository.findById("s1")).thenReturn(session);
         when(sessionRepository.truncateFrom("s1", 11L)).thenReturn(2);
 
@@ -294,7 +294,7 @@ class ChatAppServiceImplBranchesTest {
     }
 
     private ChatSession session(String id, String workingDir) {
-        return new ChatSession(id, AgentType.CLAUDE, workingDir, Instant.now(),
+        return new ChatSession(id, AgentType.ANTIGRAVITY, workingDir, Instant.now(),
                 Collections.emptyList());
     }
 
@@ -308,7 +308,7 @@ class ChatAppServiceImplBranchesTest {
     }
 
     private ChatSession sessionWithMessages(String id, String workingDir, ChatMessage... messages) {
-        return new ChatSession(id, AgentType.CLAUDE, workingDir, Instant.now(),
+        return new ChatSession(id, AgentType.ANTIGRAVITY, workingDir, Instant.now(),
                 new ArrayList<ChatMessage>(Arrays.asList(messages)));
     }
 

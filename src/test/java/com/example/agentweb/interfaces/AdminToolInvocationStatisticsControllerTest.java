@@ -36,10 +36,10 @@ class AdminToolInvocationStatisticsControllerTest {
         ToolInvocationStatisticsQueryService.Overview value=ToolInvocationStatisticsQueryService.Overview.builder()
                 .invocationCount(10).conversationCount(2).failedCount(1).failureRate(.1).build();
         when(service.overview(argThat(f -> Long.valueOf(100L).equals(f.getStartedAfter())
-                && Long.valueOf(200L).equals(f.getStartedBefore()) && "CLAUDE".equals(f.getProvider())
+                && Long.valueOf(200L).equals(f.getStartedBefore()) && "CODEX".equals(f.getProvider())
                 && "HISTORY_MIGRATION".equals(f.getSource())))).thenReturn(value);
         mvc.perform(get("/api/admin-tool-invocation-statistics/overview").param("startedAfter","100")
-                        .param("startedBefore","200").param("provider","CLAUDE").param("source","HISTORY_MIGRATION"))
+                        .param("startedBefore","200").param("provider","CODEX").param("source","HISTORY_MIGRATION"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.invocationCount").value(10))
                 .andExpect(jsonPath("$.conversationCount").value(2)).andExpect(jsonPath("$.failureRate").value(.1));
     }

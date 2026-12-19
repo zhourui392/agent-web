@@ -33,7 +33,7 @@ class ChatViewBuilderTest {
     @Test
     void should_map_chat_session_to_view() {
         ChatSession session = new ChatSession(
-                "sess-1", AgentType.CLAUDE, "/tmp",
+                "sess-1", AgentType.ANTIGRAVITY, "/tmp",
                 Instant.parse("2026-06-02T10:00:00Z"),
                 Arrays.asList(
                         new ChatMessage("user", "hello", Instant.parse("2026-06-02T10:00:01Z")),
@@ -48,7 +48,7 @@ class ChatViewBuilderTest {
         ConversationView view = result.get();
         assertEquals("sess-1", view.getSourceId());
         assertEquals(SourceType.CHAT, view.getSourceType());
-        assertEquals(AgentType.CLAUDE, view.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, view.getAgentType());
         assertEquals("/tmp", view.getWorkingDir());
         assertEquals("unknown", view.getEnv());
         assertEquals(VerdictSignal.NONE, view.getVerdict());
@@ -62,7 +62,7 @@ class ChatViewBuilderTest {
     @Test
     void should_propagate_session_env_when_present() {
         ChatSession session = new ChatSession(
-                "sess-2", AgentType.CLAUDE, "/tmp",
+                "sess-2", AgentType.ANTIGRAVITY, "/tmp",
                 Instant.parse("2026-06-02T10:00:00Z"),
                 Arrays.asList(new ChatMessage("user", "x", Instant.parse("2026-06-02T10:00:01Z")))
         );
@@ -98,7 +98,7 @@ class ChatViewBuilderTest {
     @Test
     void should_return_empty_when_session_has_no_messages() {
         ChatSession session = new ChatSession(
-                "sess-empty", AgentType.CLAUDE, "/tmp",
+                "sess-empty", AgentType.ANTIGRAVITY, "/tmp",
                 Instant.parse("2026-06-02T10:00:00Z"),
                 java.util.Collections.<ChatMessage>emptyList()
         );

@@ -2,12 +2,15 @@ package com.example.agentweb.interfaces.dto;
 
 import com.example.agentweb.app.mode.ModeQueryService;
 import com.example.agentweb.app.mode.ModeView;
+import com.example.agentweb.app.mode.SaveModeCommand;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 模式接口层 DTO。
@@ -37,9 +40,6 @@ public final class ModeDtos {
         @Size(max = 16384, message = "defaultPrompt 最长 16384 字符")
         private String defaultPrompt;
 
-        /** CLI 合法值: acceptEdits/auto/bypassPermissions/manual/dontAsk/plan；空 = 不传。 */
-        private String permissionMode;
-
         @Size(max = 128, message = "model 最长 128 字符")
         private String model;
 
@@ -49,6 +49,39 @@ public final class ModeDtos {
         private List<CapabilityRefRequest> commands;
         private List<CapabilityRefRequest> skills;
         private List<McpServerRefRequest> mcpServers;
+
+        @Valid
+        private OrchestrationPolicyRequest orchestrationPolicy;
+    }
+
+    /**
+     * 主 Agent 动态编排策略请求 DTO。
+     *
+     * @author zhourui
+     * @since 2026-12-19
+     */
+    @Getter
+    @Setter
+    public static class OrchestrationPolicyRequest {
+        private boolean enabled;
+        private String roleScopeMode;
+        private Set<String> allowedAgentIds;
+        private Integer maxConcurrentDelegations;
+        private Integer maxTotalDelegations;
+        private Integer maxDelegationTimeoutSeconds;
+        private String integrationMode;
+
+        /**
+         * 转换为应用层编排策略入参。
+         *
+         * @return 编排策略入参对象
+         */
+        public SaveModeCommand.OrchestrationPolicyInput toInput() {
+            return new SaveModeCommand.OrchestrationPolicyInput(
+                    enabled, roleScopeMode, allowedAgentIds,
+                    maxConcurrentDelegations, maxTotalDelegations,
+                    maxDelegationTimeoutSeconds, integrationMode);
+        }
     }
 
     @Getter
@@ -94,19 +127,37 @@ public final class ModeDtos {
         private String displayName;
     }
 
+    /**
+     * 模式接口响应 DTO。
+     *
+     * @param id 模式 ID
+     * @param identifier 模式稳定标识
+     * @param displayName 展示名称
+     * @param description 描述
+     * @param defaultPrompt 默认提示词
+     * @param model 模型名
+     * @param effort 推理等级
+     * @param sourceRevisionId 模板来源修订号
+     * @param commands 命令引用列表
+     * @param skills Skill 引用列表
+     * @param mcpServers MCP Server 引用列表
+     * @param orchestrationPolicy 可选的主 Agent 动态编排策略
+     */
     public record ModeResponse(
             String id, String identifier, String displayName, String description,
-            String defaultPrompt, String permissionMode, String model, String effort,
+            String defaultPrompt, String model, String effort,
             Long sourceRevisionId,
             List<ModeView.CommandRefView> commands,
             List<ModeView.SkillRefView> skills,
-            List<ModeView.McpServerRefView> mcpServers) {
+            List<ModeView.McpServerRefView> mcpServers,
+            ModeView.OrchestrationPolicyView orchestrationPolicy) {
 
         public static ModeResponse from(ModeView view) {
             return new ModeResponse(view.id(), view.identifier(), view.displayName(),
-                    view.description(), view.defaultPrompt(), view.permissionMode(),
+                    view.description(), view.defaultPrompt(),
                     view.model(), view.effort(), view.sourceRevisionId(),
-                    view.commands(), view.skills(), view.mcpServers());
+                    view.commands(), view.skills(), view.mcpServers(),
+                    view.orchestrationPolicy());
         }
     }
 

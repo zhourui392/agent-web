@@ -26,7 +26,7 @@ import java.util.Map;
 /**
  * 管理员子 agent 配置接口。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 @RestController
@@ -36,28 +36,59 @@ public class AdminSubAgentController {
     private final SubAgentAdminAppService appService;
     private final UserContext userContext;
 
+    /**
+     * 构造管理员子 agent 控制器。
+     *
+     * @param appService 管理应用服务
+     * @param userContext 当前用户上下文
+     */
     public AdminSubAgentController(SubAgentAdminAppService appService,
                                    UserContext userContext) {
         this.appService = appService;
         this.userContext = userContext;
     }
 
+    /**
+     * 查询全部子 agent 定义。
+     *
+     * @return 定义列表
+     */
     @GetMapping
     public List<Map<String, Object>> findAll() {
         return appService.findAll().stream().map(this::response).toList();
     }
 
+    /**
+     * 查询单个子 agent 定义。
+     *
+     * @param id 角色 ID
+     * @return 定义响应
+     */
     @GetMapping("/{id}")
     public Map<String, Object> findOne(@PathVariable("id") String id) {
         return response(appService.find(id));
     }
 
+    /**
+     * 创建新的子 agent 草稿。
+     *
+     * @param request 草稿请求
+     * @return 创建后的定义响应
+     */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> create(@Valid @RequestBody SubAgentAdminRequest request) {
         LoginUser administrator = requireAdministrator();
         return response(appService.create(request.toInput(), administrator.getUserId()));
     }
 
+    /**
+     * 保存子 agent 草稿。
+     *
+     * @param id 角色 ID
+     * @param expectedVersion 乐观锁版本
+     * @param request 草稿请求
+     * @return 更新后的定义响应
+     */
     @PutMapping(path = "/{id}/draft", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> saveDraft(
             @PathVariable("id") String id,
@@ -68,6 +99,13 @@ public class AdminSubAgentController {
                 id, expectedVersion, request.toInput(), administrator.getUserId()));
     }
 
+    /**
+     * 发布子 agent 当前草稿。
+     *
+     * @param id 角色 ID
+     * @param expectedVersion 乐观锁版本
+     * @return 发布后的定义响应
+     */
     @PostMapping("/{id}/publish")
     public Map<String, Object> publish(
             @PathVariable("id") String id,
@@ -76,6 +114,12 @@ public class AdminSubAgentController {
         return response(appService.publish(id, expectedVersion, administrator.getUserId()));
     }
 
+    /**
+     * 校验子 agent 本地配置与归档能力。
+     *
+     * @param id 角色 ID
+     * @return 校验结果
+     */
     @PostMapping("/{id}/validate")
     public Map<String, Object> validate(@PathVariable("id") String id) {
         requireAdministrator();
@@ -88,6 +132,13 @@ public class AdminSubAgentController {
         return response;
     }
 
+    /**
+     * 启用子 agent。
+     *
+     * @param id 角色 ID
+     * @param expectedVersion 乐观锁版本
+     * @return 更新后的定义响应
+     */
     @PostMapping("/{id}/enable")
     public Map<String, Object> enable(
             @PathVariable("id") String id,
@@ -97,6 +148,13 @@ public class AdminSubAgentController {
                 id, expectedVersion, true, administrator.getUserId()));
     }
 
+    /**
+     * 停用子 agent。
+     *
+     * @param id 角色 ID
+     * @param expectedVersion 乐观锁版本
+     * @return 更新后的定义响应
+     */
     @PostMapping("/{id}/disable")
     public Map<String, Object> disable(
             @PathVariable("id") String id,
@@ -106,6 +164,14 @@ public class AdminSubAgentController {
                 id, expectedVersion, false, administrator.getUserId()));
     }
 
+    /**
+     * 替换子 agent 授权用户集合。
+     *
+     * @param id 角色 ID
+     * @param expectedVersion 乐观锁版本
+     * @param request 授权请求
+     * @return 更新后的定义响应
+     */
     @PutMapping(path = "/{id}/grants", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Map<String, Object> grants(
             @PathVariable("id") String id,
@@ -139,6 +205,7 @@ public class AdminSubAgentController {
         response.put("model", config.getModel());
         response.put("reasoningEffort", config.getReasoningEffort());
         response.put("contextWindowTokens", config.getContextWindowTokens());
+        response.put("workspaceAccess", config.getWorkspaceAccess().name());
         response.put("skills", capabilities(config.getSkills()));
         response.put("mcpServers", capabilities(config.getMcpServers()));
         response.put("hooks", hooks(config.getHooks()));

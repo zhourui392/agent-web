@@ -19,8 +19,8 @@ import java.util.function.LongConsumer;
  * <p>负责：
  * <ul>
  *   <li>从首个含 session id 的 chunk 中抽取 resumeId（委托给 {@link AgentGateway#extractResumeId}，
- *       由具体方言决定字段语义：Claude 解 {@code system.init.session_id}，Codex 解
- *       {@code thread.started.thread_id}）并持久化。</li>
+ *       由具体方言决定字段语义：Codex 解 {@code thread.started.thread_id}，Antigravity 解
+ *       {@code init.conversation_id}）并持久化。</li>
  *   <li>在流结束时将累积响应保存为 assistant 消息。</li>
  * </ul>
  *
@@ -87,7 +87,7 @@ public class StreamChunkHandler {
                 // resumeId 抽取必须用原始事件 (方言按自己的字段语义解析)
                 extractResumeIdIfNeeded(rawChunk);
                 // 累积 + 推给前端的都用归一化后的统一事件契约:
-                // 落库归一化事件, 前端 parseStreamJson 才能解析 codex 历史会话 (Claude 路径归一化为直通);
+                // 落库归一化事件, 前端 parseStreamJson 才能解析历史会话;
                 // 单条 codex 事件可展开为 0..N 条前端事件 (重连噪音返回空 / 工具调用启动展开两条)
                 List<String> normalized = gateway.normalizeChunk(agentType, rawChunk);
                 if (normalized == null) {

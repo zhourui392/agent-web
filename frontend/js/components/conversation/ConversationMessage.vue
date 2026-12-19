@@ -123,6 +123,14 @@
             />
           </article>
         </template>
+        <DelegationCardList
+          v-if="view.delegations && view.delegations.length"
+          :delegations="view.delegations"
+          :busy-actions="busyDelegationActions"
+          @stop-delegation="payload => $emit('stop-delegation', payload)"
+          @integrate-delegation="payload => $emit('integrate-delegation', payload)"
+          @cleanup-delegation="payload => $emit('cleanup-delegation', payload)"
+        />
         <!-- 相关文件折叠区（合并 file_change 段 + documentReferences） -->
         <div v-if="fileReferences.length" class="conversation-file-references">
           <div
@@ -183,16 +191,21 @@ import { copySegment } from '../../lib/clipboard.js';
 import { handleMarkdownAction } from '../../lib/markdown-actions.js';
 import RecallCard from '../RecallCard.vue';
 import ToolBlock from '../ToolBlock.vue';
+import DelegationCardList from './DelegationCardList.vue';
 import type { ConversationMessageView, ConversationSegmentView } from '../../lib/conversation-message-view.js';
 
 const props = defineProps<{
   view: ConversationMessageView;
   fileChangeDataTest?: string;
+  busyDelegationActions?: Record<string, boolean>;
 }>();
 
 defineEmits<{
   (e: 'open-document', ref: { repositoryKey: string; relativePath: string }): void;
   (e: 'stop-sub-agent', invocationId?: string): void;
+  (e: 'stop-delegation', payload: { runId: string; delegationId: string }): void;
+  (e: 'integrate-delegation', payload: { runId: string; delegationId: string }): void;
+  (e: 'cleanup-delegation', payload: { runId: string; delegationId: string; discard: boolean }): void;
 }>();
 
 const messageKey = props.view.messageKey;

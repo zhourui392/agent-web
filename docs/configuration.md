@@ -105,7 +105,7 @@ agent.native.base-url=<NATIVE OpenAI-compatible base URL>
 AGENT_BOOTSTRAP_ADMIN_PASSWORD=<仅首次公网启动使用的新管理员密码>
 ```
 
-外部环境变量优先级更高。未配置独立连接的 Codex CLI / Antigravity CLI 使用各自本机默认登录态。应用禁止读取、复制或改写用户级 CLI 认证目录（`~/.codex`、`~/.claude`、`~/.gemini`）。旧 Claude Profile 会被忽略。NATIVE 诊断只接受 OpenAI 连接。`AGENT_BOOTSTRAP_ADMIN_PASSWORD` 只用于首次替换种子密码，启动成功后应立即从文件或进程环境中移除。
+外部环境变量优先级更高。未配置独立连接的 Codex CLI / Antigravity CLI 使用各自本机默认登录态。应用禁止读取、复制或改写用户级 CLI 认证目录（`~/.codex`、`~/.gemini`）。NATIVE 诊断只接受 OpenAI 连接。`AGENT_BOOTSTRAP_ADMIN_PASSWORD` 只用于首次替换种子密码，启动成功后应立即从文件或进程环境中移除。
 
 ### Antigravity 订阅合规边界
 
@@ -163,8 +163,8 @@ AGENT_BOOTSTRAP_ADMIN_PASSWORD=<仅首次公网启动使用的新管理员密码
 | `AGENT_RUN_RECALL_TOP_K` | `8` | AgentRun 召回 top-K |
 | `AGENT_CAPABILITY_SKILL_ROOT` | `src/main/resources/capability/skills` | 平台可信 Skill Catalog 根 |
 | `AGENT_CAPABILITY_MCP_ROOT` | `src/main/resources/capability/mcp-servers` | 管理员可信 MCP Catalog 根 |
-| `CODEX_STREAM_IDLE_TIMEOUT_SECONDS` / `CLAUDE_STREAM_IDLE_TIMEOUT_SECONDS` | `900` | 流式聊天无 stdout 活动的终止期限；`0` 表示禁用 |
-| `CODEX_STREAM_MAX_RUNTIME_SECONDS` / `CLAUDE_STREAM_MAX_RUNTIME_SECONDS` | `7200` | 流式聊天绝对运行上限；`0` 表示禁用 |
+| `CODEX_STREAM_IDLE_TIMEOUT_SECONDS` | `900` | 流式聊天无 stdout 活动的终止期限；`0` 表示禁用 |
+| `CODEX_STREAM_MAX_RUNTIME_SECONDS` | `7200` | 流式聊天绝对运行上限；`0` 表示禁用 |
 | `ANTIGRAVITY_STREAM_IDLE_TIMEOUT_SECONDS` | `900` | Antigravity 流式聊天无 stdout 活动的终止期限；`0` 表示禁用 |
 | `ANTIGRAVITY_STREAM_MAX_RUNTIME_SECONDS` | `7200` | Antigravity 流式聊天绝对运行上限；`0` 表示禁用 |
 

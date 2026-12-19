@@ -289,7 +289,7 @@ class CodexCliDialectTest {
     @Test
     void extractResumeId_oldSessionIdField_shouldReturnNull() {
         // Codex 不使用 session_id 字段，必须只认 thread_id 避免误抓 MCP / 工具事件中的同名字段
-        assertNull(dialect.extractResumeId("{\"session_id\":\"old-claude-id\"}"));
+        assertNull(dialect.extractResumeId("{\"session_id\":\"unknown-session-id\"}"));
     }
 
     @Test

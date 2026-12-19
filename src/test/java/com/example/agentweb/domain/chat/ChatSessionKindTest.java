@@ -37,7 +37,7 @@ class ChatSessionKindTest {
     @Test
     void ordinaryConstructorShouldCreateChatSessionWithoutContext() {
         ChatSession chat = new ChatSession(
-                "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
+                "chat-1", AgentType.ANTIGRAVITY, "/workspace", CREATED_AT,
                 new ArrayList<ChatMessage>());
 
         assertEquals(SessionKind.CHAT, chat.getSessionKind());
@@ -48,11 +48,11 @@ class ChatSessionKindTest {
     @Test
     void restoredFactsShouldKeepKindAndContextConsistent() {
         assertThrows(IllegalArgumentException.class, () -> new ChatSession(
-                "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
+                "chat-1", AgentType.ANTIGRAVITY, "/workspace", CREATED_AT,
                 new ArrayList<ChatMessage>(), SessionKind.CHAT,
                 "forbidden-context", null));
         assertThrows(IllegalArgumentException.class, () -> new ChatSession(
-                "stage-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
+                "stage-1", AgentType.ANTIGRAVITY, "/workspace", CREATED_AT,
                 new ArrayList<ChatMessage>(), SessionKind.WORKBENCH_STAGE,
                 " ", null));
     }
@@ -60,7 +60,7 @@ class ChatSessionKindTest {
     @Test
     void ordinaryChatGuardShouldHideActiveAndRetiredWorkbenchStages() {
         ChatSession chat = new ChatSession(
-                "chat-1", AgentType.CLAUDE, "/workspace", CREATED_AT,
+                "chat-1", AgentType.ANTIGRAVITY, "/workspace", CREATED_AT,
                 new ArrayList<ChatMessage>());
         ChatSession activeStage = stageSession();
         ChatSession retiredStage = new ChatSession(

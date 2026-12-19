@@ -37,13 +37,15 @@ import static org.mockito.Mockito.when;
 /**
  * 子 agent 提交时授权、精确版本和批次冻结测试。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 @ExtendWith(MockitoExtension.class)
 class SubAgentBatchSubmissionServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T00:00:00Z");
+    private static final int CONTEXT_WINDOW = 128000;
+    private static final int HOOK_TIMEOUT = 30;
 
     @Mock private SubAgentRepository definitionRepository;
     @Mock private SubAgentInvocationRepository invocationRepository;
@@ -127,13 +129,20 @@ class SubAgentBatchSubmissionServiceTest {
     }
 
     private SubAgentDraftConfig config(String mention, String prompt) {
-        return new SubAgentDraftConfig(
-                mention, mention, "description", "https://gateway.example/v1",
-                "sub-agent-secret:TEST", "gpt-5", "high", 128000,
-                List.of(new SubAgentCapabilitySelection("review", "1.0.0", true)),
-                List.of(new SubAgentCapabilitySelection("repo", "1.0.0", true)),
-                List.of(new SubAgentHookDefinition(
-                        "guard", "PreToolUse", "Bash", 30, "exit 0")),
-                prompt);
+        return SubAgentDraftConfig.builder()
+                .mentionName(mention)
+                .displayName(mention)
+                .description("description")
+                .endpoint("https://gateway.example/v1")
+                .credentialReference("sub-agent-secret:TEST")
+                .model("gpt-5")
+                .reasoningEffort("high")
+                .contextWindowTokens(CONTEXT_WINDOW)
+                .skills(List.of(new SubAgentCapabilitySelection("review", "1.0.0", true)))
+                .mcpServers(List.of(new SubAgentCapabilitySelection("repo", "1.0.0", true)))
+                .hooks(List.of(new SubAgentHookDefinition(
+                        "guard", "PreToolUse", "Bash", HOOK_TIMEOUT, "exit 0")))
+                .globalPrompt(prompt)
+                .build();
     }
 }

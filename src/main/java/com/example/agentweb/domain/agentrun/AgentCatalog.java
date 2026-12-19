@@ -23,9 +23,6 @@ public final class AgentCatalog {
         EnumMap<AgentType, AgentRuntimeAvailability> availability = availabilityByType(runtimes);
         EnumMap<AgentType, AgentOffer> result = new EnumMap<AgentType, AgentOffer>(AgentType.class);
         for (AgentType type : AgentType.values()) {
-            if (type.isHistoricalOnly()) {
-                continue;
-            }
             AgentRuntimeAvailability runtime = availability.getOrDefault(
                     type, AgentRuntimeAvailability.unavailable(type));
             result.put(type, AgentOfferPolicy.offer(type, runtime));

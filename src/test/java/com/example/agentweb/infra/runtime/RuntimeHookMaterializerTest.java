@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,10 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 已发布 command hook 的单次 CODEX_HOME 物化测试。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 class RuntimeHookMaterializerTest {
+
+    private static final int HASH_LENGTH = 64;
+    private static final int CONTEXT_WINDOW = 64000;
+    private static final int HOOK_TIMEOUT = 30;
 
     @RealTempDir
     Path tempDir;
@@ -30,10 +33,16 @@ class RuntimeHookMaterializerTest {
     @Test
     void createsPrivateHookFilesAndCodexCommandMetadata() throws Exception {
         SubAgentHookDefinition hook = new SubAgentHookDefinition(
-                "guard", "PreToolUse", "Bash", 30, "printf 'guard' >/dev/null");
-        SubAgentBinding binding = new SubAgentBinding(
-                "agent-1", 1, "a".repeat(64), "sub-agent-secret:TEST",
-                64000, "Review the change", List.of(hook));
+                "guard", "PreToolUse", "Bash", HOOK_TIMEOUT, "printf 'guard' >/dev/null");
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-1")
+                .revision(1)
+                .configurationHash("a".repeat(HASH_LENGTH))
+                .credentialReference("sub-agent-secret:TEST")
+                .contextWindowTokens(CONTEXT_WINDOW)
+                .developerInstructions("Review the change")
+                .hooks(List.of(hook))
+                .build();
         Path codexHome = tempDir.resolve("codex-home");
 
         new RuntimeHookMaterializer().materialize(binding, codexHome);
@@ -44,7 +53,7 @@ class RuntimeHookMaterializerTest {
                 .path("hooks").get(0);
         assertEquals("command", handler.path("type").asText());
         assertTrue(handler.path("command").asText().contains("guard.sh"));
-        assertEquals(30, handler.path("timeout").asInt());
+        assertEquals(HOOK_TIMEOUT, handler.path("timeout").asInt());
         assertEquals(PosixFilePermissions.fromString("rw-------"),
                 Files.getPosixFilePermissions(hooksFile));
         assertEquals(PosixFilePermissions.fromString("rw-------"),
@@ -54,10 +63,14 @@ class RuntimeHookMaterializerTest {
     @Test
     void shellQuotesHookScriptPathContainingSpaces() throws Exception {
         SubAgentHookDefinition hook = new SubAgentHookDefinition(
-                "guard", "PreToolUse", "Bash", 30, "exit 0");
-        SubAgentBinding binding = new SubAgentBinding(
-                "agent-2", 1, "b".repeat(64), "sub-agent-secret:TEST",
-                null, "", List.of(hook));
+                "guard", "PreToolUse", "Bash", HOOK_TIMEOUT, "exit 0");
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-2")
+                .revision(1)
+                .configurationHash("b".repeat(HASH_LENGTH))
+                .credentialReference("sub-agent-secret:TEST")
+                .hooks(List.of(hook))
+                .build();
         Path codexHome = tempDir.resolve("codex home");
 
         new RuntimeHookMaterializer().materialize(binding, codexHome);

@@ -109,11 +109,13 @@ public class ModeController {
     private SaveModeCommand toCommand(ModeDtos.SaveModeRequest req) {
         return new SaveModeCommand(
                 req.getIdentifier(), req.getDisplayName(), req.getDescription(),
-                req.getDefaultPrompt(), req.getPermissionMode(), req.getModel(),
+                req.getDefaultPrompt(), req.getModel(),
                 req.getEffort(),
                 toCommandRefs(req.getCommands()),
                 toSkillRefs(req.getSkills()),
-                toMcpRefs(req.getMcpServers()));
+                toMcpRefs(req.getMcpServers()),
+                req.getOrchestrationPolicy() == null
+                        ? null : req.getOrchestrationPolicy().toInput());
     }
 
     private static List<SaveModeCommand.CapabilityRefInput> toCommandRefs(

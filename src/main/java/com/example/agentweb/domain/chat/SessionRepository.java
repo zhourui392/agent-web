@@ -63,7 +63,7 @@ public interface SessionRepository {
     void deleteById(String id);
 
     /**
-     * 更新 CLI 侧的 resume id (Claude --resume / Codex thread id).
+     * 更新 CLI 侧的 resume id (Codex thread id / Antigravity conversation id).
      * @param sessionId 会话 ID
      * @param resumeId 新的 resume id,null 表示清空
      */

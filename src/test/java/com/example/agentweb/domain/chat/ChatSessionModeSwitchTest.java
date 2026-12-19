@@ -21,12 +21,12 @@ class ChatSessionModeSwitchTest {
 
     private static ModeSnapshot snapshot(String modeId, String displayName) {
         return new ModeSnapshot(modeId, "reviewer", displayName, null, null, null,
-                null, null, null, null, null);
+                null, null, null, null);
     }
 
     @Test
     void bindModeIsFrozenOnce() {
-        ChatSession session = new ChatSession("s1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession session = new ChatSession("s1", AgentType.CODEX, "/tmp/wd",
                 Instant.now(), new ArrayList<>());
         assertNull(session.getModeId());
         session.bindMode(snapshot("m1", "评审"));
@@ -38,7 +38,7 @@ class ChatSessionModeSwitchTest {
 
     @Test
     void createSwitchedInheritsFactsAndIsolatesResume() {
-        ChatSession source = new ChatSession("s1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession source = new ChatSession("s1", AgentType.CODEX, "/tmp/wd",
                 Instant.parse("2026-08-20T10:00:00Z"), new ArrayList<>());
         source.setResumeId("resume-1");
         source.setUserId("u1");
@@ -62,7 +62,7 @@ class ChatSessionModeSwitchTest {
 
     @Test
     void createSwitchedToDefaultModeKeepsModeFieldsNull() {
-        ChatSession source = new ChatSession("s1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession source = new ChatSession("s1", AgentType.CODEX, "/tmp/wd",
                 Instant.now(), new ArrayList<>());
         ChatSession target = ChatSession.createSwitched(source, "s2", null, "h1",
                 Instant.now());
@@ -74,7 +74,7 @@ class ChatSessionModeSwitchTest {
     @Test
     void createSwitchedRejectsWorkbenchSource() {
         ChatSession workbench = new ChatSession(
-                "s1", AgentType.CLAUDE, "/tmp/wd", Instant.now(),
+                "s1", AgentType.CODEX, "/tmp/wd", Instant.now(),
                 null, SessionKind.WORKBENCH_STAGE, "ctx", null);
         workbench.setUserId("u1");
         workbench.setUserName("用户");

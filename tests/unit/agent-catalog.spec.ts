@@ -25,11 +25,6 @@ const catalog: AgentCatalog = {
       supportedEnvironments: [],
     },
     {
-      type: 'CLAUDE', displayName: 'Claude', purpose: 'GENERAL', available: true,
-      userSelectable: true, defaultEligible: true, allEnvironments: true,
-      supportedEnvironments: [],
-    },
-    {
       type: 'NATIVE', displayName: '诊断 Agent', purpose: 'DIAGNOSIS', available: true,
       userSelectable: true, defaultEligible: false, allEnvironments: false,
       supportedEnvironments: ['test'],
@@ -40,9 +35,9 @@ const catalog: AgentCatalog = {
 describe('agent catalog selection', () => {
   it('only exposes NATIVE in its bound environment', () => {
     expect(selectableAgents(catalog, 'test').map((agent) => agent.type))
-      .toEqual(['CODEX', 'ANTIGRAVITY', 'CLAUDE', 'NATIVE']);
+      .toEqual(['CODEX', 'ANTIGRAVITY', 'NATIVE']);
     expect(selectableAgents(catalog, 'prod').map((agent) => agent.type))
-      .toEqual(['CODEX', 'ANTIGRAVITY', 'CLAUDE']);
+      .toEqual(['CODEX', 'ANTIGRAVITY']);
     expect(isAgentUsable(catalog, 'ANTIGRAVITY', 'prod')).toBe(true);
     expect(isAgentUsable(catalog, 'NATIVE', 'prod')).toBe(false);
   });
@@ -72,7 +67,7 @@ describe('agent catalog selection', () => {
     expect(isCliAgent('CODEX')).toBe(true);
     expect(isCliAgent('ANTIGRAVITY')).toBe(true);
     expect(isCliAgent('NATIVE')).toBe(false);
-    expect(isCliAgent('CLAUDE')).toBe(false);
+    expect(isCliAgent('UNKNOWN')).toBe(false);
     expect(supportsModeSwitch('CODEX')).toBe(true);
     expect(supportsModeSwitch('ANTIGRAVITY')).toBe(true);
     expect(supportsModeSwitch('NATIVE')).toBe(false);

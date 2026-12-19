@@ -97,7 +97,7 @@ public class ScheduledTaskServiceImplTest {
         ArgumentCaptor<ChatSession> captor = ArgumentCaptor.forClass(ChatSession.class);
         verify(sessionRepo).saveSession(captor.capture());
         assertEquals(com.example.agentweb.domain.shared.AgentType.CODEX, captor.getValue().getAgentType(),
-                "定时任务执行默认应走 Codex, 避免继续拉起 Claude CLI");
+                "定时任务执行默认应走 Codex");
         assertEquals("alice", captor.getValue().getUserId(),
                 "执行产生的对话会话应归属到任务创建者, 而非匿名(null)");
         // 任务结束回写 last_run 仍按任务 id

@@ -14,7 +14,7 @@
             type="info"
             :closable="false"
             show-icon
-            title="模式配置包含命令、Skills、MCP、默认提示词与权限。历史会话保留绑定时的快照。"
+            title="模式配置包含命令、Skills、MCP 与默认提示词。历史会话保留绑定时的快照。"
             style="margin-bottom: 16px" />
 
           <el-table v-loading="loading" :data="modes" empty-text="还没有任何模式">
@@ -35,8 +35,17 @@
                 · MCP {{ scope.row.mcpServers.length }}
               </template>
             </el-table-column>
-            <el-table-column prop="permissionMode" label="权限模式" width="140">
-              <template #default="scope">{{ scope.row.permissionMode || '—' }}</template>
+            <el-table-column label="主 Agent 编排" min-width="135">
+              <template #default="scope">
+                <el-tag
+                  v-if="scope.row.orchestrationPolicy && scope.row.orchestrationPolicy.enabled"
+                  size="small"
+                  :type="scope.row.orchestrationPolicy.integrationMode === 'MANUAL_REVIEW' ? 'warning' : 'success'"
+                >
+                  {{ formatOrchestrationSummary(scope.row.orchestrationPolicy) }}
+                </el-tag>
+                <span v-else class="orchestration-muted">未开启</span>
+              </template>
             </el-table-column>
             <el-table-column label="操作" width="150" fixed="right">
               <template #default="scope">
@@ -124,7 +133,7 @@
         </el-tab-pane>
       </el-tabs>
 
-      <el-dialog v-model="dialogVisible" :title="editingId ? '编辑模式' : '新建模式'" width="640px">
+      <el-dialog v-model="dialogVisible" :title="editingId ? '编辑模式' : '新建模式'" width="680px">
         <el-form label-width="110px">
           <el-form-item label="标识符" required>
             <el-input
@@ -140,9 +149,6 @@
           <el-form-item v-if="form.defaultPrompt" label="历史默认提示词">
             <el-input
               :model-value="form.defaultPrompt" type="textarea" :rows="4" readonly />
-          </el-form-item>
-          <el-form-item v-if="form.permissionMode" label="历史权限模式">
-            <el-input :model-value="form.permissionMode" readonly style="width: 220px" />
           </el-form-item>
           <el-form-item label="模型覆盖">
             <el-input v-model="form.model" placeholder="留空用运行时默认" maxlength="128"
@@ -178,6 +184,88 @@
                 :value="catalogValue(item)" />
             </el-select>
           </el-form-item>
+          <el-divider content-position="left">主 Agent 动态编排</el-divider>
+          <el-form-item label="开启编排">
+            <div class="orchestration-switch-row">
+              <el-switch
+                v-model="form.orchestration.enabled"
+                data-test="mode-orchestration-enabled"
+              />
+              <span class="orchestration-hint">一期仅支持 Codex CLI 主会话动态调度角色 Agent</span>
+            </div>
+          </el-form-item>
+          <template v-if="form.orchestration.enabled">
+            <el-form-item label="角色范围">
+              <el-radio-group
+                v-model="form.orchestration.roleScopeMode"
+                data-test="mode-orchestration-role-scope"
+              >
+                <el-radio-button value="ALL_GRANTED">全部已授权角色</el-radio-button>
+                <el-radio-button value="ALLOW_LIST">指定白名单</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-form-item
+              v-if="form.orchestration.roleScopeMode === 'ALLOW_LIST'"
+              label="允许角色"
+              required
+            >
+              <el-select
+                v-model="form.orchestration.allowedAgentIds"
+                multiple
+                filterable
+                placeholder="选择允许主 Agent 调度的角色"
+                data-test="mode-orchestration-allowed-agents"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="agent in subAgents"
+                  :key="agent.id"
+                  :label="subAgentOptionLabel(agent)"
+                  :value="agent.id"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="并发上限">
+              <el-input-number
+                v-model="form.orchestration.maxConcurrentDelegations"
+                :min="1"
+                :max="6"
+                data-test="mode-orchestration-max-concurrent"
+              />
+            </el-form-item>
+            <el-form-item label="累计上限">
+              <el-input-number
+                v-model="form.orchestration.maxTotalDelegations"
+                :min="1"
+                :max="30"
+                data-test="mode-orchestration-max-total"
+              />
+            </el-form-item>
+            <el-form-item label="单次超时(秒)">
+              <el-input-number
+                v-model="form.orchestration.maxDelegationTimeoutSeconds"
+                :min="30"
+                :max="7200"
+                :step="30"
+                data-test="mode-orchestration-timeout"
+              />
+            </el-form-item>
+            <el-form-item label="合入策略">
+              <el-radio-group
+                v-model="form.orchestration.integrationMode"
+                data-test="mode-orchestration-integration-mode"
+              >
+                <el-radio-button value="AUTO_INTEGRATE_NO_PUSH">自动合入当前分支（绝不 push）</el-radio-button>
+                <el-radio-button value="MANUAL_REVIEW">人工审阅后手动合入</el-radio-button>
+              </el-radio-group>
+            </el-form-item>
+            <el-alert
+              type="info"
+              :closable="false"
+              show-icon
+              title="并发写角色在独立 Git Worktree 分支修改代码并串行预检合入。若本机开启 CODEX_SANDBOX_BYPASS=true，操作系统沙箱不会拦截跨目录写入。"
+            />
+          </template>
         </el-form>
         <template #footer>
           <el-button @click="dialogVisible = false">取消</el-button>
@@ -196,6 +284,14 @@ import {
   listAllModes, listModeTemplates, listCapabilityCatalog,
   createMode, updateMode, deleteMode, forkMode,
 } from '../../api/mode.js';
+import { createSubAgentAdminApi } from '../api/sub-agents.js';
+import {
+  defaultOrchestrationPolicyForm,
+  fromApiOrchestrationPolicy,
+  buildOrchestrationPolicyPayload,
+  formatOrchestrationSummary,
+} from '../../lib/orchestration-policy.js';
+import { workspaceAccessLabel } from '../../lib/delegation-state.js';
 
 /**
  * 管理后台模式管理页：全量模式维护（跨用户）+ 模板 fork + 能力目录只读浏览。
@@ -203,9 +299,11 @@ import {
  * @author zhourui
  * @since 2026/08/22
  */
+const subAgentApi = createSubAgentAdminApi();
 const modes = ref([]);
 const templates = ref([]);
 const catalog = ref([]);
+const subAgents = ref([]);
 const activeTab = ref('modes');
 const loading = ref(false);
 const dialogVisible = ref(false);
@@ -213,8 +311,9 @@ const saving = ref(false);
 const editingId = ref('');
 const emptyForm = () => ({
   identifier: '', displayName: '', description: '', defaultPrompt: '',
-  permissionMode: '', model: '', effort: '',
+  model: '', effort: '',
   commands: [], skills: [], mcpServers: [],
+  orchestration: defaultOrchestrationPolicyForm(),
 });
 const form = ref(emptyForm());
 
@@ -229,12 +328,14 @@ const catalogByKind = computed(() => {
 const load = async () => {
   loading.value = true;
   try {
-    const [modeList, templateList, catalogList] = await Promise.all([
+    const [modeList, templateList, catalogList, subAgentList] = await Promise.all([
       listAllModes(), listModeTemplates(), listCapabilityCatalog(),
+      subAgentApi.list().catch(() => []),
     ]);
     modes.value = modeList;
     templates.value = templateList;
     catalog.value = catalogList;
+    subAgents.value = Array.isArray(subAgentList) ? subAgentList : [];
   } catch (error) {
     ElMessage.error(`加载失败: ${error.message}`);
   } finally {
@@ -271,6 +372,11 @@ const toRefRequest = (value, kind) => {
   return base;
 };
 
+const subAgentOptionLabel = (agent) => {
+  const publishLabel = agent.publishedRevision ? `v${agent.publishedRevision}` : '仅草稿';
+  return `@${agent.mentionName} · ${agent.displayName}（${workspaceAccessLabel(agent.workspaceAccess)} · ${publishLabel}）`;
+};
+
 const openCreate = () => {
   editingId.value = '';
   form.value = emptyForm();
@@ -284,12 +390,12 @@ const openEdit = (mode) => {
     displayName: mode.displayName,
     description: mode.description || '',
     defaultPrompt: mode.defaultPrompt || '',
-    permissionMode: mode.permissionMode || '',
     model: mode.model || '',
     effort: mode.effort || '',
     commands: mode.commands.map((capability) => catalogValue(capability)),
     skills: mode.skills.map((capability) => catalogValue(capability)),
     mcpServers: mode.mcpServers.map((capability) => catalogValue(capability)),
+    orchestration: fromApiOrchestrationPolicy(mode.orchestrationPolicy),
   };
   dialogVisible.value = true;
 };
@@ -303,6 +409,11 @@ const save = async () => {
     ElMessage.warning('标识符必填');
     return;
   }
+  const policyResult = buildOrchestrationPolicyPayload(form.value.orchestration);
+  if (!policyResult.ok) {
+    ElMessage.warning(policyResult.error);
+    return;
+  }
   saving.value = true;
   try {
     const request = {
@@ -310,12 +421,12 @@ const save = async () => {
       displayName: form.value.displayName.trim(),
       description: form.value.description || null,
       defaultPrompt: form.value.defaultPrompt || null,
-      permissionMode: form.value.permissionMode || null,
       model: form.value.model || null,
       effort: form.value.effort || null,
       commands: form.value.commands.map((value) => toRefRequest(value, 'COMMAND')),
       skills: form.value.skills.map((value) => toRefRequest(value, 'SKILL')),
       mcpServers: form.value.mcpServers.map((value) => toRefRequest(value, 'MCP_SERVER')),
+      orchestrationPolicy: policyResult.payload,
     };
     if (editingId.value) {
       await updateMode(editingId.value, request);
@@ -398,6 +509,17 @@ const forkTemplate = async (template) => {
 }
 .hash-text {
   word-break: break-all;
+  font-size: 12px;
+  color: var(--aw-text-tertiary);
+}
+.orchestration-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.orchestration-hint,
+.orchestration-muted {
   font-size: 12px;
   color: var(--aw-text-tertiary);
 }

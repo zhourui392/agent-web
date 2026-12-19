@@ -2,7 +2,7 @@
 
 ## 对话与会话
 
-- **Codex 对话** — 通过 `codex exec --json` 执行本机任务。已保存的 Claude 会话仍可查看。
+- **Codex 对话** — 通过 `codex exec --json` 执行本机任务。
 - **Antigravity 对话** — 通过未修改的官方 `agy --input-format stream-json --output-format stream-json` 执行本机任务（支持本机登录态或 Profile 级 `GEMINI_API_KEY`）。
 - **Web 化交互与实时流式** — 聊天界面直连 CLI 代理，SSE 流式推送，Codex 事件自动归一化到统一前端契约。
 - **可恢复聊天流** — 页面统一通过 `ChatRun` 后台执行，和浏览器连接解耦；支持 `Last-Event-ID` 回放、刷新恢复、断网重连、多标签页订阅和显式停止。

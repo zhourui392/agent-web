@@ -3,13 +3,17 @@ package com.example.agentweb.app.subagent;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.ExecutionIdentity;
 import com.example.agentweb.app.runtime.port.RuntimeSelection;
+import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.runtime.port.SubAgentBinding;
+import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentInvocation;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
 import java.util.Objects;
 
 /**
@@ -73,13 +77,32 @@ public class SubAgentExecutionPlanFactory {
                 parent.getExecutionIdentity().getOriginReference() + "#" + snapshot.agentId(),
                 parent.getExecutionIdentity().getConversationId(),
                 parent.getExecutionIdentity().getUserMessageId());
-        SubAgentBinding binding = new SubAgentBinding(
-                snapshot.agentId(), snapshot.revision(), config.configurationHash(),
-                config.getCredentialReference(), config.getContextWindowTokens(),
-                config.getGlobalPrompt(), config.getHooks());
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId(snapshot.agentId())
+                .revision(snapshot.revision())
+                .configurationHash(config.configurationHash())
+                .credentialReference(config.getCredentialReference())
+                .contextWindowTokens(config.getContextWindowTokens())
+                .developerInstructions(config.getGlobalPrompt())
+                .hooks(config.getHooks())
+                .workspaceAccess(config.getWorkspaceAccess())
+                .build();
+        WorkspaceLayout layout = resolveLayout(parent.getWorkspaceLayout(), config.getWorkspaceAccess());
         return new AgentExecutionPlan(
                 identity, selection, parent.getPromptPayload(),
-                parent.getWorkspaceLayout(), capabilities, parent.getRuntimeLimits(),
+                layout, capabilities, parent.getRuntimeLimits(),
                 null, binding);
+    }
+
+    private WorkspaceLayout resolveLayout(WorkspaceLayout parentLayout,
+                                          SubAgentWorkspaceAccess access) {
+        if (access == SubAgentWorkspaceAccess.READ_ONLY) {
+            return new WorkspaceLayout(
+                    parentLayout.getPrimaryRepositoryRoot(),
+                    parentLayout.getReadableRoots(),
+                    Collections.emptyList(),
+                    SandboxMode.READ_ONLY);
+        }
+        return parentLayout;
     }
 }

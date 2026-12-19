@@ -19,6 +19,8 @@ export interface SubAgentHookInput {
   script: string;
 }
 
+export type SubAgentWorkspaceAccess = 'READ_ONLY' | 'ISOLATED_WRITE' | 'INHERIT_YOLO';
+
 export interface SubAgentAdminInput {
   mentionName: string;
   displayName: string;
@@ -28,6 +30,7 @@ export interface SubAgentAdminInput {
   model: string;
   reasoningEffort: string;
   contextWindowTokens: number | null;
+  workspaceAccess: SubAgentWorkspaceAccess;
   skills: SubAgentCapabilityInput[];
   mcpServers: SubAgentCapabilityInput[];
   hooks: SubAgentHookInput[];

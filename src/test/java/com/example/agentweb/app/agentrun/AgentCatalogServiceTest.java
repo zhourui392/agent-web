@@ -26,7 +26,7 @@ class AgentCatalogServiceTest {
         AgentRuntimeRegistry registry = mock(AgentRuntimeRegistry.class);
         when(registry.availability()).thenReturn(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE),
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
                 AgentRuntimeAvailability.availableOn(
                         AgentType.NATIVE, Collections.singleton("test"))));
         AgentCatalogService service = new AgentCatalogService(registry);

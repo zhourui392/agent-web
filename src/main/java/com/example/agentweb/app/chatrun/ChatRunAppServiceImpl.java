@@ -66,6 +66,7 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
     private final ChatRunRuntimeSelectionStore selectionStore;
     private final SubAgentBatchSubmissionService subAgentBatchSubmissionService;
     private final SubAgentInvocationAppService subAgentInvocationAppService;
+    private ChatRunOrchestrationHook orchestrationHook;
 
     /**
      * Source-compatible legacy construction path. The gateway is intentionally ignored;
@@ -278,8 +279,10 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         Instant now = clock.instant();
         ChatRunCancellationDecision decision = run.requestCancellation(now);
         if (decision.isTerminalTransition()) {
+            revokeOrchestrationLease(run.getId());
             terminalFinalizer.finalizeFirstTerminal(run, now);
         } else if (decision.isChanged()) {
+            revokeOrchestrationLease(run.getId());
             eventAppender.appendToExistingRun(run, Collections.singletonList(
                     new ChatRunEventDraft("run_status", statusPayload(run))), now);
             if (decision.isProcessStopRequired()) {
@@ -294,6 +297,22 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         return ChatRunView.from(run, eventStore.findEarliestSequence(run.getId()));
     }
 
+    /**
+     * Optional orchestration hook notified on immediate lease revocation and parent stop.
+     *
+     * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
+     */
+    @Autowired(required = false)
+    public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
+        this.orchestrationHook = orchestrationHook;
+    }
+
+    private void revokeOrchestrationLease(ChatRunId runId) {
+        if (orchestrationHook != null) {
+            orchestrationHook.revokeLeaseImmediately(runId.getValue());
+        }
+    }
+
     private void requestRuntimeStop(ChatRunId runId) {
         if (executionGateway == null || handleStore == null) {
             LOG.error("Common execution gateway is unavailable; cancellation remains persisted "
@@ -306,6 +325,9 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         }
         if (subAgentInvocationAppService != null) {
             subAgentInvocationAppService.stopAll(runId.getValue());
+        }
+        if (orchestrationHook != null) {
+            orchestrationHook.onParentStopRequested(runId.getValue());
         }
         if (!handle.isPresent()) {
             LOG.debug("Runtime handle is not bound yet; launcher will reconcile cancellation, "

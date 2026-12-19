@@ -10,14 +10,8 @@ public enum AgentType {
     CODEX,
     /** Google Antigravity CLI (agy --input-format stream-json --output-format stream-json). */
     ANTIGRAVITY,
-    /** Retained for previously stored sessions, workbenches and tool invocations. */
-    CLAUDE,
     /** In-process diagnosis engine backed by agentkit-agent-diagnosis. */
     NATIVE;
-
-    public boolean isHistoricalOnly() {
-        return this == CLAUDE;
-    }
 
     /**
      * Parse a stable agent identity without applying product-selection policy.

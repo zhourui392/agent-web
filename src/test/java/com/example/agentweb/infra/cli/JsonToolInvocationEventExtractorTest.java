@@ -36,8 +36,8 @@ class JsonToolInvocationEventExtractorTest {
     }
 
     @Test
-    void retiredProviderShouldNotProduceLiveToolEvents() {
-        assertTrue(extractor.extract(AgentType.CLAUDE, start(1, "call-1", "Read")).isEmpty());
+    void nullProviderShouldNotProduceLiveToolEvents() {
+        assertTrue(extractor.extract(null, start(1, "call-1", "Read")).isEmpty());
     }
 
     @Test

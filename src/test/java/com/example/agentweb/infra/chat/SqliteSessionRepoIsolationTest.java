@@ -87,7 +87,7 @@ public class SqliteSessionRepoIsolationTest {
 
     private void saveAs(String userId, String sessionId) {
         userContext.userId = userId;
-        ChatSession s = new ChatSession(sessionId, AgentType.CLAUDE, "/tmp/wd", Instant.now(), new ArrayList<>());
+        ChatSession s = new ChatSession(sessionId, AgentType.CODEX, "/tmp/wd", Instant.now(), new ArrayList<>());
         s.setUserId(userId);
         repo.saveSession(s);
     }

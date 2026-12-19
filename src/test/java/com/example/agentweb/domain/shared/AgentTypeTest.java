@@ -16,7 +16,6 @@ class AgentTypeTest {
 
     @Test
     void parseKnown_validCaseInsensitiveWithWhitespace_shouldReturnType() {
-        assertEquals(AgentType.CLAUDE, AgentType.parseKnown("CLAUDE"));
         assertEquals(AgentType.CODEX, AgentType.parseKnown("codex"));
         assertEquals(AgentType.ANTIGRAVITY, AgentType.parseKnown("Antigravity"));
         assertEquals(AgentType.NATIVE, AgentType.parseKnown(" native "));
@@ -33,6 +32,13 @@ class AgentTypeTest {
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> AgentType.parseKnown("gemini"));
         assertTrue(ex.getMessage().contains("gemini"));
+    }
+
+    @Test
+    void parseKnown_removedClaude_shouldThrow() {
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> AgentType.parseKnown("CLAUDE"));
+        assertTrue(ex.getMessage().contains("CLAUDE"));
     }
 
     @Test

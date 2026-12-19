@@ -60,9 +60,6 @@
   --aw-agent-codex-bg: rgba(22, 163, 74, 0.1);
   --aw-agent-codex-fg: #15803d;
   --aw-agent-codex-bd: rgba(22, 163, 74, 0.24);
-  --aw-agent-claude-bg: rgba(217, 119, 6, 0.1);
-  --aw-agent-claude-fg: #b45309;
-  --aw-agent-claude-bd: rgba(217, 119, 6, 0.24);
   --aw-agent-agy-bg: rgba(79, 70, 229, 0.1);
   --aw-agent-agy-fg: #4338ca;
   --aw-agent-agy-bd: rgba(79, 70, 229, 0.24);
@@ -183,9 +180,6 @@ html.dark {
   --aw-agent-codex-bg: rgba(74, 222, 128, 0.12);
   --aw-agent-codex-fg: #4ade80;
   --aw-agent-codex-bd: rgba(74, 222, 128, 0.26);
-  --aw-agent-claude-bg: rgba(251, 191, 36, 0.12);
-  --aw-agent-claude-fg: #fbbf24;
-  --aw-agent-claude-bd: rgba(251, 191, 36, 0.26);
   --aw-agent-agy-bg: rgba(129, 140, 248, 0.14);
   --aw-agent-agy-fg: #a5b4fc;
   --aw-agent-agy-bd: rgba(129, 140, 248, 0.3);

@@ -123,20 +123,6 @@ public class StreamOutputExtractorTest {
     }
 
     @Test
-    void extractPlainText_should_skip_stream_event_when_assistant_lines_present_to_avoid_claude_text_doubling() {
-        // Claude stream-json 同一段文字既出现在 stream_event 增量片段,也出现在 type=assistant
-        // 完整消息;含 assistant 行时 stream_event 必须跳过,否则正文翻倍。result 为空不触发覆盖。
-        String claudeStream = "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
-                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"分析\"}}}\n"
-                + "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
-                + "\"delta\":{\"type\":\"text_delta\",\"text\":\"完成\"}}}\n"
-                + "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"分析完成\"}]}}\n"
-                + "{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"\"}";
-
-        assertEquals("分析完成", extractor.extractPlainText(claudeStream));
-    }
-
-    @Test
     void extractPlainText_overrides_codex_accumulated_text_with_result_field_on_turn_failure() {
         String codexStream = "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\","
                 + "\"delta\":{\"type\":\"text_delta\",\"text\":\"中途进展\"}}}\n"

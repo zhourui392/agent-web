@@ -66,7 +66,7 @@ public class ConversationRefineryTest {
     @Test
     public void refine_happy_parses_score_and_refined_content() throws Exception {
         ConversationView view = newView("user q", "agent a");
-        when(invoker.invokeSync(eq(AgentType.CLAUDE), eq("/tmp"), anyString(), anyLong()))
+        when(invoker.invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"), anyString(), anyLong()))
                 .thenReturn(VALID_JSON);
 
         RefineResult res = refinery.refine(view);
@@ -86,7 +86,7 @@ public class ConversationRefineryTest {
         ConversationView view = newView("user q", "agent a");
         String withDescription = VALID_JSON.replace("\"context\":",
                 "\"triggerDescription\": \"部署卡在启动且日志报 SkipList 时\",\n  \"context\":");
-        when(invoker.invokeSync(eq(AgentType.CLAUDE), eq("/tmp"), anyString(), anyLong()))
+        when(invoker.invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"), anyString(), anyLong()))
                 .thenReturn(withDescription);
 
         RefineResult res = refinery.refine(view);
@@ -97,15 +97,15 @@ public class ConversationRefineryTest {
     @Test
     public void refine_with_configured_model_uses_five_arg_invoke_to_pass_model() throws Exception {
         ConversationView view = newView("user q", "agent a");
-        props.getRefine().setModel("claude-haiku-4-5-20251001");
-        when(invoker.invokeSync(eq(AgentType.CLAUDE), eq("/tmp"), anyString(), anyLong(),
-                eq("claude-haiku-4-5-20251001"))).thenReturn(VALID_JSON);
+        props.getRefine().setModel("gpt-5-mini");
+        when(invoker.invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"), anyString(), anyLong(),
+                eq("gpt-5-mini"))).thenReturn(VALID_JSON);
 
         RefineResult res = refinery.refine(view);
 
         assertEquals(0.87, res.getScore(), 1e-6);
-        org.mockito.Mockito.verify(invoker).invokeSync(eq(AgentType.CLAUDE), eq("/tmp"),
-                anyString(), anyLong(), eq("claude-haiku-4-5-20251001"));
+        org.mockito.Mockito.verify(invoker).invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"),
+                anyString(), anyLong(), eq("gpt-5-mini"));
         org.mockito.Mockito.verify(invoker, org.mockito.Mockito.never())
                 .invokeSync(any(), anyString(), anyString(), anyLong());
     }
@@ -114,12 +114,12 @@ public class ConversationRefineryTest {
     public void refine_without_configured_model_uses_four_arg_invoke() throws Exception {
         ConversationView view = newView("user q", "agent a");
         // props.getRefine().getModel() 默认 "" → 不透传 model
-        when(invoker.invokeSync(eq(AgentType.CLAUDE), eq("/tmp"), anyString(), anyLong()))
+        when(invoker.invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"), anyString(), anyLong()))
                 .thenReturn(VALID_JSON);
 
         refinery.refine(view);
 
-        org.mockito.Mockito.verify(invoker).invokeSync(eq(AgentType.CLAUDE), eq("/tmp"),
+        org.mockito.Mockito.verify(invoker).invokeSync(eq(AgentType.ANTIGRAVITY), eq("/tmp"),
                 anyString(), anyLong());
         org.mockito.Mockito.verify(invoker, org.mockito.Mockito.never())
                 .invokeSync(any(), anyString(), anyString(), anyLong(), anyString());
@@ -395,7 +395,7 @@ public class ConversationRefineryTest {
         return ConversationView.builder()
                 .sourceId("sess-1")
                 .sourceType(SourceType.CHAT)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir("/tmp")
                 .turns(turns)
                 .build();

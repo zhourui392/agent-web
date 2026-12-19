@@ -112,9 +112,14 @@ class AntigravityCliAgentRuntimeTest {
 
         assertThrows(IllegalStateException.class,
                 () -> runtime.start(plan("codex-only", null), event -> { }));
-        SubAgentBinding binding = new SubAgentBinding(
-                "sub-1", 1, "a".repeat(64), "secret:ref",
-                128000, "instructions", Collections.emptyList());
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("sub-1")
+                .revision(1)
+                .configurationHash("a".repeat(64))
+                .credentialReference("secret:ref")
+                .contextWindowTokens(128000)
+                .developerInstructions("instructions")
+                .build();
         assertThrows(IllegalStateException.class,
                 () -> runtime.start(plan(null, binding), event -> { }));
     }

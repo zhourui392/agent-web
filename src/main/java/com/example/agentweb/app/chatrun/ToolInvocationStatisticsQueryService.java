@@ -48,7 +48,6 @@ public interface ToolInvocationStatisticsQueryService {
         private final Double successRate;
         private final Double failureRate;
         private final Double incompleteRate;
-        private final long claudeCount;
         private final long codexCount;
         private final long antigravityCount;
         private final long nativeCount;
@@ -71,7 +70,6 @@ public interface ToolInvocationStatisticsQueryService {
         private final long succeededCount;
         private final long failedCount;
         private final long incompleteCount;
-        private final long claudeCount;
         private final long codexCount;
         private final long antigravityCount;
     }

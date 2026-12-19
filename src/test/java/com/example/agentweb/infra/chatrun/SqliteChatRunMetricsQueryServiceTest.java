@@ -61,12 +61,12 @@ class SqliteChatRunMetricsQueryServiceTest {
     @Test
     void overview_should_aggregate_run_event_and_live_subscriber_metrics() {
         insertSession("session-pending", "CODEX");
-        insertSession("session-running", "CLAUDE");
+        insertSession("session-running", "ANTIGRAVITY");
         insertSession("session-cancelling", "CODEX");
         insertSession("session-succeeded", "CODEX");
-        insertSession("session-failed", "CLAUDE");
+        insertSession("session-failed", "ANTIGRAVITY");
         insertSession("session-cancelled", "CODEX");
-        insertSession("session-interrupted", "CLAUDE");
+        insertSession("session-interrupted", "ANTIGRAVITY");
         insertRun("run-pending", "session-pending", "PENDING", 0L,
                 null, null, null, null, 1000L, null, null);
         insertRun("run-running", "session-running", "RUNNING", 2L,
@@ -96,7 +96,7 @@ class SqliteChatRunMetricsQueryServiceTest {
         assertEquals(1L, overview.getActiveByStatus().get("RUNNING"));
         assertEquals(1L, overview.getActiveByStatus().get("CANCEL_REQUESTED"));
         assertEquals(2L, overview.getActiveByAgentType().get("CODEX"));
-        assertEquals(1L, overview.getActiveByAgentType().get("CLAUDE"));
+        assertEquals(1L, overview.getActiveByAgentType().get("ANTIGRAVITY"));
         assertEquals(1L, overview.getTerminalByStatus().get("SUCCEEDED"));
         assertEquals(1L, overview.getTerminalByStatus().get("FAILED"));
         assertEquals(1L, overview.getTerminalByStatus().get("CANCELLED"));
@@ -130,7 +130,7 @@ class SqliteChatRunMetricsQueryServiceTest {
     @Test
     void recent_and_single_run_diagnostics_should_include_persistence_and_live_state() {
         insertSession("session-old", "CODEX");
-        insertSession("session-new", "CLAUDE");
+        insertSession("session-new", "ANTIGRAVITY");
         insertRun("run-old", "session-old", "RUNNING", 2L,
                 201L, null, null, null, 1000L, 1100L, null);
         insertRun("run-new", "session-new", "FAILED", 1L,

@@ -15,12 +15,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 子 agent 草稿、发布版本和授权不变量。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 class SubAgentDefinitionTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T00:00:00Z");
+    private static final int CONTEXT_WINDOW = 128000;
+    private static final int HOOK_TIMEOUT = 30;
 
     @Test
     void publishesImmutableRevisionAndSeparatesGrantedAvailability() {
@@ -73,22 +75,52 @@ class SubAgentDefinitionTest {
     }
 
     @Test
+    void workspaceAccessDefaultsToInheritYoloAndAffectsHashOnlyWhenGraded() {
+        SubAgentDraftConfig legacy = config("reviewer", "secret-a");
+        SubAgentDraftConfig explicitLegacy = legacy.withWorkspaceAccess(SubAgentWorkspaceAccess.INHERIT_YOLO);
+        SubAgentDraftConfig readOnly = legacy.withWorkspaceAccess(SubAgentWorkspaceAccess.READ_ONLY);
+        SubAgentDraftConfig isolatedWrite = legacy.withWorkspaceAccess(SubAgentWorkspaceAccess.ISOLATED_WRITE);
+
+        assertEquals(SubAgentWorkspaceAccess.INHERIT_YOLO, legacy.getWorkspaceAccess());
+        assertEquals(legacy.configurationHash(), explicitLegacy.configurationHash());
+        assertNotEquals(legacy.configurationHash(), readOnly.configurationHash());
+        assertNotEquals(readOnly.configurationHash(), isolatedWrite.configurationHash());
+        assertEquals(SubAgentWorkspaceAccess.READ_ONLY, readOnly.withCredentialReference("secret-c").getWorkspaceAccess());
+        assertEquals(SubAgentWorkspaceAccess.INHERIT_YOLO, SubAgentWorkspaceAccess.fromStringOrDefault(null));
+        assertEquals(SubAgentWorkspaceAccess.INHERIT_YOLO, SubAgentWorkspaceAccess.fromStringOrDefault("  "));
+        assertEquals(SubAgentWorkspaceAccess.READ_ONLY, SubAgentWorkspaceAccess.fromStringOrDefault("read_only"));
+        assertThrows(IllegalArgumentException.class,
+                () -> SubAgentWorkspaceAccess.fromStringOrDefault("FULL_ROOT"));
+    }
+
+    @Test
     void rejectsEndpointWithoutAConcreteHttpHost() {
         assertThrows(IllegalArgumentException.class,
-                () -> new SubAgentDraftConfig(
-                        "reviewer", "Reviewer", "", "https:///v1",
-                        "sub-agent-secret:TEST", "gpt-5", "high", null,
-                        List.of(), List.of(), List.of(), ""));
+                () -> SubAgentDraftConfig.builder()
+                        .mentionName("reviewer")
+                        .displayName("Reviewer")
+                        .endpoint("https:///v1")
+                        .credentialReference("sub-agent-secret:TEST")
+                        .model("gpt-5")
+                        .reasoningEffort("high")
+                        .build());
     }
 
     private SubAgentDraftConfig config(String mentionName, String credential) {
-        return new SubAgentDraftConfig(
-                mentionName, "Code reviewer", "Reviews changes",
-                "https://gateway.example/v1", credential, "gpt-5", "high", 128000,
-                List.of(new SubAgentCapabilitySelection("review", "1.0.0", true)),
-                List.of(new SubAgentCapabilitySelection("repo", "1.0.0", true)),
-                List.of(new SubAgentHookDefinition(
-                        "guard", "PreToolUse", "Bash", 30, "exit 0")),
-                "Review correctness and report risks.");
+        return SubAgentDraftConfig.builder()
+                .mentionName(mentionName)
+                .displayName("Code reviewer")
+                .description("Reviews changes")
+                .endpoint("https://gateway.example/v1")
+                .credentialReference(credential)
+                .model("gpt-5")
+                .reasoningEffort("high")
+                .contextWindowTokens(CONTEXT_WINDOW)
+                .skills(List.of(new SubAgentCapabilitySelection("review", "1.0.0", true)))
+                .mcpServers(List.of(new SubAgentCapabilitySelection("repo", "1.0.0", true)))
+                .hooks(List.of(new SubAgentHookDefinition(
+                        "guard", "PreToolUse", "Bash", HOOK_TIMEOUT, "exit 0")))
+                .globalPrompt("Review correctness and report risks.")
+                .build();
     }
 }

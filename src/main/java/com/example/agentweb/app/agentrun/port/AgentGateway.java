@@ -40,7 +40,7 @@ public interface AgentGateway {
      * @param workingDir 工作目录,必须已存在
      * @param userMessage 用户提示词内容
      * @param sessionId Session ID used to track and stop the process
-     * @param resumeId Optional resume ID for continuing a conversation (used for Claude --resume)
+     * @param resumeId Optional resume ID for continuing a conversation (e.g. Codex thread id / Antigravity conversation id)
      * @param env 环境约束 key (对应 EnvProperties),空字符串/null 表示无约束
      * @param timeoutSeconds Per-call hard timeout; the process is force-killed after this many
      *                       seconds. {@code <= 0} uses the configured stream idle timeout and
@@ -169,8 +169,8 @@ public interface AgentGateway {
 
     /**
      * Extract the CLI-internal session id (used for subsequent resume) from one line of stdout.
-     * <p>Different CLIs surface this id under different event types and field names (Claude:
-     * {@code system.init.session_id}; Codex: {@code thread.started.thread_id}). Returns {@code null}
+     * <p>Different CLIs surface this id under different event types and field names (Codex:
+     * {@code thread.started.thread_id}; Antigravity: {@code init.conversation_id}). Returns {@code null}
      * when the line does not contain a session id for the given agent type.</p>
      * @param type Agent type
      * @param stdoutLine 单行 stdout 输出
@@ -183,7 +183,6 @@ public interface AgentGateway {
      * ({@code item.started/command_execution}) can expand to two front-end events
      * ({@code content_block_start} + {@code input_json_delta}); reconnect noise
      * ({@code error}) returns an empty list; regular events return one element.
-     * Claude implementations return a singleton list (pass-through).
      * @param type Agent type
      * @param stdoutLine 单行 stdout 输出
      * @return 归一化后的前端事件 JSON 列表 (0..N 条)

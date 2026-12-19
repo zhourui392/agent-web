@@ -121,16 +121,16 @@ public class ScheduledTaskTest {
 
     @Test
     public void chatSession_forTask_should_set_title_prefix() {
-        ChatSession session = ChatSession.forTask("daily-report", AgentType.CLAUDE, "/tmp");
+        ChatSession session = ChatSession.forTask("daily-report", AgentType.ANTIGRAVITY, "/tmp");
         assertEquals("Task-daily-report", session.getTitle());
         assertNotNull(session.getId());
-        assertEquals(AgentType.CLAUDE, session.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, session.getAgentType());
         assertEquals("/tmp", session.getWorkingDir());
     }
 
     @Test
     public void chatSession_normal_should_have_null_title() {
-        ChatSession session = new ChatSession(AgentType.CLAUDE, "/tmp");
+        ChatSession session = new ChatSession(AgentType.ANTIGRAVITY, "/tmp");
         assertNull(session.getTitle());
     }
 
@@ -234,7 +234,7 @@ public class ScheduledTaskTest {
 
     @Test
     public void findById_should_load_title() {
-        ChatSession session = ChatSession.forTask("load-title", AgentType.CLAUDE, "/tmp");
+        ChatSession session = ChatSession.forTask("load-title", AgentType.ANTIGRAVITY, "/tmp");
         sessionRepository.saveSession(session);
 
         ChatSession loaded = sessionRepository.findById(session.getId());

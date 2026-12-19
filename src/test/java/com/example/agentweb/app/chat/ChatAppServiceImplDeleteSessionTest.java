@@ -61,7 +61,7 @@ public class ChatAppServiceImplDeleteSessionTest {
     public void deleteSession_existing_session_clears_images_files_cache_and_deletes_persisted() {
         String sessionId = "sess-1";
         String workingDir = "/tmp/wd";
-        ChatSession session = new ChatSession(sessionId, AgentType.CLAUDE, workingDir,
+        ChatSession session = new ChatSession(sessionId, AgentType.ANTIGRAVITY, workingDir,
                 java.time.Instant.now(), new java.util.ArrayList<>());
         when(sessionRepository.findById(sessionId)).thenReturn(session);
 
@@ -96,7 +96,7 @@ public class ChatAppServiceImplDeleteSessionTest {
     public void deleteSession_non_owner_should_be_rejected_and_touch_no_data() {
         // 当前用户为空(setUp 的 CurrentUserProvider 无上下文); 会话归属 alice → 删他人会话必须被拒
         String sessionId = "sess-owned";
-        ChatSession session = new ChatSession(sessionId, AgentType.CLAUDE, "/tmp/wd",
+        ChatSession session = new ChatSession(sessionId, AgentType.ANTIGRAVITY, "/tmp/wd",
                 java.time.Instant.now(), new java.util.ArrayList<>());
         session.setUserId("alice");
         when(sessionRepository.findById(sessionId)).thenReturn(session);
@@ -113,7 +113,7 @@ public class ChatAppServiceImplDeleteSessionTest {
 
     @Test
     public void deleteSession_activeRun_should_be_rejected_after_owner_check() {
-        ChatSession session = new ChatSession("sess-active", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession session = new ChatSession("sess-active", AgentType.ANTIGRAVITY, "/tmp/wd",
                 java.time.Instant.now(), new java.util.ArrayList<>());
         when(sessionRepository.findById("sess-active")).thenReturn(session);
         doThrow(new ActiveChatRunExistsException("sess-active"))

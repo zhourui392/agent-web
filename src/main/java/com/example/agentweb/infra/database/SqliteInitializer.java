@@ -188,6 +188,11 @@ public class SqliteInitializer {
                     + "ON chat_session(switched_from_session_id)");
         } catch (Exception ignored) {
         }
+        try {
+            jdbc.execute("ALTER TABLE chat_mode ADD COLUMN orchestration_policy_json TEXT");
+        } catch (Exception ignored) {
+            // column already exists
+        }
     }
 
     private void migrateChatRunOrigin() {

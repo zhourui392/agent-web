@@ -81,7 +81,7 @@ public class SqliteChatSessionQueryServiceTest {
     }
 
     private ChatSession newSession(String id, Instant createdAt) {
-        return new ChatSession(id, AgentType.CLAUDE, "/tmp/wd", createdAt, new ArrayList<>());
+        return new ChatSession(id, AgentType.ANTIGRAVITY, "/tmp/wd", createdAt, new ArrayList<>());
     }
 
     @Test
@@ -192,7 +192,7 @@ public class SqliteChatSessionQueryServiceTest {
         SharedSessionView view = query.findSharedView("tok-abc");
 
         assertEquals("debug session", view.getTitle());
-        assertEquals("CLAUDE", view.getAgentType());
+        assertEquals("ANTIGRAVITY", view.getAgentType());
         assertEquals("2026-05-26T08:00:00Z", view.getCreatedAt());
         assertEquals(1, view.getMessages().size());
         assertEquals("{\"hits\":[]}", view.getMessages().get(0).getRecall());

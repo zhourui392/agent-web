@@ -46,12 +46,12 @@ class ChatModeCapabilityResolverTest {
         when(registry.requireCommand("cmd", "1", definition.getContentHash()))
                 .thenReturn(definition);
         ModeSnapshot snapshot = new ModeSnapshot("m1", "reviewer", "评审", null, null,
-                null, null, null,
+                null, null,
                 List.of(new ModeCapabilities.CommandRef("cmd", "1",
                         definition.getContentHash(), 0)),
                 null, null);
         ResolvedModeCapabilities resolved = resolver.resolve(
-                snapshot, AgentType.CLAUDE, "matrix@1");
+                snapshot, AgentType.CODEX, "matrix@1");
         assertEquals(1, resolved.getCommands().size());
         assertEquals("做点什么 $ARGUMENTS",
                 resolved.getCommands().get(0).getPromptTemplate());
@@ -64,22 +64,22 @@ class ChatModeCapabilityResolverTest {
                 .thenThrow(new CapabilityResolutionException(
                         "CAPABILITY_NOT_FOUND", "archived"));
         ModeSnapshot snapshot = new ModeSnapshot("m1", "reviewer", "评审", null, null,
-                null, null, null,
+                null, null,
                 List.of(new ModeCapabilities.CommandRef("cmd", "1",
                         ChatModeTest.hashOf("stale"), 0)),
                 null, null);
         assertThrows(CapabilityResolutionException.class, () ->
-                resolver.resolve(snapshot, AgentType.CLAUDE, "matrix@1"));
+                resolver.resolve(snapshot, AgentType.CODEX, "matrix@1"));
     }
 
     @Test
     void requiresCompleteFacts() {
         ModeSnapshot snapshot = new ModeSnapshot("m1", "reviewer", "评审", null,
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null);
         assertThrows(NullPointerException.class, () ->
                 resolver.resolve(snapshot, null, "matrix@1"));
         assertThrows(NullPointerException.class, () ->
-                resolver.resolve(null, AgentType.CLAUDE, "matrix@1"));
+                resolver.resolve(null, AgentType.CODEX, "matrix@1"));
     }
 
     @Test
@@ -101,7 +101,7 @@ class ChatModeCapabilityResolverTest {
         when(registry.requireMcpServer("local-readonly", "1.0.0", mcp.getConfigurationHash())).thenReturn(mcp);
 
         ModeSnapshot snapshot = new ModeSnapshot("m-agy", "agy-mode", "AGY模式", null, null,
-                null, null, null, Collections.emptyList(),
+                null, null, Collections.emptyList(),
                 List.of(new ModeCapabilities.SkillRef("java-tdd", "1.0.0", skill.getPackageHash(), 0)),
                 List.of(new ModeCapabilities.McpServerRef("local-readonly", "1.0.0",
                         mcp.getConfigurationHash(), "READ", "STDIO", 0)));

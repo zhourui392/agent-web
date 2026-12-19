@@ -5,7 +5,6 @@ import com.example.agentweb.domain.mode.DuplicateHandoffException;
 import com.example.agentweb.domain.mode.HandoffDocument;
 import com.example.agentweb.domain.mode.ModeCapabilities;
 import com.example.agentweb.domain.mode.ModeNotFoundException;
-import com.example.agentweb.domain.mode.ModePermissionMode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -44,8 +43,9 @@ class SqliteChatModeRepositoryTest {
         jdbc = new JdbcTemplate(ds);
         jdbc.execute("CREATE TABLE chat_mode (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, "
                 + "identifier TEXT NOT NULL, display_name TEXT NOT NULL, description TEXT, "
-                + "default_prompt TEXT, permission_mode TEXT, model TEXT, effort TEXT, "
-                + "source_revision_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
+                + "default_prompt TEXT, model TEXT, effort TEXT, "
+                + "source_revision_id INTEGER, orchestration_policy_json TEXT, "
+                + "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
                 + "version INTEGER NOT NULL DEFAULT 0, UNIQUE (user_id, identifier))");
         jdbc.execute("CREATE TABLE chat_mode_command (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "mode_id TEXT NOT NULL, capability_identifier TEXT NOT NULL, "
@@ -84,14 +84,13 @@ class SqliteChatModeRepositoryTest {
                 List.of(new ModeCapabilities.McpServerRef("mcp", "3", hash("mcp"),
                         "WRITE", "STDIO", 2)));
         ChatMode mode = ChatMode.create("m1", "u1", "reviewer", "评审",
-                "描述", "提示词", ModePermissionMode.PLAN, "claude-x", "high", null,
+                "描述", "提示词", "gpt-5.4", "high", null,
                 capabilities, Instant.now());
         repo.save(mode);
 
         ChatMode loaded = repo.find("m1").orElseThrow();
         assertEquals("reviewer", loaded.getIdentifier());
-        assertEquals(ModePermissionMode.PLAN, loaded.getPermissionMode());
-        assertEquals("claude-x", loaded.getModel());
+        assertEquals("gpt-5.4", loaded.getModel());
         assertEquals("high", loaded.getEffort());
         assertEquals(0, loaded.getVersion());
         assertEquals(1, loaded.getCapabilities().getCommands().size());
@@ -102,7 +101,7 @@ class SqliteChatModeRepositoryTest {
     @Test
     void saveAndFindRoundTripsNonNullSourceRevisionId() {
         ChatMode mode = ChatMode.create("m-fork", "u1", "fork-reviewer", "fork 评审",
-                "描述", "提示词", null, null, null, 7L,
+                "描述", "提示词", null, null, 7L,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(mode);
 
@@ -111,12 +110,40 @@ class SqliteChatModeRepositoryTest {
     }
 
     @Test
+    void saveAndFindRoundTripsOrchestrationPolicyAndNullLegacy() {
+        ChatMode plain = ChatMode.create("m-plain", "u1", "plain", "普通",
+                null, null, null, null, null,
+                ModeCapabilities.empty(), Instant.now());
+        repo.save(plain);
+        assertEquals(null, repo.find("m-plain").orElseThrow().getOrchestrationPolicy());
+
+        ChatMode orchestrated = ChatMode.create("m-orch", "u1", "orch", "编排",
+                "desc", "prompt", "gpt-5", "high", null,
+                ModeCapabilities.empty(), Instant.now());
+        com.example.agentweb.domain.mode.OrchestrationPolicy policy =
+                com.example.agentweb.domain.mode.OrchestrationPolicy.builder()
+                        .enabled(true)
+                        .roleScopeMode(com.example.agentweb.domain.mode.OrchestrationPolicy.RoleScopeMode.ALLOW_LIST)
+                        .allowedAgentIds(java.util.Set.of("agent-a", "agent-b"))
+                        .maxConcurrentDelegations(2)
+                        .maxTotalDelegations(8)
+                        .maxDelegationTimeoutSeconds(600)
+                        .integrationMode(com.example.agentweb.domain.mode.OrchestrationPolicy.IntegrationMode.MANUAL_REVIEW)
+                        .build();
+        orchestrated.applyOrchestrationPolicy(policy);
+        repo.save(orchestrated);
+
+        ChatMode loaded = repo.find("m-orch").orElseThrow();
+        assertEquals(policy, loaded.getOrchestrationPolicy());
+    }
+
+    @Test
     void editThenSaveBumpsPersistedVersion() {
         ChatMode mode = ChatMode.create("m1", "u1", "reviewer", "评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(mode);
-        mode.edit("改名", null, null, null, null, null, null, Instant.now());
+        mode.edit("改名", null, null, null, null, null, Instant.now());
         repo.save(mode);
         assertEquals(1, repo.find("m1").orElseThrow().getVersion());
         assertEquals("改名", repo.find("m1").orElseThrow().getDisplayName());
@@ -125,17 +152,17 @@ class SqliteChatModeRepositoryTest {
     @Test
     void duplicateIdentifierPerUserIsConflict() {
         ChatMode first = ChatMode.create("m1", "u1", "reviewer", "评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(first);
         ChatMode second = ChatMode.create("m2", "u1", "reviewer", "重复",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         assertThrows(SqliteChatModeRepository.ModeWriteConflictException.class,
                 () -> repo.save(second));
         // 同 identifier 不同用户允许
         ChatMode otherUser = ChatMode.create("m3", "u2", "reviewer", "他人评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(otherUser);
         assertTrue(repo.find("m3").isPresent());
@@ -144,13 +171,13 @@ class SqliteChatModeRepositoryTest {
     @Test
     void deleteHonoursVersion() {
         ChatMode mode = ChatMode.create("m1", "u1", "reviewer", "评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(mode);
         repo.delete("m1", 0);
         assertTrue(repo.find("m1").isEmpty());
         ChatMode again = ChatMode.create("m2", "u1", "reviewer", "评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 ModeCapabilities.empty(), Instant.now());
         repo.save(again);
         // 存在但版本不符 → 并发冲突；不存在 → 统一按不存在语义

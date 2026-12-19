@@ -32,7 +32,7 @@ async function mockStatistics(page: Page): Promise<void> {
   await page.route('**/api/admin-tool-invocation-statistics/conversations?*', route => {
     const filtered = new URL(route.request().url()).searchParams.get('provider') === 'CODEX';
     return route.fulfill({ json: { items: filtered ? [] : [
-      { sessionId: 'session-1', title: '工具分析测试', userName: 'Admin', agentType: 'CLAUDE',
+      { sessionId: 'session-1', title: '工具分析测试', userName: 'Admin', agentType: 'ANTIGRAVITY',
         invocationCount: 10, failedCount: 1, terminalCount: 10, failureRate: .1 },
     ] } });
   });
@@ -40,11 +40,11 @@ async function mockStatistics(page: Page): Promise<void> {
     const query = new URL(route.request().url()).searchParams;
     const filtered = query.get('provider') === 'CODEX';
     return route.fulfill({ json: { items: filtered ? [] : [
-      { id: 7, startedAt: 1_753_660_800_000, provider: 'CLAUDE', displayToolName: 'Bash', outputSummary: 'failed' },
+      { id: 7, startedAt: 1_753_660_800_000, provider: 'ANTIGRAVITY', displayToolName: 'Bash', outputSummary: 'failed' },
     ] } });
   });
   await page.route('**/api/admin-tool-invocations/7', route => route.fulfill({ json: {
-    id: 7, provider: 'CLAUDE', invocationKind: 'TOOL_USE', status: 'FAILED', source: 'HISTORY_MIGRATION',
+    id: 7, provider: 'ANTIGRAVITY', invocationKind: 'TOOL_USE', status: 'FAILED', source: 'HISTORY_MIGRATION',
     displayToolName: 'Bash', inputJson: '{}', outputText: 'failed',
   } }));
 }
@@ -89,7 +89,7 @@ test('工具分析恢复 URL 筛选并可跳转指定对话', async ({ page }) =
   await page.route('**/api/metrics/conversations?*', route => route.fulfill({ json: { rows: [], total: 0 } }));
   await page.route('**/api/metrics/conversations/session-1', route => route.fulfill({ json: {
     record: { sessionId: 'session-1', title: '工具分析测试', userName: 'Admin', userId: 'admin',
-      clientIp: '127.0.0.1', agentType: 'CLAUDE', createdAt: '2026-07-28T00:00:00Z', messageCount: 0 },
+      clientIp: '127.0.0.1', agentType: 'ANTIGRAVITY', createdAt: '2026-07-28T00:00:00Z', messageCount: 0 },
     messages: [],
   } }));
   await page.locator('[data-test="tool-conversation-ranking"]').getByRole('button', { name: '查看对话' }).click();

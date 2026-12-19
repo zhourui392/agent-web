@@ -448,11 +448,6 @@ body {
   border-radius: 4px;
   flex-shrink: 0;
 }
-.agent-tag-claude {
-  background: var(--aw-agent-claude-bg);
-  color: var(--aw-agent-claude-fg);
-  border: 1px solid var(--aw-agent-claude-bd);
-}
 .agent-tag-codex {
   background: var(--aw-agent-codex-bg);
   color: var(--aw-agent-codex-fg);

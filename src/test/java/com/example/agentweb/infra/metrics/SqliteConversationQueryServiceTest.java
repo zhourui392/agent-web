@@ -133,8 +133,8 @@ public class SqliteConversationQueryServiceTest {
     }
 
     private void seedData() {
-        insertSession("s1", "CLAUDE", "2026-01-01T00:00:00Z", null, "CORRECT", "E10001", "张三", 1700000001000L);
-        insertSession("s2", "CLAUDE", "2026-02-02T00:00:00Z", "部署流水线问题", null, "E10002", "李四", 1700000002000L);
+        insertSession("s1", "ANTIGRAVITY", "2026-01-01T00:00:00Z", null, "CORRECT", "E10001", "张三", 1700000001000L);
+        insertSession("s2", "ANTIGRAVITY", "2026-02-02T00:00:00Z", "部署流水线问题", null, "E10002", "李四", 1700000002000L);
         insertSession("s3", "CODEX", "2026-03-03T00:00:00Z", "最新对话", null, "E10003", "王五", 1700000003000L);
 
         insertMessage("s1", "user", "第一条用户问题", "2026-01-01T00:00:01Z");

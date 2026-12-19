@@ -74,7 +74,7 @@ public class ToolInvocationProviderMigration {
                 + "started_at INTEGER, completed_at INTEGER, created_at INTEGER NOT NULL, "
                 + "updated_at INTEGER NOT NULL, source TEXT NOT NULL, source_message_id INTEGER, "
                 + "migration_confidence TEXT, "
-                + "CHECK (provider IN ('CLAUDE', 'CODEX', 'ANTIGRAVITY', 'NATIVE')), "
+                + "CHECK (provider IN ('CODEX', 'ANTIGRAVITY', 'NATIVE')), "
                 + "CHECK (invocation_kind IN ('TOOL_USE', 'COMMAND_EXECUTION', 'SKILL')), "
                 + "CHECK ((invocation_kind = 'TOOL_USE' AND tool_name IS NOT NULL "
                 + "AND skill_name IS NULL) OR (invocation_kind = 'COMMAND_EXECUTION' "

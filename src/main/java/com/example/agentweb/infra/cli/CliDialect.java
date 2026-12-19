@@ -61,7 +61,7 @@ public interface CliDialect {
      * 将本方言事件归一化为前端约定的 chunk 文本。
      * <p>返回 0..N 条前端事件: Codex 单条 {@code item.started/command_execution} 会展开为
      * {@code content_block_start} + {@code input_json_delta} 两条; 重连噪音 {@code error}
-     * 返回空 List; 普通事件返回 1 条。Claude 直接直通返回单元素 List。</p>
+     * 返回空 List; 普通事件返回 1 条。</p>
      * @param stdoutLine 单行 stdout
      * @return 归一化后的前端事件 JSON 列表 (0..N 条)
      */

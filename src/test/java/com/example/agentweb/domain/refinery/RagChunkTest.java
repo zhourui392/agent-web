@@ -23,7 +23,7 @@ public class RagChunkTest {
         RagChunk chunk = newChunkBuilder().build();
         assertEquals("c-1", chunk.getId());
         assertEquals("sess-1", chunk.getSourceSessionId());
-        assertEquals(AgentType.CLAUDE, chunk.getAgentType());
+        assertEquals(AgentType.CODEX, chunk.getAgentType());
         assertEquals(0.8, chunk.getScore(), 1e-6);
         assertEquals(TtlCategory.CODE, chunk.getTtlCategory());
         assertEquals("doubao-embedding-vision", chunk.getEmbeddingModel());
@@ -146,7 +146,7 @@ public class RagChunkTest {
         return RagChunk.builder()
                 .id("c-1")
                 .sourceSessionId("sess-1")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(content)
                 .score(0.8)
                 .ttlCategory(TtlCategory.CODE)

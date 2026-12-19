@@ -53,7 +53,7 @@ class ChatAppServiceImplOwnershipTest {
     }
 
     private ChatSession ownedBy(String owner) {
-        ChatSession s = new ChatSession("s1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession s = new ChatSession("s1", AgentType.ANTIGRAVITY, "/tmp/wd",
                 Instant.parse("2026-06-07T00:00:00Z"), Collections.emptyList());
         s.setUserId(owner);
         return s;

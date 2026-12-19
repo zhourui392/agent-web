@@ -5,6 +5,7 @@ import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentInvocation;
 import com.example.agentweb.domain.subagent.SubAgentInvocationStatus;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,16 +24,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * 子 agent 定义、发布版本、授权和调用状态的 SQLite 映射测试。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 class SqliteSubAgentRepositoryTest {
 
     private static final Instant NOW = Instant.parse("2026-11-07T00:00:00Z");
+    private static final int CONTEXT_WINDOW = 128000;
+    private static final int HASH_LENGTH = 64;
 
     @TempDir Path tempDir;
     private JdbcTemplate jdbc;
     private SqliteSubAgentRepository definitionRepository;
+    private SubAgentJsonCodec codec;
 
     @BeforeEach
     void setUp() {
@@ -59,8 +63,8 @@ class SqliteSubAgentRepositoryTest {
                 + "output_text TEXT NOT NULL,failure_code TEXT,public_error TEXT,"
                 + "version INTEGER NOT NULL,created_at INTEGER NOT NULL,started_at INTEGER,"
                 + "finished_at INTEGER,UNIQUE(run_id,agent_id),UNIQUE(run_id,ordinal))");
-        definitionRepository = new SqliteSubAgentRepository(
-                jdbc, new SubAgentJsonCodec(new ObjectMapper()));
+        codec = new SubAgentJsonCodec(new ObjectMapper());
+        definitionRepository = new SqliteSubAgentRepository(jdbc, codec);
     }
 
     @Test
@@ -85,12 +89,39 @@ class SqliteSubAgentRepositoryTest {
     }
 
     @Test
+    void roundTripsWorkspaceAccessAndDefaultsLegacyJsonToInheritYolo() {
+        SubAgentDraftConfig readOnly = config().withWorkspaceAccess(SubAgentWorkspaceAccess.READ_ONLY);
+        SubAgentDraftConfig isolatedWrite = config().toBuilder()
+                .mentionName("coder")
+                .workspaceAccess(SubAgentWorkspaceAccess.ISOLATED_WRITE)
+                .build();
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-ro", readOnly, NOW);
+        definitionRepository.save(definition);
+        assertEquals(SubAgentWorkspaceAccess.READ_ONLY,
+                definitionRepository.findById("agent-ro").orElseThrow().getDraft().getWorkspaceAccess());
+
+        SubAgentDefinition writer = SubAgentDefinition.create("agent-rw", isolatedWrite, NOW);
+        definitionRepository.save(writer);
+        assertEquals(SubAgentWorkspaceAccess.ISOLATED_WRITE,
+                definitionRepository.findById("agent-rw").orElseThrow().getDraft().getWorkspaceAccess());
+
+        String legacyJson = "{\"mentionName\":\"reviewer\",\"displayName\":\"Reviewer\","
+                + "\"description\":\"description\",\"endpoint\":\"https://gateway.example/v1\","
+                + "\"credentialReference\":\"sub-agent-secret:TEST\",\"model\":\"gpt-5\","
+                + "\"reasoningEffort\":\"high\",\"contextWindowTokens\":128000,"
+                + "\"skills\":[],\"mcpServers\":[],\"hooks\":[],\"globalPrompt\":\"Review changes.\"}";
+        SubAgentDraftConfig restoredLegacy = codec.readConfig(legacyJson);
+        assertEquals(SubAgentWorkspaceAccess.INHERIT_YOLO, restoredLegacy.getWorkspaceAccess());
+        assertEquals(config().configurationHash(), restoredLegacy.configurationHash());
+    }
+
+    @Test
     void persistsInvocationStateAndFinishesBatchOnce() {
         SqliteSubAgentInvocationRepository repository =
                 new SqliteSubAgentInvocationRepository(jdbc);
         SubAgentInvocation invocation = new SubAgentInvocation(
                 "inv-1", "run-1", "agent-1", 1, 0, "{}", NOW);
-        repository.createBatch("run-1", "a".repeat(64), "{}", List.of(invocation));
+        repository.createBatch("run-1", "a".repeat(HASH_LENGTH), "{}", List.of(invocation));
         assertTrue(repository.existsBatch("run-1"));
 
         SubAgentInvocation loaded = repository.findById("inv-1").orElseThrow();
@@ -113,9 +144,16 @@ class SqliteSubAgentRepositoryTest {
     }
 
     private SubAgentDraftConfig config() {
-        return new SubAgentDraftConfig(
-                "reviewer", "Reviewer", "description", "https://gateway.example/v1",
-                "sub-agent-secret:TEST", "gpt-5", "high", 128000,
-                List.of(), List.of(), List.of(), "Review changes.");
+        return SubAgentDraftConfig.builder()
+                .mentionName("reviewer")
+                .displayName("Reviewer")
+                .description("description")
+                .endpoint("https://gateway.example/v1")
+                .credentialReference("sub-agent-secret:TEST")
+                .model("gpt-5")
+                .reasoningEffort("high")
+                .contextWindowTokens(CONTEXT_WINDOW)
+                .globalPrompt("Review changes.")
+                .build();
     }
 }

@@ -32,6 +32,7 @@ public class CommonRuntimeProperties {
     private String profileFile = "data/secrets.properties";
     private String subAgentSecretFile = "data/secrets.properties";
     private int maxConcurrentSubProcesses = 8;
+    private String orchestrationMcpApprovalMode = "approve";
 
     @PostConstruct
     public void validate() {

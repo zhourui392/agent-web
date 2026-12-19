@@ -35,7 +35,7 @@ class AgentRuntimeProfileCatalogTest {
                 List.of(profile("codex-a", "https://one.example", "m1")));
 
         assertTrue(catalog.hasProfiles(AgentType.CODEX));
-        assertFalse(catalog.hasProfiles(AgentType.CLAUDE));
+        assertFalse(catalog.hasProfiles(AgentType.ANTIGRAVITY));
         assertFalse(catalog.hasProfiles(AgentType.NATIVE));
     }
 

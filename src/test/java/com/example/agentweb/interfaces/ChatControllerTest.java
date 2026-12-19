@@ -116,16 +116,16 @@ class ChatControllerTest {
     @Test
     void startSession_should_return_session_metadata() throws Exception {
         when(appService.startSession(any(StartSessionCommand.class), any()))
-                .thenReturn(session("sess-1", AgentType.CLAUDE, "test"));
+                .thenReturn(session("sess-1", AgentType.ANTIGRAVITY, "test"));
 
-        String body = "{\"agentType\":\"CLAUDE\",\"workingDir\":\"/tmp/work\",\"env\":\"test\"}";
+        String body = "{\"agentType\":\"ANTIGRAVITY\",\"workingDir\":\"/tmp/work\",\"env\":\"test\"}";
 
         mvc.perform(post("/api/chat/session")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sessionId").value("sess-1"))
-                .andExpect(jsonPath("$.agentType").value("CLAUDE"))
+                .andExpect(jsonPath("$.agentType").value("ANTIGRAVITY"))
                 .andExpect(jsonPath("$.workingDir").value("/tmp/work"))
                 .andExpect(jsonPath("$.env").value("test"));
     }
@@ -137,7 +137,6 @@ class ChatControllerTest {
         when(agentCatalogService.currentCatalog()).thenReturn(new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
                 AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE),
                 AgentRuntimeAvailability.availableOn(
                         AgentType.NATIVE, Collections.singleton("test")))));
 
@@ -159,9 +158,9 @@ class ChatControllerTest {
     @Test
     void startSession_should_pass_x_forwarded_for_ip_to_app_service() throws Exception {
         when(appService.startSession(any(StartSessionCommand.class), any()))
-                .thenReturn(session("sess-1", AgentType.CLAUDE, "test"));
+                .thenReturn(session("sess-1", AgentType.ANTIGRAVITY, "test"));
 
-        String body = "{\"agentType\":\"CLAUDE\",\"workingDir\":\"/tmp/work\"}";
+        String body = "{\"agentType\":\"ANTIGRAVITY\",\"workingDir\":\"/tmp/work\"}";
 
         mvc.perform(post("/api/chat/session")
                         .header("X-Forwarded-For", "9.9.9.9, 10.0.0.1")
@@ -172,7 +171,7 @@ class ChatControllerTest {
         ArgumentCaptor<String> ipCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<StartSessionCommand> commandCaptor = ArgumentCaptor.forClass(StartSessionCommand.class);
         verify(appService).startSession(commandCaptor.capture(), ipCaptor.capture());
-        org.junit.jupiter.api.Assertions.assertEquals("CLAUDE", commandCaptor.getValue().agentType());
+        org.junit.jupiter.api.Assertions.assertEquals("ANTIGRAVITY", commandCaptor.getValue().agentType());
         org.junit.jupiter.api.Assertions.assertEquals("/tmp/work", commandCaptor.getValue().workingDir());
         org.junit.jupiter.api.Assertions.assertEquals("9.9.9.9", ipCaptor.getValue());
     }
@@ -180,7 +179,7 @@ class ChatControllerTest {
     @Test
     void startSession_should_return_400_when_working_dir_blank() throws Exception {
         // @NotBlank workingDir
-        String body = "{\"agentType\":\"CLAUDE\",\"workingDir\":\"\",\"env\":\"test\"}";
+        String body = "{\"agentType\":\"ANTIGRAVITY\",\"workingDir\":\"\",\"env\":\"test\"}";
 
         mvc.perform(post("/api/chat/session")
                         .contentType(MediaType.APPLICATION_JSON)

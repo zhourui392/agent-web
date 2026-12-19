@@ -27,6 +27,9 @@
               <strong>@{{ record.mentionName }}</strong>
               <small>{{ record.displayName }}</small>
             </span>
+            <el-tag size="small" :type="workspaceTagType(record.workspaceAccess)">
+              {{ workspaceTagLabel(record.workspaceAccess) }}
+            </el-tag>
             <el-tag size="small" :type="record.enabled ? 'success' : 'info'">
               {{ record.enabled ? '启用' : '停用' }}
             </el-tag>
@@ -95,6 +98,25 @@
                 />
               </el-form-item>
             </div>
+
+            <el-form-item label="工作区访问分级" required>
+              <el-select
+                v-model="form.workspaceAccess"
+                data-test="sub-agent-workspace-access"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in workspaceAccessOptions"
+                  :key="item.value"
+                  :label="item.label"
+                  :value="item.value"
+                />
+              </el-select>
+              <small class="field-hint">
+                READ_ONLY 强制只读沙箱；ISOLATED_WRITE 在独立 Git Worktree 分支修改代码并串行预检合入。
+                若本机开启 CODEX_SANDBOX_BYPASS=true，操作系统沙箱不会拦截跨目录写入。
+              </small>
+            </el-form-item>
 
             <section class="config-section">
               <div class="section-header">
@@ -221,7 +243,9 @@ import {
   type SubAgentAdminView,
   type SubAgentCapabilityInput,
   type SubAgentHookInput,
+  type SubAgentWorkspaceAccess,
 } from '../api/sub-agents.js';
+import { workspaceAccessLabel } from '../../lib/delegation-state.js';
 
 interface AdminUser {
   id: string;
@@ -246,6 +270,11 @@ const reasoningLevels = ['minimal', 'low', 'medium', 'high', 'xhigh'];
 const hookEvents = [
   'SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse',
   'PostToolUse', 'Stop', 'Interrupt',
+];
+const workspaceAccessOptions: Array<{ value: SubAgentWorkspaceAccess; label: string }> = [
+  { value: 'READ_ONLY', label: '只读分析（READ_ONLY）' },
+  { value: 'ISOLATED_WRITE', label: '隔离分支写代码（ISOLATED_WRITE）' },
+  { value: 'INHERIT_YOLO', label: '兼容旧模式（INHERIT_YOLO）' },
 ];
 const form = reactive<SubAgentAdminInput>(emptyInput());
 const selectedRecord = computed(() => records.value.find(value => value.id === selectedId.value) ?? null);
@@ -293,6 +322,7 @@ function selectRecord(record: SubAgentAdminView): void {
     model: record.model,
     reasoningEffort: record.reasoningEffort,
     contextWindowTokens: record.contextWindowTokens,
+    workspaceAccess: record.workspaceAccess || 'INHERIT_YOLO',
     skills: record.skills.map(value => ({ ...value })),
     mcpServers: record.mcpServers.map(value => ({ ...value })),
     hooks: record.hooks.map(value => ({ ...value })),
@@ -398,6 +428,7 @@ function payload(): SubAgentAdminInput {
     model: form.model.trim(),
     reasoningEffort: form.reasoningEffort.trim(),
     contextWindowTokens: form.contextWindowTokens,
+    workspaceAccess: form.workspaceAccess,
     skills: form.skills.map(normalizeCapability),
     mcpServers: form.mcpServers.map(normalizeCapability),
     hooks: form.hooks.map(hook => ({
@@ -429,6 +460,7 @@ function emptyInput(): SubAgentAdminInput {
     model: '',
     reasoningEffort: 'medium',
     contextWindowTokens: null,
+    workspaceAccess: 'READ_ONLY',
     skills: [],
     mcpServers: [],
     hooks: [],
@@ -442,6 +474,16 @@ function emptyCapability(): SubAgentCapabilityInput {
 
 function emptyHook(): SubAgentHookInput {
   return { identifier: '', event: 'PreToolUse', matcher: '.*', timeoutSeconds: 30, script: '' };
+}
+
+function workspaceTagLabel(access?: string): string {
+  return workspaceAccessLabel(access);
+}
+
+function workspaceTagType(access?: string): 'success' | 'warning' | 'info' {
+  if (access === 'ISOLATED_WRITE') return 'warning';
+  if (access === 'READ_ONLY') return 'success';
+  return 'info';
 }
 
 function messageOf(error: unknown, fallback: string): string {
@@ -460,6 +502,7 @@ function formatTime(value: string): string {
 .page-heading { margin-bottom: 16px; }
 .page-heading h2 { margin: 0 0 6px; }
 .page-heading p, .muted { margin: 0; color: var(--el-text-color-secondary); }
+.field-hint { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--el-text-color-secondary); }
 .editor-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 14px; }
 .list-card :deep(.el-card__body) { padding: 8px; }
 .list-title { padding: 8px; font-weight: 700; }

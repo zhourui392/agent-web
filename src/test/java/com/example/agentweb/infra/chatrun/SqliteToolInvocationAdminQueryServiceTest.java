@@ -19,6 +19,7 @@ import org.sqlite.SQLiteDataSource;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class SqliteToolInvocationAdminQueryServiceTest {
     @TempDir Path tempDir;
@@ -47,28 +48,29 @@ class SqliteToolInvocationAdminQueryServiceTest {
     void findPage_shouldExposeAndFilterShellCommandNameAcrossProviders() {
         repository.save(invocation("item-1", AgentType.CODEX, ToolInvocationKind.COMMAND_EXECUTION,
                 null, "{\"command\":\"/bin/bash -lc 'cd /workspace && rg -n tool src'\"}", 4L));
-        repository.save(invocation("bash-1", AgentType.CLAUDE, ToolInvocationKind.TOOL_USE,
-                "Bash", "{\"command\":\"/bin/bash -lc 'mvn test'\"}", 3L));
-        repository.save(invocation("bash-2", AgentType.CLAUDE, ToolInvocationKind.TOOL_USE,
-                "Bash", "{\"other\":true}", 2L));
-        repository.save(invocation("tool-1", AgentType.CLAUDE, ToolInvocationKind.TOOL_USE,
+        repository.save(invocation("cmd-1", AgentType.ANTIGRAVITY, ToolInvocationKind.COMMAND_EXECUTION,
+                null, "{\"command\":\"/bin/bash -lc 'mvn test'\"}", 3L));
+        repository.save(invocation("cmd-2", AgentType.ANTIGRAVITY, ToolInvocationKind.COMMAND_EXECUTION,
+                null, "{\"other\":true}", 2L));
+        repository.save(invocation("tool-1", AgentType.ANTIGRAVITY, ToolInvocationKind.TOOL_USE,
                 "Read", "{\"file_path\":\"README.md\"}", 1L));
 
         ToolInvocationAdminPage all = queryService.findPage(filter(null));
         assertEquals("rg", all.getItems().get(0).getDisplayToolName());
         assertEquals("mvn", all.getItems().get(1).getDisplayToolName());
-        assertEquals("Bash", all.getItems().get(2).getDisplayToolName());
+        assertEquals(null, all.getItems().get(2).getDisplayToolName());
         assertEquals("Read", all.getItems().get(3).getDisplayToolName());
 
         ToolInvocationAdminPage filtered = queryService.findPage(filter("mvn"));
         assertEquals(1, filtered.getTotal());
         assertEquals("mvn", filtered.getItems().get(0).getDisplayToolName());
+        assertFalse(queryService.overview().containsKey("claude"));
     }
 
     @Test
-    void findPage_shouldKeepShellNameForClaudeComplexScript() {
-        repository.save(invocation("bash-complex", AgentType.CLAUDE, ToolInvocationKind.TOOL_USE,
-                "Bash", "{\"command\":\"bash -lc 'result=$(git status); printf %s result'\"}", 1L));
+    void findPage_shouldKeepShellNameForComplexScript() {
+        repository.save(invocation("cmd-complex", AgentType.ANTIGRAVITY, ToolInvocationKind.COMMAND_EXECUTION,
+                null, "{\"command\":\"bash -lc 'result=$(git status); printf %s result'\"}", 1L));
 
         assertEquals("bash", queryService.findPage(filter(null)).getItems().get(0).getDisplayToolName());
     }

@@ -13,6 +13,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Runtime Profile local-file loading and optional CLI credential tests.
@@ -26,7 +27,7 @@ class AgentRuntimeProfileFileLoaderTest {
     Path tempDir;
 
     @Test
-    void shouldIgnoreRetiredProfile() throws Exception {
+    void shouldRejectRemovedClaudeProfile() throws Exception {
         Path file = tempDir.resolve("secrets.properties");
         Files.writeString(file, "agent.runtime.profiles.claude.agent-type=CLAUDE\n"
                 + "agent.runtime.profiles.claude.endpoint=https://api.example\n"
@@ -41,9 +42,8 @@ class AgentRuntimeProfileFileLoaderTest {
             // Windows has no POSIX permission model.
         }
 
-        AgentRuntimeProfileCatalog catalog = AgentRuntimeProfileFileLoader.load(file);
-
-        assertNull(catalog.byId("claude"));
+        assertThrows(IllegalArgumentException.class,
+                () -> AgentRuntimeProfileFileLoader.load(file));
     }
 
     @Test

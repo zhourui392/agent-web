@@ -34,7 +34,7 @@ public class JsonToolInvocationEventExtractor implements ToolInvocationEventExtr
 
     @Override
     public List<ToolInvocationEvent> extract(AgentType provider, String rawLine) {
-        if (provider == null || provider.isHistoricalOnly()) {
+        if (provider == null) {
             return Collections.emptyList();
         }
         try {

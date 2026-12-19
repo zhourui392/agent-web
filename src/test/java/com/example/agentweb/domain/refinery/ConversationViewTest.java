@@ -26,7 +26,7 @@ class ConversationViewTest {
 
         assertEquals("sess-1", view.getSourceId());
         assertEquals(SourceType.CHAT, view.getSourceType());
-        assertEquals(AgentType.CLAUDE, view.getAgentType());
+        assertEquals(AgentType.ANTIGRAVITY, view.getAgentType());
         assertEquals("/tmp", view.getWorkingDir());
         assertEquals("unknown", view.getEnv());
         assertEquals(VerdictSignal.NONE, view.getVerdict());
@@ -119,7 +119,7 @@ class ConversationViewTest {
         return ConversationView.builder()
                 .sourceId("sess-1")
                 .sourceType(SourceType.CHAT)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir("/tmp")
                 .turns(Arrays.asList(new ConversationTurn("user", "hello", Instant.now())));
     }

@@ -62,6 +62,7 @@ public class ProcessEnvironmentSanitizer {
         environment.remove("OPENAI_BASE_URL");
         environment.remove("GEMINI_API_KEY");
         environment.remove("GOOGLE_GEMINI_BASE_URL");
+        environment.remove("AGENT_WEB_ORCH_TOKEN");
         environment.put("HOME", isolatedHome);
         environment.put("CODEX_HOME", codexHome);
     }

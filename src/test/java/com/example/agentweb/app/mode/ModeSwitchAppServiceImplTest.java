@@ -193,7 +193,7 @@ class ModeSwitchAppServiceImplTest {
     @Test
     void targetModeMustBeOwnedByCurrentUser() {
         ChatMode foreign = ChatMode.create("m2", "u2", "reviewer", "评审",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 com.example.agentweb.domain.mode.ModeCapabilities.empty(), Instant.now());
         when(modeRepository.find("m2")).thenReturn(Optional.of(foreign));
         assertThrows(com.example.agentweb.domain.mode.ModeNotFoundException.class,
@@ -217,7 +217,7 @@ class ModeSwitchAppServiceImplTest {
     @Test
     void switchPersistsSystemNoteIntoNewSessionConversation() {
         ChatMode target = ChatMode.create("m2", "u1", "reviewer", "评审模式",
-                null, null, null, null, null, null,
+                null, null, null, null, null,
                 com.example.agentweb.domain.mode.ModeCapabilities.empty(), Instant.now());
         when(modeRepository.find("m2")).thenReturn(Optional.of(target));
 

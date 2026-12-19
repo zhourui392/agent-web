@@ -84,6 +84,10 @@ public final class RuntimeCapabilityMaterializer {
             List<SelectedSkill> selectedSkills = selectSkills(plan);
             List<SelectedMcp> selectedMcpServers = selectMcpServers(plan);
             secrets = resolveSecrets(selectedMcpServers);
+            if (plan.getOrchestrationMcpBinding() != null && plan.getSubAgentBinding() == null) {
+                var orch = plan.getOrchestrationMcpBinding();
+                secrets.put(orch.getTokenEnvVar(), orch.copyToken().toCharArray());
+            }
             List<RuntimeCapabilityMaterialization.MaterializedSkill> skills =
                     writeSkills(capabilityRoot, selectedSkills);
             List<RuntimeCapabilityMaterialization.MaterializedMcpServer> mcpServers =

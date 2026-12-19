@@ -128,7 +128,7 @@ class FsRecallDetailStoreTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("s1")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("标题", Collections.singletonList("sig"),
                         "场景正文", "过程正文", "结论正文"))
                 .score(0.8)

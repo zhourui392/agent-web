@@ -3,7 +3,9 @@ package com.example.agentweb.infra.runtime;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.runtime.port.SubAgentBinding;
+import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import org.junit.jupiter.api.Test;
 import com.example.agentweb.support.RealTempDir;
 
@@ -113,11 +115,16 @@ class RuntimeCommandFactoryTest {
         Path primary = Files.createDirectory(tempDir.resolve("primary-sub-agent"));
         AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
                 "exec-parent", primary, Collections.singletonList(primary));
-        SubAgentBinding binding = new SubAgentBinding(
-                "agent-1", 1, "a".repeat(64), "sub-agent-secret:TEST",
-                128000, "Review changes and report risks.",
-                Arrays.asList(new SubAgentHookDefinition(
-                        "guard", "PreToolUse", "Bash", 30, "exit 0")));
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-1")
+                .revision(1)
+                .configurationHash("a".repeat(64))
+                .credentialReference("sub-agent-secret:TEST")
+                .contextWindowTokens(128000)
+                .developerInstructions("Review changes and report risks.")
+                .hooks(Arrays.asList(new SubAgentHookDefinition(
+                        "guard", "PreToolUse", "Bash", 30, "exit 0")))
+                .build();
         AgentExecutionPlan plan = new AgentExecutionPlan(
                 base.getExecutionIdentity(), base.getRuntimeSelection(),
                 base.getPromptPayload(), base.getWorkspaceLayout(),
@@ -139,6 +146,54 @@ class RuntimeCommandFactoryTest {
     }
 
     @Test
+    void gradedSubAgentsRespectSandboxModeWhenBypassDisabled() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-graded"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-graded", primary, Collections.singletonList(primary));
+        SubAgentBinding roBinding = SubAgentBinding.builder()
+                .agentId("agent-ro")
+                .revision(1)
+                .configurationHash("c".repeat(64))
+                .credentialReference("sub-agent-secret:TEST")
+                .workspaceAccess(SubAgentWorkspaceAccess.READ_ONLY)
+                .build();
+        AgentExecutionPlan roPlan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, roBinding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace roWorkspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-ro")).materialize(roPlan);
+
+        List<String> roTokens = new RuntimeCommandFactory("codex", false).create(roPlan, roWorkspace);
+        assertOrdered(roTokens, "--ask-for-approval", "never", "exec", "--sandbox", "read-only");
+        assertFalse(roTokens.contains("--dangerously-bypass-approvals-and-sandbox"));
+
+        SubAgentBinding rwBinding = SubAgentBinding.builder()
+                .agentId("agent-rw")
+                .revision(1)
+                .configurationHash("d".repeat(64))
+                .credentialReference("sub-agent-secret:TEST")
+                .workspaceAccess(SubAgentWorkspaceAccess.ISOLATED_WRITE)
+                .build();
+        WorkspaceLayout writeLayout = new WorkspaceLayout(
+                primary.toString(),
+                Collections.singletonList(primary.toString()),
+                Collections.singletonList(primary.toString()),
+                com.example.agentweb.app.runtime.port.SandboxMode.WORKSPACE_WRITE);
+        AgentExecutionPlan rwPlan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), writeLayout,
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, rwBinding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace rwWorkspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-rw")).materialize(rwPlan);
+
+        List<String> rwTokens = new RuntimeCommandFactory("codex", false).create(rwPlan, rwWorkspace);
+        assertOrdered(rwTokens, "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
+                "--cd", primary.toRealPath().toString());
+        assertFalse(rwTokens.contains("--dangerously-bypass-approvals-and-sandbox"));
+    }
+
+    @Test
     void subAgentCommandDisablesRepositorySkillsOutsidePublishedSelection() throws Exception {
         Path primary = Files.createDirectory(tempDir.resolve("primary-skills"));
         Path repositorySkill = Files.createDirectories(
@@ -147,9 +202,12 @@ class RuntimeCommandFactoryTest {
         Files.writeString(skillFile, "# Repository skill\n");
         AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
                 "exec-parent-skills", primary, Collections.singletonList(primary));
-        SubAgentBinding binding = new SubAgentBinding(
-                "agent-2", 1, "b".repeat(64), "sub-agent-secret:TEST",
-                null, "", Collections.emptyList());
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-2")
+                .revision(1)
+                .configurationHash("b".repeat(64))
+                .credentialReference("sub-agent-secret:TEST")
+                .build();
         AgentExecutionPlan plan = new AgentExecutionPlan(
                 base.getExecutionIdentity(), base.getRuntimeSelection(),
                 base.getPromptPayload(), base.getWorkspaceLayout(),

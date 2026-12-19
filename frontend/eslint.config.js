@@ -31,6 +31,7 @@ export default [
       'js/components/conversation/ConversationComposer.vue',
       'js/components/conversation/ConversationMessage.vue',
       'js/components/conversation/ConversationTimeline.vue',
+      'js/components/conversation/DelegationCardList.vue',
     ],
   },
   ...pluginVue.configs['flat/recommended'],

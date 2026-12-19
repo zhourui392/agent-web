@@ -166,7 +166,7 @@ CREATE TABLE IF NOT EXISTS chat_tool_invocation (
     source                TEXT    NOT NULL,
     source_message_id     INTEGER,
     migration_confidence  TEXT,
-    CHECK (provider IN ('CLAUDE', 'CODEX', 'ANTIGRAVITY', 'NATIVE')),
+    CHECK (provider IN ('CODEX', 'ANTIGRAVITY', 'NATIVE')),
     CHECK (invocation_kind IN ('TOOL_USE', 'COMMAND_EXECUTION', 'SKILL')),
     CHECK ((invocation_kind = 'TOOL_USE' AND tool_name IS NOT NULL AND skill_name IS NULL)
         OR (invocation_kind = 'COMMAND_EXECUTION' AND tool_name IS NULL AND skill_name IS NULL)
@@ -479,10 +479,11 @@ CREATE TABLE IF NOT EXISTS chat_mode (
     display_name       TEXT    NOT NULL,
     description        TEXT,
     default_prompt     TEXT,
-    permission_mode    TEXT,
     model              TEXT,
     effort             TEXT,
     source_revision_id INTEGER,
+    -- 主 Agent 编排策略 JSON，NULL 表示关闭编排
+    orchestration_policy_json TEXT,
     created_at         TEXT    NOT NULL,
     updated_at         TEXT    NOT NULL,
     version            INTEGER NOT NULL DEFAULT 0,
@@ -490,8 +491,6 @@ CREATE TABLE IF NOT EXISTS chat_mode (
     CHECK (length(user_id) BETWEEN 1 AND 128),
     CHECK (length(identifier) BETWEEN 1 AND 128),
     CHECK (length(display_name) BETWEEN 1 AND 128),
-    CHECK (permission_mode IS NULL OR permission_mode IN (
-        'acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan')),
     CHECK (effort IS NULL OR effort IN ('low', 'medium', 'high')),
     CHECK (version >= 0)
 );
@@ -648,3 +647,63 @@ CREATE TABLE IF NOT EXISTS sub_agent_invocation (
 
 CREATE INDEX IF NOT EXISTS idx_sub_agent_invocation_run
     ON sub_agent_invocation(run_id, ordinal);
+
+-- 主 Agent 动态角色委派表（允许同一父 Run 对同一角色多次派发，不设 UNIQUE(parent_run_id, agent_id)）
+CREATE TABLE IF NOT EXISTS agent_delegation (
+    id                  TEXT PRIMARY KEY,
+    parent_run_id       TEXT NOT NULL,
+    agent_id            TEXT NOT NULL,
+    revision            INTEGER NOT NULL CHECK (revision > 0),
+    sequence_no         INTEGER NOT NULL CHECK (sequence_no > 0),
+    client_request_id   TEXT,
+    resumed_from_id     TEXT,
+    task_prompt         TEXT NOT NULL,
+    workspace_mode      TEXT NOT NULL CHECK (workspace_mode IN ('READ_ONLY', 'ISOLATED_WRITE')),
+    status              TEXT NOT NULL CHECK (status IN (
+        'PENDING', 'RUNNING', 'SNAPSHOTTING', 'CANCEL_REQUESTED',
+        'SUCCEEDED', 'FAILED', 'CANCELLED', 'INTERRUPTED'
+    )),
+    snapshot_json       TEXT NOT NULL,
+    runtime_handle_json TEXT,
+    resume_id           TEXT,
+    output_text         TEXT NOT NULL DEFAULT '',
+    worktree_json       TEXT,
+    integration_status  TEXT NOT NULL DEFAULT 'NONE' CHECK (integration_status IN (
+        'NONE', 'UNMERGED', 'INTEGRATED', 'CONFLICT', 'DISCARDED'
+    )),
+    cleanup_status      TEXT NOT NULL DEFAULT 'NONE' CHECK (cleanup_status IN (
+        'NONE', 'ACTIVE', 'CLEANED', 'CLEANUP_FAILED'
+    )),
+    failure_code        TEXT,
+    public_error        TEXT,
+    version             INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0),
+    created_at          INTEGER NOT NULL,
+    started_at          INTEGER,
+    finished_at         INTEGER,
+    UNIQUE (parent_run_id, sequence_no),
+    FOREIGN KEY (parent_run_id) REFERENCES chat_run(id) ON DELETE CASCADE,
+    FOREIGN KEY (agent_id, revision) REFERENCES sub_agent_revision(agent_id, revision)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_agent_delegation_req
+    ON agent_delegation(parent_run_id, client_request_id)
+    WHERE client_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_agent_delegation_parent_status
+    ON agent_delegation(parent_run_id, status);
+
+-- 委派代码合入审计表
+CREATE TABLE IF NOT EXISTS agent_delegation_merge_log (
+    id                  TEXT PRIMARY KEY,
+    delegation_id       TEXT NOT NULL,
+    repo_rel_path       TEXT NOT NULL,
+    strategy            TEXT NOT NULL CHECK (strategy IN ('MERGE_NO_FF', 'SQUASH_COMMIT')),
+    before_commit       TEXT NOT NULL,
+    after_commit        TEXT,
+    outcome             TEXT NOT NULL CHECK (outcome IN ('INTEGRATED', 'CONFLICT', 'REJECTED', 'FAILED')),
+    conflict_files_json TEXT,
+    created_at          INTEGER NOT NULL,
+    FOREIGN KEY (delegation_id) REFERENCES agent_delegation(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_delegation_merge_log_del
+    ON agent_delegation_merge_log(delegation_id, created_at);

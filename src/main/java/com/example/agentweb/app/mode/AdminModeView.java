@@ -5,6 +5,7 @@ import java.util.List;
 /**
  * 管理后台全量模式读模型：模式视图 + 归属者信息。
  *
+ * @param orchestrationPolicy 可选的主 Agent 动态编排策略视图
  * @author zhourui
  * @since 2026/08/22
  */
@@ -14,13 +15,13 @@ public record AdminModeView(
         String displayName,
         String description,
         String defaultPrompt,
-        String permissionMode,
         String model,
         String effort,
         Long sourceRevisionId,
         List<ModeView.CommandRefView> commands,
         List<ModeView.SkillRefView> skills,
         List<ModeView.McpServerRefView> mcpServers,
+        ModeView.OrchestrationPolicyView orchestrationPolicy,
         String ownerUserId,
         String ownerUsername) {
 
@@ -34,9 +35,9 @@ public record AdminModeView(
      */
     public static AdminModeView from(ModeView mode, String ownerUserId, String ownerUsername) {
         return new AdminModeView(mode.id(), mode.identifier(), mode.displayName(),
-                mode.description(), mode.defaultPrompt(), mode.permissionMode(),
+                mode.description(), mode.defaultPrompt(),
                 mode.model(), mode.effort(), mode.sourceRevisionId(),
                 mode.commands(), mode.skills(), mode.mcpServers(),
-                ownerUserId, ownerUsername);
+                mode.orchestrationPolicy(), ownerUserId, ownerUsername);
     }
 }

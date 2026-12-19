@@ -24,12 +24,23 @@ public final class ChatRunTerminalFinalizer {
 
     private final ChatRunRuntimeHandleStore handleStore;
     private final ChatRunEventAppender eventAppender;
+    private ChatRunOrchestrationHook orchestrationHook;
 
     public ChatRunTerminalFinalizer(
             ChatRunRuntimeHandleStore handleStore,
             ChatRunEventAppender eventAppender) {
         this.handleStore = handleStore;
         this.eventAppender = eventAppender;
+    }
+
+    /**
+     * Optional orchestration hook notified when a run enters a terminal state.
+     *
+     * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
+        this.orchestrationHook = orchestrationHook;
     }
 
     public void finalizeFirstTerminal(ChatRun run, Instant terminalAt) {
@@ -39,6 +50,9 @@ public final class ChatRunTerminalFinalizer {
         }
         run.requireTerminal();
         handleStore.delete(run.getId());
+        if (orchestrationHook != null) {
+            orchestrationHook.onParentTerminal(run.getId().getValue());
+        }
         eventAppender.appendToExistingRun(run, Collections.singletonList(
                 new ChatRunEventDraft("terminal", terminalPayload(run))), terminalAt);
     }

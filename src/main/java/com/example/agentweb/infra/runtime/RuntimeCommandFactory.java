@@ -4,6 +4,7 @@ import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.domain.capability.McpTransport;
 import com.example.agentweb.domain.shared.AgentType;
+import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 
 import java.nio.file.Path;
 import java.nio.file.Files;
@@ -73,27 +74,47 @@ public final class RuntimeCommandFactory {
             command.add(plan.getResumeId().trim());
         }
         SandboxMode sandboxMode = plan.getWorkspaceLayout().getSandboxMode();
-        boolean subAgentExecution = plan.getSubAgentBinding() != null;
-        if (!sandboxBypass && !subAgentExecution) {
+        if (!shouldBypassSandbox(plan)) {
             Collections.addAll(command, "--sandbox", sandboxToken(sandboxMode));
         }
         command.add("--cd");
         command.add(workspace.getPrimaryRepositoryRoot().toString());
-        List<Path> additionalRoots = workspace.getReadableRoots();
-        if (sandboxMode == SandboxMode.WORKSPACE_WRITE) {
-            if (!workspace.getWritableRoots().contains(workspace.getPrimaryRepositoryRoot())) {
-                throw new IllegalStateException(
-                        "workspace-write Codex runtime requires a writable primary repository");
-            }
-            additionalRoots = workspace.getWritableRoots();
-        }
+        addAdditionalRoots(command, workspace, sandboxMode);
+        addSkillOverrides(command, plan, workspace, capabilities.getSkills());
+        addMcpOverrides(command, capabilities.getMcpServers());
+        addOrchestrationMcpOverrides(command, plan);
+        addModelAndReasoning(command, plan);
+        addSubAgentOverrides(command, plan);
+        command.add("-");
+        return Collections.unmodifiableList(command);
+    }
+
+    private void addAdditionalRoots(
+            List<String> command,
+            RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
+            SandboxMode sandboxMode) {
+        List<Path> additionalRoots = resolveAdditionalRoots(workspace, sandboxMode);
         for (Path root : additionalRoots) {
             if (!root.equals(workspace.getPrimaryRepositoryRoot())) {
                 Collections.addAll(command, "--add-dir", root.toString());
             }
         }
-        addSkillOverrides(command, plan, workspace, capabilities.getSkills());
-        addMcpOverrides(command, capabilities.getMcpServers());
+    }
+
+    private List<Path> resolveAdditionalRoots(
+            RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
+            SandboxMode sandboxMode) {
+        if (sandboxMode == SandboxMode.WORKSPACE_WRITE) {
+            if (!workspace.getWritableRoots().contains(workspace.getPrimaryRepositoryRoot())) {
+                throw new IllegalStateException(
+                        "workspace-write Codex runtime requires a writable primary repository");
+            }
+            return workspace.getWritableRoots();
+        }
+        return workspace.getReadableRoots();
+    }
+
+    private void addModelAndReasoning(List<String> command, AgentExecutionPlan plan) {
         if (plan.getRuntimeSelection().getModel() != null
                 && !plan.getRuntimeSelection().getModel().isBlank()) {
             command.add("--model");
@@ -105,16 +126,13 @@ public final class RuntimeCommandFactory {
             command.add("model_reasoning_effort="
                     + plan.getRuntimeSelection().getReasoningEffort());
         }
-        addSubAgentOverrides(command, plan);
-        command.add("-");
-        return Collections.unmodifiableList(command);
     }
 
     private List<String> createCommonRuntimeCodexJsonPreamble(AgentExecutionPlan plan) {
         List<String> command = new ArrayList<String>();
         command.add(codexCommand);
         boolean subAgentExecution = plan.getSubAgentBinding() != null;
-        if (sandboxBypass || subAgentExecution) {
+        if (shouldBypassSandbox(plan)) {
             Collections.addAll(command, "--dangerously-bypass-approvals-and-sandbox", "exec");
         } else {
             Collections.addAll(command, "--ask-for-approval", "never", "exec");
@@ -125,6 +143,12 @@ public final class RuntimeCommandFactory {
         addOverride(command, "allow_login_shell=false");
         Collections.addAll(command, "--ephemeral", "--json");
         return command;
+    }
+
+    private boolean shouldBypassSandbox(AgentExecutionPlan plan) {
+        boolean legacyYoloSubAgent = plan.getSubAgentBinding() != null
+                && plan.getSubAgentBinding().getWorkspaceAccess() == SubAgentWorkspaceAccess.INHERIT_YOLO;
+        return sandboxBypass || legacyYoloSubAgent;
     }
 
     private void addSubAgentOverrides(List<String> command, AgentExecutionPlan plan) {
@@ -226,6 +250,29 @@ public final class RuntimeCommandFactory {
             }
             addOverride(command, prefix
                     + "default_tools_approval_mode=\"writes\"");
+        }
+    }
+
+    private void addOrchestrationMcpOverrides(
+            List<String> command, AgentExecutionPlan plan) {
+        com.example.agentweb.app.runtime.port.OrchestrationMcpBinding binding =
+                plan.getOrchestrationMcpBinding();
+        if (binding == null || plan.getSubAgentBinding() != null) {
+            return;
+        }
+        String id = requireBareKey(binding.getServerId());
+        String prefix = "mcp_servers." + id + ".";
+        addOverride(command, prefix + "url=" + quoted(binding.getEndpoint()));
+        addOverride(command, prefix + "bearer_token_env_var="
+                + quoted(binding.getTokenEnvVar()));
+        addOverride(command, prefix + "required=true");
+        addOverride(command, prefix + "startup_timeout_sec="
+                + binding.getStartupTimeoutSeconds());
+        addOverride(command, prefix + "tool_timeout_sec="
+                + binding.getToolTimeoutSeconds());
+        if (!binding.getApprovalMode().isBlank()) {
+            addOverride(command, prefix + "default_tools_approval_mode="
+                    + quoted(binding.getApprovalMode()));
         }
     }
 

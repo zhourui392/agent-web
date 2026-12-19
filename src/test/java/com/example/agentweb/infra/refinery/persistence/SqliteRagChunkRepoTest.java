@@ -82,7 +82,7 @@ public class SqliteRagChunkRepoTest {
         RagChunk chunk = RagChunk.builder()
                 .id("c-m4")
                 .sourceSessionId("sess-m4")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("标题", java.util.List.of("信号"), "下单一直转圈时",
                         "ctx", "p", "c"))
                 .score(0.8)
@@ -119,7 +119,7 @@ public class SqliteRagChunkRepoTest {
                 .id("c-1")
                 .sourceSessionId("sess-1")
                 .sourceMsgRange("msg_5..msg_12")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent(
                         "标题",
                         Arrays.asList("退款按钮不显示", "Page load error"),
@@ -143,7 +143,7 @@ public class SqliteRagChunkRepoTest {
         assertEquals("c-1", got.getId());
         assertEquals("sess-1", got.getSourceSessionId());
         assertEquals("msg_5..msg_12", got.getSourceMsgRange());
-        assertEquals(AgentType.CLAUDE, got.getAgentType());
+        assertEquals(AgentType.CODEX, got.getAgentType());
         assertEquals("标题", got.getContent().getTitle());
         assertEquals(Arrays.asList("退款按钮不显示", "Page load error"),
                 got.getContent().getTriggerSignals());
@@ -387,7 +387,7 @@ public class SqliteRagChunkRepoTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("sess-base")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("t", null, "c", "p", "co"))
                 .score(0.7)
                 .ttlCategory(TtlCategory.GENERAL)

@@ -71,7 +71,7 @@ public final class LogSafe {
      * 命令行数组摘要：每个 token 超长截断，整体仍保留数组结构，便于排障。
      *
      * @param cmd 命令行参数
-     * @return 形如 "[claude, --print, --output-format, stream-json, ...]"
+     * @return 形如 "[codex, exec, --json, ...]"
      */
     public static String summarizeCmd(List<String> cmd) {
         if (cmd == null || cmd.isEmpty()) {

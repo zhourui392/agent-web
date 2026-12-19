@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class ChatSessionTest {
 
     private ChatSession sessionOwnedBy(String owner) {
-        ChatSession s = new ChatSession("sess-1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession s = new ChatSession("sess-1", AgentType.CODEX, "/tmp/wd",
                 Instant.parse("2026-06-23T00:00:00Z"), new ArrayList<>());
         s.setUserId(owner);
         return s;
@@ -60,7 +60,7 @@ class ChatSessionTest {
 
     @Test
     void plan_truncation_should_return_user_prefill_and_resume_state() {
-        ChatSession session = new ChatSession("sess-1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession session = new ChatSession("sess-1", AgentType.CODEX, "/tmp/wd",
                 Instant.parse("2026-06-23T00:00:00Z"), Arrays.asList(
                 new ChatMessage(10L, "user", "before", Instant.parse("2026-06-23T00:00:00Z")),
                 new ChatMessage(11L, "user", "target", Instant.parse("2026-06-23T00:00:01Z")),
@@ -75,7 +75,7 @@ class ChatSessionTest {
 
     @Test
     void plan_truncation_should_not_prefill_assistant_or_missing_message() {
-        ChatSession session = new ChatSession("sess-1", AgentType.CLAUDE, "/tmp/wd",
+        ChatSession session = new ChatSession("sess-1", AgentType.CODEX, "/tmp/wd",
                 Instant.parse("2026-06-23T00:00:00Z"), Arrays.asList(
                 new ChatMessage(11L, "assistant", "answer", Instant.parse("2026-06-23T00:00:01Z"))));
 

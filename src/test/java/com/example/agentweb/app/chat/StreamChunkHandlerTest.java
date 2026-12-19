@@ -174,7 +174,7 @@ class StreamChunkHandlerTest {
 
     @Test
     void onExit_shouldPersistNormalizedAccumulation() {
-        // 落库的是归一化后事件 (Claude 兼容契约), 前端 parseStreamJson 才能解析 codex 历史会话
+        // 落库的是归一化后事件, 前端 parseStreamJson 才能解析 codex 历史会话
         when(gateway.extractResumeId(eq(AgentType.CODEX), anyString())).thenReturn(null);
         when(gateway.normalizeChunk(AgentType.CODEX, "raw-1")).thenReturn(Collections.singletonList("norm-1"));
         when(gateway.normalizeChunk(AgentType.CODEX, "raw-2")).thenReturn(Collections.singletonList("norm-2"));

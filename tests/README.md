@@ -33,6 +33,6 @@ npx playwright test chat.spec.ts
 ## 工作机制
 
 - Playwright 启动时通过 `webServer` 配置自动 `mvn spring-boot:run -Dspring-boot.run.profiles=e2e`
-- e2e profile (`src/main/resources/application-e2e.yml`) 把 Claude CLI 替换成 `cmd /c echo`
+- e2e profile (`src/main/resources/application-e2e.yml`) 使用 Codex / Antigravity CLI 输出桩替代真实 CLI
 - 独立 db: `data/agent-web-e2e.db` (跑完可删)
 - 跑完 Playwright 会发 SIGTERM 关 Spring Boot

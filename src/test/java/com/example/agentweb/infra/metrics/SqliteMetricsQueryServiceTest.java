@@ -45,7 +45,7 @@ public class SqliteMetricsQueryServiceTest {
         MetricsOverview.Chat chat = service.overview().getChat();
 
         assertEquals(3L, chat.getTotal());
-        assertEquals(2L, chat.getByAgentType().get("CLAUDE"));
+        assertEquals(2L, chat.getByAgentType().get("ANTIGRAVITY"));
         assertEquals(1L, chat.getByAgentType().get("CODEX"));
         assertEquals(1L, chat.getFeedback().get("CORRECT"));
         assertEquals(1L, chat.getFeedback().get("INCORRECT"));
@@ -79,8 +79,8 @@ public class SqliteMetricsQueryServiceTest {
     private void seedData() {
         String nowIso = Instant.now().toString();
 
-        jdbc.update("INSERT INTO chat_session (id, agent_type, created_at, feedback_rating) VALUES (?,?,?,?)", "c1", "CLAUDE", nowIso, "CORRECT");
-        jdbc.update("INSERT INTO chat_session (id, agent_type, created_at, feedback_rating) VALUES (?,?,?,?)", "c2", "CLAUDE", nowIso, "INCORRECT");
+        jdbc.update("INSERT INTO chat_session (id, agent_type, created_at, feedback_rating) VALUES (?,?,?,?)", "c1", "ANTIGRAVITY", nowIso, "CORRECT");
+        jdbc.update("INSERT INTO chat_session (id, agent_type, created_at, feedback_rating) VALUES (?,?,?,?)", "c2", "ANTIGRAVITY", nowIso, "INCORRECT");
         jdbc.update("INSERT INTO chat_session (id, agent_type, created_at, feedback_rating) VALUES (?,?,?,?)", "c3", "CODEX", nowIso, null);
     }
 }

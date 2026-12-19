@@ -5,7 +5,6 @@ import com.example.agentweb.domain.mode.ChatMode;
 import com.example.agentweb.domain.mode.ChatModeRepository;
 import com.example.agentweb.domain.mode.ModeCapabilities;
 import com.example.agentweb.domain.mode.ModeNotFoundException;
-import com.example.agentweb.domain.mode.ModePermissionMode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -48,10 +47,24 @@ class ModeAppServiceImplTest {
 
     private SaveModeCommand command(String identifier) {
         return new SaveModeCommand(identifier, "评审模式", "描述", "提示词",
-                "plan", null, null,
+                null, null,
                 List.of(new SaveModeCommand.CapabilityRefInput(
                         "cmd", "1", ChatModeTest_hash("cmd"), 0)),
-                null, null);
+                null, null, null);
+    }
+
+    @Test
+    void createAndUpdatePersistOrchestrationPolicy() {
+        SaveModeCommand.OrchestrationPolicyInput input = new SaveModeCommand.OrchestrationPolicyInput(
+                true, "ALLOW_LIST", java.util.Set.of("agent-1"), 2, 6, 300, "MANUAL_REVIEW");
+        SaveModeCommand cmd = new SaveModeCommand("orch-mode", "编排模式", "描述", "提示词",
+                null, null, List.of(), List.of(), List.of(), input);
+
+        ModeView created = service.create(cmd);
+        assertEquals(true, created.orchestrationPolicy().enabled());
+        assertEquals("ALLOW_LIST", created.orchestrationPolicy().roleScopeMode());
+        assertEquals(java.util.Set.of("agent-1"), created.orchestrationPolicy().allowedAgentIds());
+        assertEquals("MANUAL_REVIEW", created.orchestrationPolicy().integrationMode());
     }
 
     /** 构造指定操作者身份的服务：administrator=false 模拟普通用户，true 模拟管理员。 */
@@ -72,7 +85,7 @@ class ModeAppServiceImplTest {
 
     private ChatMode foreignMode() {
         return ChatMode.restore("m2", "u2", "reviewer", "评审",
-                null, null, null, null, null, null, ModeCapabilities.empty(),
+                null, null, null, null, null, ModeCapabilities.empty(),
                 Instant.now(), Instant.now(), 3);
     }
 
@@ -84,7 +97,6 @@ class ModeAppServiceImplTest {
     void createSavesAggregateWithOwner() {
         ModeView view = service.create(command("reviewer"));
         assertEquals("reviewer", view.identifier());
-        assertEquals("plan", view.permissionMode());
         assertEquals(1, view.commands().size());
     }
 

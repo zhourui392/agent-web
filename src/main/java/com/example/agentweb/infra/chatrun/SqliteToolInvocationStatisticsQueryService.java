@@ -38,8 +38,8 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
         return jdbc.queryForObject("SELECT COUNT(*),COUNT(DISTINCT session_id),"
                         + sum("status='SUCCEEDED'") + "," + sum("status='FAILED'") + ","
                         + sum("status='INCOMPLETE'") + "," + sum("status='STARTED'") + ","
-                        + sum("status='UNKNOWN'") + "," + sum("provider='CLAUDE'") + ","
-                        + sum("provider='CODEX'") + "," + sum("provider='NATIVE'") + ","
+                        + sum("status='UNKNOWN'") + "," + sum("provider='CODEX'") + ","
+                        + sum("provider='NATIVE'") + ","
                         + sum("invocation_kind='TOOL_USE'") + "," + sum("invocation_kind='COMMAND_EXECUTION'") + ","
                         + sum("invocation_kind='SKILL'") + ",COALESCE(SUM(input_truncated),0),"
                         + "COALESCE(SUM(output_truncated),0)," + sum("source='LIVE'") + ","
@@ -56,13 +56,13 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
         List<DailyPoint> found = jdbc.query("SELECT date(started_at/1000,'unixepoch','localtime') day,COUNT(*),"
                         + "COUNT(DISTINCT session_id)," + sum("status='SUCCEEDED'") + ","
                         + sum("status='FAILED'") + "," + sum("status='INCOMPLETE'") + ","
-                        + sum("provider='CLAUDE'") + "," + sum("provider='CODEX'") + ","
+                        + sum("provider='CODEX'") + ","
                         + sum("provider='ANTIGRAVITY'")
                         + " FROM chat_tool_invocation" + sql.where + " GROUP BY day ORDER BY day",
                 (rs, n) -> DailyPoint.builder().date(rs.getString(1)).invocationCount(rs.getLong(2))
                         .conversationCount(rs.getLong(3)).succeededCount(rs.getLong(4)).failedCount(rs.getLong(5))
-                        .incompleteCount(rs.getLong(6)).claudeCount(rs.getLong(7)).codexCount(rs.getLong(8))
-                        .antigravityCount(rs.getLong(9)).build(),
+                        .incompleteCount(rs.getLong(6)).codexCount(rs.getLong(7))
+                        .antigravityCount(rs.getLong(8)).build(),
                 sql.arguments.toArray());
         if (filter.getStartedAfter() == null || filter.getStartedBefore() == null) return found;
         Map<String, DailyPoint> byDate = new HashMap<>();
@@ -175,11 +175,11 @@ public class SqliteToolInvocationStatisticsQueryService implements ToolInvocatio
                 .averageInvocationsPerConversation(conversations == 0 ? null : total * 1.0 / conversations)
                 .terminalCount(terminal).succeededCount(success).failedCount(failed).incompleteCount(incomplete)
                 .startedCount(started).unknownCount(unknown).successRate(rate(success,terminal)).failureRate(rate(failed,terminal))
-                .incompleteRate(rate(incomplete,terminal)).claudeCount(rs.getLong(8)).codexCount(rs.getLong(9))
-                .nativeCount(rs.getLong(10)).toolUseCount(rs.getLong(11)).commandExecutionCount(rs.getLong(12))
-                .skillCount(rs.getLong(13)).inputTruncatedCount(rs.getLong(14)).outputTruncatedCount(rs.getLong(15))
-                .liveCount(rs.getLong(16)).historyMigrationCount(rs.getLong(17)).durationAvailableCount(rs.getLong(18))
-                .antigravityCount(rs.getLong(19)).build();
+                .incompleteRate(rate(incomplete,terminal)).codexCount(rs.getLong(8))
+                .nativeCount(rs.getLong(9)).toolUseCount(rs.getLong(10)).commandExecutionCount(rs.getLong(11))
+                .skillCount(rs.getLong(12)).inputTruncatedCount(rs.getLong(13)).outputTruncatedCount(rs.getLong(14))
+                .liveCount(rs.getLong(15)).historyMigrationCount(rs.getLong(16)).durationAvailableCount(rs.getLong(17))
+                .antigravityCount(rs.getLong(18)).build();
     }
     private RankingRow ranking(String name,String kind,long count,long conversations,long success,long failed,long incomplete,
                                long unknown,long inputTruncated,long outputTruncated) {

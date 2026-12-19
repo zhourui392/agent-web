@@ -33,10 +33,10 @@ public class ChatMode {
     private String displayName;
     private String description;
     private String defaultPrompt;
-    private ModePermissionMode permissionMode;
     private String model;
     private String effort;
     private ModeCapabilities capabilities;
+    private OrchestrationPolicy orchestrationPolicy;
     private Instant updatedAt;
     private int version;
 
@@ -55,11 +55,11 @@ public class ChatMode {
 
     public static ChatMode create(String id, String userId, String identifier,
                                   String displayName, String description,
-                                  String defaultPrompt, ModePermissionMode permissionMode,
+                                  String defaultPrompt,
                                   String model, String effort, Long sourceRevisionId,
                                   ModeCapabilities capabilities, Instant now) {
         ChatMode mode = new ChatMode(id, userId, identifier, sourceRevisionId, now);
-        mode.apply(displayName, description, defaultPrompt, permissionMode,
+        mode.apply(displayName, description, defaultPrompt,
                 model, effort, capabilities, now);
         mode.version = 0;
         return mode;
@@ -68,12 +68,12 @@ public class ChatMode {
     /** 仓储装配专用：按持久化事实恢复聚合，不触发 edit 的版本自增。 */
     public static ChatMode restore(String id, String userId, String identifier,
                                    String displayName, String description,
-                                   String defaultPrompt, ModePermissionMode permissionMode,
+                                   String defaultPrompt,
                                    String model, String effort, Long sourceRevisionId,
                                    ModeCapabilities capabilities,
                                    Instant createdAt, Instant updatedAt, int version) {
         ChatMode mode = new ChatMode(id, userId, identifier, sourceRevisionId, createdAt);
-        mode.apply(displayName, description, defaultPrompt, permissionMode,
+        mode.apply(displayName, description, defaultPrompt,
                 model, effort, capabilities, updatedAt);
         mode.version = version;
         return mode;
@@ -84,16 +84,16 @@ public class ChatMode {
      * identifier 与归属不可编辑；capabilities 为 {@code null} 表示保持不变。
      */
     public void edit(String displayName, String description, String defaultPrompt,
-                     ModePermissionMode permissionMode, String model, String effort,
+                     String model, String effort,
                      ModeCapabilities capabilities, Instant now) {
-        apply(displayName, description, defaultPrompt, permissionMode,
+        apply(displayName, description, defaultPrompt,
                 model, effort,
                 capabilities == null ? this.capabilities : capabilities, now);
         this.version++;
     }
 
     private void apply(String displayName, String description, String defaultPrompt,
-                       ModePermissionMode permissionMode, String model, String effort,
+                       String model, String effort,
                        ModeCapabilities capabilities, Instant now) {
         if (displayName == null || displayName.trim().isEmpty()) {
             throw new IllegalArgumentException("mode display name must not be blank");
@@ -101,7 +101,6 @@ public class ChatMode {
         this.displayName = DomainText.require(displayName, "mode display name", 128);
         this.description = optional(description, 2000);
         this.defaultPrompt = optional(defaultPrompt, 16384);
-        this.permissionMode = permissionMode;
         this.model = optional(model, 128);
         this.effort = requireEffort(effort);
         this.capabilities = Objects.requireNonNull(
@@ -120,6 +119,26 @@ public class ChatMode {
         if (!userId.equals(currentUserId)) {
             throw new ModeNotFoundException(id);
         }
+    }
+
+    /**
+     * 更新当前模式的主 Agent 编排策略（{@code null} 表示关闭编排）。
+     *
+     * @param policy 新的编排策略，可为 {@code null}
+     */
+    public void applyOrchestrationPolicy(OrchestrationPolicy policy) {
+        this.orchestrationPolicy = policy;
+    }
+
+    /**
+     * 仓储装配专用：恢复持久化编排策略，不触发版本号递增。
+     *
+     * @param policy 已持久化的编排策略，可为 {@code null}
+     * @return 当前聚合实例
+     */
+    public ChatMode withRestoredOrchestrationPolicy(OrchestrationPolicy policy) {
+        this.orchestrationPolicy = policy;
+        return this;
     }
 
     /**

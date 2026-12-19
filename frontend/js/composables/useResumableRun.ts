@@ -18,6 +18,14 @@ import { ElMessage } from 'element-plus';
 import { createStore, selectActiveRun } from '../lib/chat-run-state.js';
 import { resolveRecallFlag } from '../lib/recall-submit.js';
 import type { SubAgentTarget } from '../lib/sub-agent-mention.js';
+import { listRunDelegations } from '../api/delegation.js';
+import {
+  applyDelegationEvent,
+  mergeDelegationSnapshots,
+  type DelegationCardState,
+  type DelegationSseEventType,
+  type DelegationView,
+} from '../lib/delegation-state.js';
 import { open as openResumableSse } from '../lib/resumable-sse-client.js';
 import {
   parseStreamJson,
@@ -37,6 +45,8 @@ interface ChatMessage {
   segments?: { type: string; content: string }[];
   recall?: unknown;
   recallOpen?: boolean;
+  runId?: string;
+  delegations?: DelegationCardState[];
   [key: string]: unknown;
 }
 
@@ -120,7 +130,7 @@ export function useResumableRun(p: ResumableRunParams): {
     store.remove(runId);
   }
 
-  function createResumableRenderer(msgIndex: number) {
+  function createResumableRenderer(msgIndex: number, runId: string) {
     const chunks: string[] = [];
     const subAgentSegments = new Map<string, {
       type: 'sub_agent';
@@ -132,6 +142,7 @@ export function useResumableRun(p: ResumableRunParams): {
       content: string;
       publicError: string | null;
     }>();
+    let delegations: DelegationCardState[] = [];
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     function flush() {
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
@@ -142,6 +153,9 @@ export function useResumableRun(p: ResumableRunParams): {
         ? (isStreamJson(output) ? parseStreamJson(output) : [{ type: 'text', content: output }])
         : [];
       target.segments = [...baseSegments, ...subAgentSegments.values()];
+      if (delegations.length > 0 || (target.delegations && target.delegations.length > 0)) {
+        target.delegations = delegations;
+      }
       nextTick(() => {
         if (!p.chatContainer.value) return;
         const autoScroll = p.shouldAutoScroll ? p.shouldAutoScroll() : true;
@@ -217,6 +231,15 @@ export function useResumableRun(p: ResumableRunParams): {
         });
         flush();
       },
+      delegation: function (eventType: DelegationSseEventType, data: string) {
+        delegations = applyDelegationEvent(delegations, runId, eventType, data);
+        flush();
+      },
+      mergeDelegations: function (views: ReadonlyArray<DelegationView>) {
+        if (!Array.isArray(views) || views.length === 0) return;
+        delegations = mergeDelegationSnapshots(delegations, runId, views);
+        flush();
+      },
       flush: flush,
     };
   }
@@ -259,9 +282,9 @@ export function useResumableRun(p: ResumableRunParams): {
       runStatus.value = status.status || '';
       if (['PENDING', 'RUNNING', 'CANCEL_REQUESTED'].indexOf(runStatus.value) >= 0) {
         const msgIndex = p.messages.value.length;
-        p.messages.value.push({ id: null, role: 'agent', segments: [], recall: null, recallOpen: false });
+        p.messages.value.push({ id: null, role: 'agent', runId, segments: [], recall: null, recallOpen: false });
         p.sending.value = true;
-        subscribeResumableRun(runId, Number(expired.lastEventSeq || status.lastEventSeq || 0), msgIndex);
+        subscribeResumableRun(runId, Number(expired.lastEventSeq || status.lastEventSeq || 0), msgIndex, true);
         return;
       }
     } catch (e) { /* 终态或已不可见，按快照收口 */ }
@@ -276,8 +299,17 @@ export function useResumableRun(p: ResumableRunParams): {
     }).catch(() => {});
   }
 
-  function subscribeResumableRun(runId: string, cursor: number, msgIndex: number) {
-    const renderer = createResumableRenderer(msgIndex);
+  function subscribeResumableRun(runId: string, cursor: number, msgIndex: number, hydrateDelegations = false) {
+    const renderer = createResumableRenderer(msgIndex, runId);
+    const targetMessage = p.messages.value[msgIndex];
+    if (targetMessage && targetMessage.role === 'agent') {
+      targetMessage.runId = runId;
+    }
+    if (hydrateDelegations) {
+      listRunDelegations(runId)
+        .then((views) => renderer.mergeDelegations(views))
+        .catch(() => { /* 无委派或接口不可用时静默忽略 */ });
+    }
     const url = '/api/chat/runs/' + encodeURIComponent(runId) + '/events';
     const client = openResumableSse(url, { after: Math.max(0, Number(cursor) || 0) });
     currentES = client;
@@ -326,6 +358,20 @@ export function useResumableRun(p: ResumableRunParams): {
       reconnecting.value = false;
       renderer.subAgent('sub_agent_result', event.data);
     });
+    const delegationEvents: DelegationSseEventType[] = [
+      'delegation_created',
+      'delegation_status',
+      'delegation_delta',
+      'delegation_result',
+      'delegation_integrated',
+    ];
+    for (const eventType of delegationEvents) {
+      client.addEventListener(eventType, (event: { lastEventId?: string | number; data: string }) => {
+        rememberEventCursor(event);
+        reconnecting.value = false;
+        renderer.delegation(eventType, event.data);
+      });
+    }
     client.addEventListener('ping', () => { reconnecting.value = false; });
     client.addEventListener('reconnecting', () => { reconnecting.value = true; });
     client.addEventListener('terminal', (event: { lastEventId?: string | number; data: string }) => {
@@ -380,7 +426,7 @@ export function useResumableRun(p: ResumableRunParams): {
       await p.reloadMessages();
       p.addMessage('system', '正在恢复运行中的任务');
       const msgIndex = p.messages.value.length;
-      p.messages.value.push({ id: null, role: 'agent', segments: [], recall: null, recallOpen: false });
+      p.messages.value.push({ id: null, role: 'agent', runId: selected.runId, segments: [], recall: null, recallOpen: false });
       await saveRunMarker({
         workingDir: selected.workingDir,
         startedAt: selected.startedAt || selected.createdAt || Date.now(),
@@ -391,7 +437,7 @@ export function useResumableRun(p: ResumableRunParams): {
         agentType: selected.agentType,
       });
       // 新页面没有旧的局部渲染状态，必须从 0 回放完整保留窗口；同页断线由客户端按 cursor 续传。
-      subscribeResumableRun(selected.runId, 0, msgIndex);
+      subscribeResumableRun(selected.runId, 0, msgIndex, true);
     } catch (e) {
       ElMessage.warning('恢复运行中任务失败: ' + ((e as Error).message || String(e)));
     } finally {
@@ -471,8 +517,12 @@ export function useResumableRun(p: ResumableRunParams): {
       activeRunId.value = submitted.runId;
       runStatus.value = submitted.status || 'PENDING';
       lastAppliedEventSeq.value = 0;
+      const liveMessage = p.messages.value[msgIndex];
+      if (liveMessage && liveMessage.role === 'agent') {
+        liveMessage.runId = submitted.runId;
+      }
       await saveRunMarker({ startedAt: Date.now() });
-      subscribeResumableRun(submitted.runId, 0, msgIndex);
+      subscribeResumableRun(submitted.runId, 0, msgIndex, false);
       p.emit('refresh-history');
     } catch (e) {
       p.sending.value = false;

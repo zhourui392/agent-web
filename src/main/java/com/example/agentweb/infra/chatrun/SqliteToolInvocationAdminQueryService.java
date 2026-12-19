@@ -5,7 +5,6 @@ import com.example.agentweb.app.chatrun.ToolInvocationAdminFilter;
 import com.example.agentweb.app.chatrun.ToolInvocationAdminQueryService;
 import com.example.agentweb.domain.chatrun.ToolInvocation;
 import com.example.agentweb.domain.chatrun.ToolInvocationKind;
-import com.example.agentweb.domain.shared.AgentType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -63,7 +62,6 @@ public class SqliteToolInvocationAdminQueryService implements ToolInvocationAdmi
     public Map<String, Long> overview() {
         Map<String, Long> result = new LinkedHashMap<String, Long>();
         result.put("total", count("1=1"));
-        result.put("claude", count("provider='CLAUDE'"));
         result.put("codex", count("provider='CODEX'"));
         result.put("antigravity", count("provider='ANTIGRAVITY'"));
         result.put("commandExecutions", count("invocation_kind='COMMAND_EXECUTION'"));
@@ -146,10 +144,7 @@ public class SqliteToolInvocationAdminQueryService implements ToolInvocationAdmi
     }
 
     private boolean isShellCommand(ToolInvocation value) {
-        return value.getInvocationKind() == ToolInvocationKind.COMMAND_EXECUTION
-                || (value.getProvider() == AgentType.CLAUDE
-                && value.getInvocationKind() == ToolInvocationKind.TOOL_USE
-                && "Bash".equals(value.getToolName()));
+        return value.getInvocationKind() == ToolInvocationKind.COMMAND_EXECUTION;
     }
 
     private String trimToNull(String value) {

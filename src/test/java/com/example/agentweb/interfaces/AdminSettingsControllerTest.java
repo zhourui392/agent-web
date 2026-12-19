@@ -128,8 +128,7 @@ public class AdminSettingsControllerTest {
     private AgentCatalog defaultCatalog() {
         return new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE)));
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY)));
     }
 
     @Test

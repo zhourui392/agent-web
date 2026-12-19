@@ -11,7 +11,7 @@ flowchart LR
     Browser --> Schedule[Schedule]
     Chat --> AgentRun[AgentRun]
     Schedule --> AgentRun
-    AgentRun --> CLI[Claude / Codex CLI]
+    AgentRun --> CLI[Codex / Antigravity CLI]
     Chat --> Refinery[Refinery]
     Chat --> ChatRun[ChatRun / SSE]
     Workbench[Workbench / Stage] --> ChatRun

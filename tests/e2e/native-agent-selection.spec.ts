@@ -27,7 +27,7 @@ async function mockCatalog(page: Page, nativeAvailable: boolean): Promise<void> 
       defaultVersion: 101,
       agents: [
         offer('CODEX', 'Codex', true, true),
-        offer('CLAUDE', 'Claude', true, true),
+        offer('ANTIGRAVITY', 'Antigravity', true, true),
         offer('NATIVE', '诊断 Agent', nativeAvailable, false),
       ],
     }),

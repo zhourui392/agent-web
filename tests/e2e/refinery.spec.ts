@@ -21,7 +21,7 @@ test('召回历史页面: route mock 渲染库存/丢弃列表并支持删除后
     status: 'DISCARDED',
     threshold: 0.8,
     score: 0.32,
-    agentType: 'CLAUDE',
+    agentType: 'ANTIGRAVITY',
     sourceSessionId: '',
     createdAt: '2026-06-14T00:00:00Z',
   }];

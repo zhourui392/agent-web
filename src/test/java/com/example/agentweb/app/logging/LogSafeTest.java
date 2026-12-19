@@ -88,8 +88,8 @@ public class LogSafeTest {
 
     @Test
     void summarizeCmd_keepsArrayStructure() {
-        String out = LogSafe.summarizeCmd(Arrays.asList("claude", "--print", "--output-format", "stream-json"));
-        assertEquals("[claude, --print, --output-format, stream-json]", out);
+        String out = LogSafe.summarizeCmd(Arrays.asList("codex", "exec", "--json", "-"));
+        assertEquals("[codex, exec, --json, -]", out);
     }
 
     @Test

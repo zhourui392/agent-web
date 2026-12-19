@@ -126,7 +126,7 @@ class RecallPointerFormatterTest {
         return RagChunk.builder()
                 .id("c1")
                 .sourceSessionId("s1")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("订单状态误读", signals,
                         LEAK_CONTEXT, LEAK_PROCESS, LEAK_CONCLUSION))
                 .score(0.9)

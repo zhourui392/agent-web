@@ -65,9 +65,6 @@ public final class AgentRuntimeProfileFileLoader {
     private static Optional<AgentRuntimeProfile> availableProfile(Properties properties, String id) {
         String prefix = PREFIX + id + ".";
         AgentType agentType = AgentType.parseKnown(required(properties, prefix + "agent-type"));
-        if (agentType.isHistoricalOnly()) {
-            return Optional.empty();
-        }
         Set<AgentRuntimeSurface> supportedSurfaces = surfaces(
                 properties.getProperty(prefix + "supported-surfaces", "CHAT"));
         if (supportedSurfaces.isEmpty()) {

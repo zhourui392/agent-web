@@ -20,14 +20,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AgentCatalogTest {
 
     @Test
-    void retiredClaudeShouldBeHiddenAndRejectedEvenWithStaleRegistration() {
+    void removedClaudeShouldBeRejectedAsUnknown() {
         AgentCatalog catalog = catalogWithNative();
 
-        assertFalse(catalog.offers().stream().anyMatch(offer -> offer.getType() == AgentType.CLAUDE));
-        assertThrows(AgentPolicyViolationException.class,
-                () -> catalog.requireChatAvailable(AgentType.CLAUDE, "test"));
-        assertThrows(AgentPolicyViolationException.class,
+        AgentPolicyViolationException error = assertThrows(AgentPolicyViolationException.class,
                 () -> catalog.resolveChatSelection("CLAUDE", AgentType.CODEX, "test"));
+        assertEquals("UNKNOWN_AGENT_TYPE", error.getCode());
     }
 
     @Test
@@ -50,7 +48,7 @@ class AgentCatalogTest {
     void nativeRuntimeMissing_shouldRetainDescriptionButRejectNewChat() {
         AgentCatalog catalog = new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE)));
+                AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY)));
 
         AgentOffer offer = catalog.offer(AgentType.NATIVE);
         AgentRuntimeUnavailableException error = assertThrows(
@@ -122,7 +120,6 @@ class AgentCatalogTest {
         return new AgentCatalog(Arrays.asList(
                 AgentRuntimeAvailability.availableEverywhere(AgentType.CODEX),
                 AgentRuntimeAvailability.availableEverywhere(AgentType.ANTIGRAVITY),
-                AgentRuntimeAvailability.availableEverywhere(AgentType.CLAUDE),
                 AgentRuntimeAvailability.availableOn(
                         AgentType.NATIVE, Collections.singleton("test"))));
     }

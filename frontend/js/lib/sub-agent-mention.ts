@@ -15,6 +15,8 @@ export interface SubAgentOption extends SubAgentTarget {
   description?: string;
   model?: string;
   reasoningEffort?: string;
+  workspaceAccess?: string;
+  permissionMode?: string;
 }
 
 export interface MentionQuery {

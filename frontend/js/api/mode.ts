@@ -5,6 +5,9 @@
  * @since 2026-08-20
  */
 import { fetchJson, postJson, putJson, deleteJson } from './client';
+import type { OrchestrationPolicyDto } from '../lib/orchestration-policy.js';
+
+export type { OrchestrationPolicyDto, OrchestrationPolicyDto as OrchestrationPolicy };
 
 export interface ModeCapabilityRef {
   identifier: string;
@@ -24,13 +27,13 @@ export interface ChatMode {
   displayName: string;
   description: string | null;
   defaultPrompt: string | null;
-  permissionMode: string | null;
   model: string | null;
   effort: string | null;
   sourceRevisionId: number | null;
   commands: ModeCapabilityRef[];
   skills: ModeCapabilityRef[];
   mcpServers: ModeMcpServerRef[];
+  orchestrationPolicy?: OrchestrationPolicyDto | null;
 }
 
 export interface ModeTemplate {
@@ -59,12 +62,12 @@ export interface SaveModeRequest {
   displayName: string;
   description?: string | null;
   defaultPrompt?: string | null;
-  permissionMode?: string | null;
   model?: string | null;
   effort?: string | null;
   commands?: ModeCapabilityRef[];
   skills?: ModeCapabilityRef[];
   mcpServers?: ModeMcpServerRef[];
+  orchestrationPolicy?: OrchestrationPolicyDto | null;
 }
 
 export interface ModeSwitchResult {

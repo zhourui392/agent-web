@@ -7,21 +7,15 @@ import org.springframework.stereotype.Component;
 /**
  * CLI Agent 流式输出的纯文本抽取器。
  *
- * <p>支持三种主流形态:</p>
+ * <p>支持统一归一化后的 stream-json 事件形态:</p>
  * <ul>
- *   <li>Claude Code stream-json: 按行抽 {@code type=assistant} 中的 text 块, 终局
- *       {@code type=result} 行覆盖累积内容(权威结论)</li>
- *   <li>Anthropic SDK 增量流: 累积顶层 {@code content_block_delta.delta.text}</li>
- *   <li>Codex {@code exec --json} 经 {@code CodexEventNormalizer} 归一化后的形态: agent 正文
- *       包在 {@code type=stream_event} 的 {@code event.content_block_delta.delta.text_delta} 里,
- *       一个 turn 内含多条(工具调用前的过程叙述 + 终局结论), 只保留最后一条作结论(与
- *       Claude "最后一轮 assistant 即 result" 对等); 跳过 {@code input_json_delta}(工具入参);
+ *   <li>{@code type=assistant} 中的 text 块, 终局 {@code type=result} 行覆盖累积内容(权威结论)</li>
+ *   <li>增量流: 累积顶层 {@code content_block_delta.delta.text}</li>
+ *   <li>归一化流式事件: agent 正文包在 {@code type=stream_event} 的
+ *       {@code event.content_block_delta.delta.text_delta} 里, 一个 turn 内含多条(工具调用前的过程叙述
+ *       + 终局结论), 遇到工具边界后重置并保留终局结论; 跳过 {@code input_json_delta}(工具入参);
  *       成功终局 {@code type=result} 行不带 {@code result} 字段, 不触发覆盖</li>
  * </ul>
- *
- * <p>注意 Claude stream-json 同时含 {@code type=assistant}(完整消息)与 {@code type=stream_event}
- * (冗余增量片段), 二者文本重复; 只有不含 {@code type=assistant} 行的 Codex 归一化输出才把
- * {@code stream_event} 当正文来源, 避免 Claude 侧把同一段文字累积两遍。</p>
  *
  * <p>剥离 tool_use / tool_result / thinking / system init 等噪音, 让下游(飞书结论回写、
  * issue-log 摘要)看到的就是 agent 真正的"有理有据"结论。非 JSON 行原样保留, 兼容历史纯文本。</p>
@@ -51,14 +45,11 @@ public class StreamOutputExtractor {
             return "";
         }
         String[] lines = rawOutput.split(LF);
-        // 含 type=assistant 行即 Claude stream-json: stream_event 是其冗余增量片段,需跳过;
-        // 不含则为 Codex 归一化输出,stream_event 才是正文唯一来源。
-        boolean useStreamEvent = !containsAssistantLine(lines);
-        StringBuilder plainText = extractState(lines, useStreamEvent).plainText;
+        StringBuilder plainText = extractState(lines).plainText;
         return plainText.toString().trim();
     }
 
-    private ExtractionState extractState(String[] lines, boolean useStreamEvent) {
+    private ExtractionState extractState(String[] lines) {
         ExtractionState state = new ExtractionState();
         for (String line : lines) {
             line = line.trim();
@@ -66,7 +57,7 @@ public class StreamOutputExtractor {
                 continue;
             }
             if (line.startsWith("{")) {
-                parseJsonLine(line, state, useStreamEvent);
+                parseJsonLine(line, state);
             } else {
                 state.plainText.append(line).append(LF);
             }
@@ -74,39 +65,22 @@ public class StreamOutputExtractor {
         return state;
     }
 
-    private boolean containsAssistantLine(String[] lines) {
-        for (String line : lines) {
-            String trimmed = line.trim();
-            if (!trimmed.startsWith("{")) {
-                continue;
-            }
-            try {
-                if (TYPE_ASSISTANT.equals(OBJECT_MAPPER.readTree(trimmed).path("type").asText(""))) {
-                    return true;
-                }
-            } catch (Exception ignored) {
-                // 非合法 JSON 行,跳过
-            }
-        }
-        return false;
-    }
-
-    private void parseJsonLine(String line, ExtractionState state, boolean useStreamEvent) {
+    private void parseJsonLine(String line, ExtractionState state) {
         try {
             JsonNode node = OBJECT_MAPPER.readTree(line);
             String type = node.path("type").asText("");
-            dispatchJsonNode(type, node, state, useStreamEvent);
+            dispatchJsonNode(type, node, state);
         } catch (Exception ignored) {
             // 非合法 JSON 行,跳过即可,不影响后续行处理
         }
     }
 
-    private void dispatchJsonNode(String type, JsonNode node, ExtractionState state, boolean useStreamEvent) {
+    private void dispatchJsonNode(String type, JsonNode node, ExtractionState state) {
         if (TYPE_CONTENT_BLOCK_DELTA.equals(type)) {
             appendDelta(node, state.plainText);
-        } else if (TYPE_STREAM_EVENT.equals(type) && useStreamEvent) {
+        } else if (TYPE_STREAM_EVENT.equals(type)) {
             handleStreamEvent(node, state);
-        } else if (TYPE_USER.equals(type) && useStreamEvent) {
+        } else if (TYPE_USER.equals(type)) {
             markToolResultBoundary(node, state);
         } else if (TYPE_ASSISTANT.equals(type)) {
             appendAssistantText(node, state.plainText);

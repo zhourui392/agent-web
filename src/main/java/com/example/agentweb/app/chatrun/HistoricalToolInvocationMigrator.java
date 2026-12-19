@@ -38,7 +38,7 @@ public class HistoricalToolInvocationMigrator {
         while (true) {
             List<MessageRow> rows = jdbc.query("SELECT m.id,m.session_id,s.agent_type,m.timestamp,m.content "
                             + "FROM chat_message m JOIN chat_session s ON s.id=m.session_id "
-                            + "WHERE m.role='assistant' AND s.agent_type IN ('CLAUDE','CODEX','ANTIGRAVITY') AND m.id>? "
+                            + "WHERE m.role='assistant' AND s.agent_type IN ('CODEX','ANTIGRAVITY') AND m.id>? "
                             + "ORDER BY m.id LIMIT ?",
                     (rs, rowNum) -> new MessageRow(rs.getLong(1), rs.getString(2),
                             AgentType.valueOf(rs.getString(3)), rs.getString(4), rs.getString(5)),

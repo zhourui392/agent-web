@@ -23,7 +23,7 @@ public interface AgentCliInvoker {
     /**
      * 阻塞调用 CLI,返回抽取后的纯文本结论。
      *
-     * @param type           agent 类型(Claude/Codex)
+     * @param type           agent 类型(Codex/Antigravity)
      * @param workingDir     工作目录绝对路径
      * @param prompt         喂给 CLI 的完整 prompt 文本
      * @param timeoutSeconds 硬超时(秒)
@@ -39,7 +39,7 @@ public interface AgentCliInvoker {
      * <p>仅作用于这一次同步调用, 不影响流式对话 / 其他 invokeSync 调用。{@code model} 为空 / null
      * 时不下发 {@code --model}, 行为与四参版完全一致 (走 CLI 默认模型)。</p>
      *
-     * <p>用途: refinery 评分这类高频、低风险任务可单独指定廉价模型 (如 claude-haiku-4-5-20251001),
+     * <p>用途: refinery 评分这类高频、低风险任务可单独指定廉价模型 (如 gpt-5-mini),
      * 而主对话保持强模型。</p>
      *
      * @param model 本次调用使用的模型名; 空 / null 表示不覆盖

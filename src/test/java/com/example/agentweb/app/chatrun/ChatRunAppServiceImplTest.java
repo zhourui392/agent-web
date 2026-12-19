@@ -184,8 +184,8 @@ class ChatRunAppServiceImplTest {
                 mock(AgentExecutionGateway.class), mock(ChatRunRuntimeHandleStore.class),
                 new AgentRuntimeProfileCatalog(List.of(codexProfile())), selectionStore);
         when(sessionRepository.findById("session-1"))
-                .thenReturn(session("session-1", AgentType.CLAUDE, "local"));
-        when(runRepository.findBySessionAndIdempotencyKey("session-1", "key-claude"))
+                .thenReturn(session("session-1", AgentType.ANTIGRAVITY, "local"));
+        when(runRepository.findBySessionAndIdempotencyKey("session-1", "key-agy"))
                 .thenReturn(Optional.<ChatRun>empty());
         when(sessionRepository.addMessageReturningId(eq("session-1"), any())).thenReturn(11L);
         when(eventStore.appendAssigned(eq(ChatRunId.of("run-1")), any(), anyList(), eq(NOW)))
@@ -194,7 +194,7 @@ class ChatRunAppServiceImplTest {
                         "{\"status\":\"PENDING\"}", 20, NOW)));
 
         ChatRunSubmission result = runtimeAwareService.submit(new SubmitChatRunCommand(
-                "session-1", "hi", null, false, "key-claude"));
+                "session-1", "hi", null, false, "key-agy"));
 
         assertEquals("run-1", result.getRunId());
         verifyNoInteractions(selectionStore);

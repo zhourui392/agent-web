@@ -40,8 +40,9 @@ class SqliteModeQueryServiceTest {
         jdbc = new JdbcTemplate(ds);
         jdbc.execute("CREATE TABLE chat_mode (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, "
                 + "identifier TEXT NOT NULL, display_name TEXT NOT NULL, description TEXT, "
-                + "default_prompt TEXT, permission_mode TEXT, model TEXT, effort TEXT, "
-                + "source_revision_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
+                + "default_prompt TEXT, model TEXT, effort TEXT, "
+                + "source_revision_id INTEGER, orchestration_policy_json TEXT, "
+                + "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
                 + "version INTEGER NOT NULL DEFAULT 0, UNIQUE (user_id, identifier))");
         jdbc.execute("CREATE TABLE chat_mode_command (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "mode_id TEXT NOT NULL, capability_identifier TEXT NOT NULL, "

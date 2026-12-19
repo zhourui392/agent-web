@@ -67,7 +67,7 @@ public class SqliteDiscardedRefineRepoTest {
                 .ttlCategory(TtlCategory.GENERAL)
                 .score(0.3d)
                 .threshold(0.5d)
-                .agentType("CLAUDE")
+                .agentType("CODEX")
                 .env("test")
                 .createdAt(createdAt)
                 .reason(DiscardedRefineRecord.REASON_BELOW_THRESHOLD);
@@ -85,7 +85,7 @@ public class SqliteDiscardedRefineRepoTest {
         assertEquals("GENERAL", row.get("ttl_category"));
         assertEquals(0.3d, ((Number) row.get("score")).doubleValue(), 1e-9);
         assertEquals(0.5d, ((Number) row.get("threshold")).doubleValue(), 1e-9);
-        assertEquals("CLAUDE", row.get("agent_type"));
+        assertEquals("CODEX", row.get("agent_type"));
         assertEquals("test", row.get("env"));
         assertEquals(T0.toEpochMilli(), ((Number) row.get("created_at")).longValue());
         assertEquals(DiscardedRefineRecord.REASON_BELOW_THRESHOLD, row.get("reason"));

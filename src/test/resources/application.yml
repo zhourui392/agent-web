@@ -11,10 +11,6 @@ agent:
       exec: echo
       stdin: true
       timeout-seconds: 0
-    claude:
-      exec: echo
-      stdin: true
-      timeout-seconds: 0
 spring:
   main:
     banner-mode: "off"

@@ -126,13 +126,13 @@ public class RefineryRecallerTest {
         props.getRecall().setHalfLifeDays(10d);
         when(embeddingClient.embed("q")).thenReturn(new float[]{1f, 0f, 0f});
         RagChunk fresh = RagChunk.builder()
-                .id("fresh").sourceSessionId("s").agentType(AgentType.CLAUDE)
+                .id("fresh").sourceSessionId("s").agentType(AgentType.CODEX)
                 .content(new RefinedContent("t", Arrays.asList(), "", "", ""))
                 .score(0.9).ttlCategory(TtlCategory.GENERAL)
                 .createdAt(NOW.minusSeconds(86400))
                 .embeddingModel("m").embedding(new float[]{0.5f, 0.5f, 0f}).build();
         RagChunk old = RagChunk.builder()
-                .id("old").sourceSessionId("s").agentType(AgentType.CLAUDE)
+                .id("old").sourceSessionId("s").agentType(AgentType.CODEX)
                 .content(new RefinedContent("t", Arrays.asList(), "", "", ""))
                 .score(0.9).ttlCategory(TtlCategory.GENERAL)
                 .createdAt(NOW.minusSeconds(86400 * 100))
@@ -566,7 +566,7 @@ public class RefineryRecallerTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("sess-x")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent("t", Arrays.asList("signal"),
                         "ctx", "1) 2) 3)", "conclusion-" + id))
                 .score(score)
@@ -582,7 +582,7 @@ public class RefineryRecallerTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("sess-x")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent(title, Arrays.asList("signal"),
                         "ctx", "process", "conclusion-" + id))
                 .score(0.8)
@@ -603,7 +603,7 @@ public class RefineryRecallerTest {
         return RagChunk.builder()
                 .id(id)
                 .sourceSessionId("sess-x")
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.CODEX)
                 .content(new RefinedContent(title, signals,
                         "ctx", "1) 2) 3)", "conclusion-" + id))
                 .score(0.8)

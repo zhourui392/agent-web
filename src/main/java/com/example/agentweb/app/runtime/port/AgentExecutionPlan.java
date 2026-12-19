@@ -30,6 +30,7 @@ public final class AgentExecutionPlan {
     private final SubAgentBinding subAgentBinding;
     private final Set<String> requiredSkillIds;
     private final Set<String> requiredMcpServerIds;
+    private final OrchestrationMcpBinding orchestrationMcpBinding;
 
     public AgentExecutionPlan(ExecutionIdentity executionIdentity,
                               RuntimeSelection runtimeSelection,
@@ -93,6 +94,38 @@ public final class AgentExecutionPlan {
         this.requiredSkillIds = immutableIdentifiers(requiredSkillIds, "required Skill ids");
         this.requiredMcpServerIds = immutableIdentifiers(
                 requiredMcpServerIds, "required MCP Server ids");
+        this.orchestrationMcpBinding = null;
+    }
+
+    private AgentExecutionPlan(AgentExecutionPlan source,
+                               OrchestrationMcpBinding orchestrationMcpBinding) {
+        if (source.subAgentBinding != null && orchestrationMcpBinding != null) {
+            throw new IllegalStateException(
+                    "sub-agent execution plan must not carry orchestration MCP binding");
+        }
+        this.executionIdentity = source.executionIdentity;
+        this.runtimeSelection = source.runtimeSelection;
+        this.promptPayload = source.promptPayload;
+        this.workspaceLayout = source.workspaceLayout;
+        this.capabilityBinding = source.capabilityBinding;
+        this.runtimeLimits = source.runtimeLimits;
+        this.resumeId = source.resumeId;
+        this.subAgentBinding = source.subAgentBinding;
+        this.requiredSkillIds = source.requiredSkillIds;
+        this.requiredMcpServerIds = source.requiredMcpServerIds;
+        this.orchestrationMcpBinding = orchestrationMcpBinding;
+    }
+
+    /**
+     * Returns a copy of this execution plan with the built-in orchestration MCP binding attached.
+     * Sub-agent plans ({@code subAgentBinding != null}) are rejected to prevent recursive spawning.
+     *
+     * @param binding orchestration MCP binding, may be {@code null}
+     * @return copy with binding attached
+     * @throws IllegalStateException if attached to a sub-agent execution plan
+     */
+    public AgentExecutionPlan withOrchestrationMcpBinding(OrchestrationMcpBinding binding) {
+        return new AgentExecutionPlan(this, binding);
     }
 
     private static Set<String> immutableIdentifiers(Set<String> values, String name) {

@@ -5,12 +5,13 @@ import com.example.agentweb.domain.mode.ChatMode;
 import com.example.agentweb.domain.mode.ChatModeRepository;
 import com.example.agentweb.domain.mode.ModeCapabilities;
 import com.example.agentweb.domain.mode.ModeNotFoundException;
-import com.example.agentweb.domain.mode.ModePermissionMode;
+import com.example.agentweb.domain.mode.OrchestrationPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -44,10 +45,11 @@ public class ModeAppServiceImpl implements ModeAppService {
         ChatMode mode = ChatMode.create(
                 UUID.randomUUID().toString(), userId,
                 command.identifier(), command.displayName(), command.description(),
-                command.defaultPrompt(), ModePermissionMode.fromCliValue(command.permissionMode()),
+                command.defaultPrompt(),
                 command.model(), command.effort(), null,
                 toCapabilities(command.commands(), command.skills(), command.mcpServers()),
                 Instant.now());
+        mode.applyOrchestrationPolicy(toOrchestrationPolicy(command.orchestrationPolicy()));
         modeRepository.save(mode);
         log.info("chat-mode-created modeId={} identifier={} userId={}",
                 mode.getId(), mode.getIdentifier(), userId);
@@ -59,10 +61,10 @@ public class ModeAppServiceImpl implements ModeAppService {
         String userId = requireUserId();
         ChatMode mode = loadOwned(modeId, userId);
         mode.edit(command.displayName(), command.description(), command.defaultPrompt(),
-                ModePermissionMode.fromCliValue(command.permissionMode()),
                 command.model(), command.effort(),
                 toCapabilities(command.commands(), command.skills(), command.mcpServers()),
                 Instant.now());
+        mode.applyOrchestrationPolicy(toOrchestrationPolicy(command.orchestrationPolicy()));
         modeRepository.save(mode);
         log.info("chat-mode-updated modeId={} version={}", mode.getId(), mode.getVersion());
         return ModeView.from(mode);
@@ -103,7 +105,7 @@ public class ModeAppServiceImpl implements ModeAppService {
                 "fork-" + revision.definitionIdentifier() + "-" + UUID.randomUUID()
                         .toString().substring(0, 8),
                 resolvedDisplayName, revision.description(), revision.stageRules(),
-                null, null, null, revisionId,
+                null, null, revisionId,
                 toCapabilities(commands, skills, mcpServers),
                 Instant.now());
         modeRepository.save(mode);
@@ -127,6 +129,34 @@ public class ModeAppServiceImpl implements ModeAppService {
             throw new IllegalArgumentException("mode operations require an authenticated user");
         }
         return userId;
+    }
+
+    private static OrchestrationPolicy toOrchestrationPolicy(
+            SaveModeCommand.OrchestrationPolicyInput input) {
+        if (input == null) {
+            return null;
+        }
+        OrchestrationPolicy.Builder builder = OrchestrationPolicy.builder()
+                .enabled(input.enabled())
+                .allowedAgentIds(input.allowedAgentIds());
+        if (input.roleScopeMode() != null && !input.roleScopeMode().isBlank()) {
+            builder.roleScopeMode(OrchestrationPolicy.RoleScopeMode.valueOf(
+                    input.roleScopeMode().trim().toUpperCase(Locale.ROOT)));
+        }
+        if (input.maxConcurrentDelegations() != null) {
+            builder.maxConcurrentDelegations(input.maxConcurrentDelegations());
+        }
+        if (input.maxTotalDelegations() != null) {
+            builder.maxTotalDelegations(input.maxTotalDelegations());
+        }
+        if (input.maxDelegationTimeoutSeconds() != null) {
+            builder.maxDelegationTimeoutSeconds(input.maxDelegationTimeoutSeconds());
+        }
+        if (input.integrationMode() != null && !input.integrationMode().isBlank()) {
+            builder.integrationMode(OrchestrationPolicy.IntegrationMode.valueOf(
+                    input.integrationMode().trim().toUpperCase(Locale.ROOT)));
+        }
+        return builder.build();
     }
 
     /** 应用层 DTO 引用 → 领域能力引用（纯映射，不变量由 ModeCapabilities 构造期校验）。 */

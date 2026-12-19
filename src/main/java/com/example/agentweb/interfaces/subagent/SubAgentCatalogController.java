@@ -17,7 +17,7 @@ import java.util.Map;
 /**
  * 当前用户可用子 agent 的安全选择器。
  *
- * @author alex
+ * @author zhourui
  * @since 2026-11-07
  */
 @RestController
@@ -27,6 +27,12 @@ public class SubAgentCatalogController {
     private final SubAgentQueryService queryService;
     private final CurrentUserProvider currentUserProvider;
 
+    /**
+     * 构造子 agent 目录控制器。
+     *
+     * @param queryService 查询服务
+     * @param currentUserProvider 当前用户提供器
+     */
     public SubAgentCatalogController(
             SubAgentQueryService queryService,
             CurrentUserProvider currentUserProvider) {
@@ -34,6 +40,12 @@ public class SubAgentCatalogController {
         this.currentUserProvider = currentUserProvider;
     }
 
+    /**
+     * 查询当前用户获授权可用的子 agent 列表。
+     *
+     * @param surface 使用入口，目前仅支持 {@code CHAT}
+     * @return 可用角色安全投影列表
+     */
     @GetMapping
     public List<Map<String, Object>> available(
             @RequestParam(value = "surface", defaultValue = "CHAT") String surface) {
@@ -54,7 +66,8 @@ public class SubAgentCatalogController {
         response.put("description", config.getDescription());
         response.put("revision", available.revision().getRevision());
         response.put("engine", "CODEX_CLI");
-        response.put("permissionMode", "YOLO");
+        response.put("workspaceAccess", config.getWorkspaceAccess().name());
+        response.put("permissionMode", config.getWorkspaceAccess().permissionModeLabel());
         response.put("model", config.getModel());
         response.put("reasoningEffort", config.getReasoningEffort());
         response.put("contextWindowTokens", config.getContextWindowTokens());

@@ -191,7 +191,7 @@ class CodexRuntimePreflightGatewayTest {
         RuntimePreflightException failure = assertThrows(
                 RuntimePreflightException.class, () -> gateway(
                         runner, fullMatrix()).inspect(request(
-                        AgentType.CLAUDE, RuntimeVersionPolicy.configured(),
+                        AgentType.ANTIGRAVITY, RuntimeVersionPolicy.configured(),
                         SandboxMode.READ_ONLY, false, MATRIX_ID)));
 
         assertEquals(RuntimePreflightErrorCode.RUNTIME_UNSUPPORTED,

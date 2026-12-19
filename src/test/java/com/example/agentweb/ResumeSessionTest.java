@@ -69,7 +69,7 @@ public class ResumeSessionTest {
 
     @Test
     public void chatSession_should_have_resumeId_field() {
-        ChatSession s = new ChatSession(AgentType.CLAUDE, "/tmp");
+        ChatSession s = new ChatSession(AgentType.ANTIGRAVITY, "/tmp");
         assertNull(s.getResumeId(), "New session resumeId should be null");
 
         s.setResumeId("cli-session-abc");
@@ -80,7 +80,7 @@ public class ResumeSessionTest {
 
     @Test
     public void updateResumeId_should_persist() {
-        ChatSession s = new ChatSession(AgentType.CLAUDE, "/tmp");
+        ChatSession s = new ChatSession(AgentType.ANTIGRAVITY, "/tmp");
         sessionRepository.saveSession(s);
 
         sessionRepository.updateResumeId(s.getId(), "cli-resume-123");
@@ -91,7 +91,7 @@ public class ResumeSessionTest {
 
     @Test
     public void findSummaryPaged_should_include_resumeId() {
-        ChatSession s = new ChatSession(AgentType.CLAUDE, "/tmp");
+        ChatSession s = new ChatSession(AgentType.ANTIGRAVITY, "/tmp");
         sessionRepository.saveSession(s);
         sessionRepository.updateResumeId(s.getId(), "cli-resume-456");
 
@@ -131,7 +131,7 @@ public class ResumeSessionTest {
 
     @Test
     public void sessions_api_should_return_resumeId() throws Exception {
-        ChatSession s = new ChatSession(AgentType.CLAUDE, "/tmp");
+        ChatSession s = new ChatSession(AgentType.ANTIGRAVITY, "/tmp");
         sessionRepository.saveSession(s);
         sessionRepository.updateResumeId(s.getId(), "cli-api-test");
         sessionRepository.addMessage(s.getId(), new ChatMessage("user", "hi"));

@@ -44,17 +44,17 @@ class SqliteAppSettingRepoTest {
 
     @Test
     void put_thenGet_shouldReturnValue() {
-        repo.put("chat.default-agent", "CLAUDE", 1000L);
+        repo.put("chat.default-agent", "ANTIGRAVITY", 1000L);
         Optional<String> v = repo.get("chat.default-agent");
         assertTrue(v.isPresent());
-        assertEquals("CLAUDE", v.get());
+        assertEquals("ANTIGRAVITY", v.get());
     }
 
     @Test
     void put_existingKey_shouldUpsertOverwrite() {
         repo.put("chat.default-agent", "CODEX", 1000L);
-        repo.put("chat.default-agent", "CLAUDE", 2000L);
-        assertEquals("CLAUDE", repo.get("chat.default-agent").orElse(null));
+        repo.put("chat.default-agent", "ANTIGRAVITY", 2000L);
+        assertEquals("ANTIGRAVITY", repo.get("chat.default-agent").orElse(null));
         // 只有一行(主键冲突走 UPDATE 而非新增)
         Long count = new JdbcTemplate(dataSource()).queryForObject(
                 "SELECT COUNT(*) FROM app_setting WHERE setting_key = ?", Long.class, "chat.default-agent");

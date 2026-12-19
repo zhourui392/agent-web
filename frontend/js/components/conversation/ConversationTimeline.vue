@@ -24,8 +24,12 @@
       v-for="msg in messages"
       :key="msg.messageKey"
       :view="msg"
+      :busy-delegation-actions="busyDelegationActions"
       @open-document="ref => $emit('open-document', ref)"
       @stop-sub-agent="id => $emit('stop-sub-agent', id)"
+      @stop-delegation="payload => $emit('stop-delegation', payload)"
+      @integrate-delegation="payload => $emit('integrate-delegation', payload)"
+      @cleanup-delegation="payload => $emit('cleanup-delegation', payload)"
     >
       <template v-if="$slots['message-actions']" #actions="{ view }">
         <slot name="message-actions" :view="view" />
@@ -45,12 +49,16 @@ import type { ConversationMessageView } from '../../lib/conversation-message-vie
 
 const props = defineProps<{
   messages: ReadonlyArray<ConversationMessageView>;
+  busyDelegationActions?: Record<string, boolean>;
 }>();
 
 const emit = defineEmits<{
   (e: 'scroll-to-bottom'): void;
   (e: 'open-document', ref: { repositoryKey: string; relativePath: string }): void;
   (e: 'stop-sub-agent', invocationId?: string): void;
+  (e: 'stop-delegation', payload: { runId: string; delegationId: string }): void;
+  (e: 'integrate-delegation', payload: { runId: string; delegationId: string }): void;
+  (e: 'cleanup-delegation', payload: { runId: string; delegationId: string; discard: boolean }): void;
 }>();
 
 const container = ref<HTMLElement | null>(null);

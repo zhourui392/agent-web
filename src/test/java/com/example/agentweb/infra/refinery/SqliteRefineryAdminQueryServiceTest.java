@@ -84,7 +84,7 @@ class SqliteRefineryAdminQueryServiceTest {
     void findDiscarded_should_clamp_and_project_without_domain_aggregate() {
         jdbc.update("INSERT INTO chat_rag_discarded VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 "d1", "CHAT", "s1", "低分标题", "结论", "GENERAL", 0.3d, 0.5d,
-                "CLAUDE", "test", NOW.toEpochMilli(), "score below threshold");
+                "CODEX", "test", NOW.toEpochMilli(), "score below threshold");
 
         DiscardedRefinePage page = service.findDiscarded(-2, 0);
 
@@ -98,7 +98,7 @@ class SqliteRefineryAdminQueryServiceTest {
     private void insertChunk(String id, Instant expiresAt, Instant archivedAt, Instant createdAt) {
         jdbc.update("INSERT INTO chat_rag_chunk VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 id, "session-1", "m1..m2", "标题", "[\"信号1\"]", "结论", "BUSINESS", 0.8d,
-                createdAt.toEpochMilli(), epoch(expiresAt), epoch(archivedAt), "CLAUDE");
+                createdAt.toEpochMilli(), epoch(expiresAt), epoch(archivedAt), "CODEX");
     }
 
     private Long epoch(Instant instant) {

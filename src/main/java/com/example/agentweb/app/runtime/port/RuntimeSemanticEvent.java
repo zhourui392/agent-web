@@ -47,6 +47,19 @@ public final class RuntimeSemanticEvent {
         return new RuntimeSemanticEvent("agent_chunk", data);
     }
 
+    /**
+     * Emits the provider session/thread identifier for subsequent resume support.
+     *
+     * @param sessionId provider thread or session identifier
+     * @return semantic event carrying {@code sessionId}
+     */
+    public static RuntimeSemanticEvent providerSession(String sessionId) {
+        Map<String, Object> data = data();
+        data.put("sessionId", requireIdentifier(
+                sessionId, "provider session id", MAX_IDENTIFIER_LENGTH));
+        return new RuntimeSemanticEvent("provider_session", data);
+    }
+
     public static RuntimeSemanticEvent toolStarted(
             String tool, String callId, String status) {
         return tool("tool_started", tool, callId, status, null, null);

@@ -74,7 +74,7 @@ public class PromptAssemblyServiceTest {
                 .originalInput("问题正文")
                 .runForm(RunForm.DIAGNOSE)
                 .sourceDomain(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir(root.toString())
                 .outputInstruction("[输出格式要求] 末尾追加 [CONCLUSION]: 一句话结论")
                 .recallPolicy(RunRecallPolicy.disabled())
@@ -99,7 +99,7 @@ public class PromptAssemblyServiceTest {
                 .originalInput("直退券没有退款按钮")
                 .runForm(RunForm.DIAGNOSE)
                 .sourceDomain(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir(root.toString())
                 .recallPolicy(RunRecallPolicy.disabled())
                 .build();
@@ -134,7 +134,7 @@ public class PromptAssemblyServiceTest {
                 .originalInput("直退券没有退款按钮")
                 .runForm(RunForm.DIAGNOSE)
                 .sourceDomain(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir(root.toString())
                 .recallPolicy(policy)
                 .build();
@@ -163,7 +163,7 @@ public class PromptAssemblyServiceTest {
                 .originalInput("直退券没有退款按钮")
                 .runForm(RunForm.DIAGNOSE)
                 .sourceDomain(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir(root.toString())
                 .recallPolicy(policy)
                 .build();
@@ -243,7 +243,7 @@ public class PromptAssemblyServiceTest {
                 .originalInput(input)
                 .runForm(RunForm.DIAGNOSE)
                 .sourceDomain(SourceType.DIAGNOSE)
-                .agentType(AgentType.CLAUDE)
+                .agentType(AgentType.ANTIGRAVITY)
                 .workingDir(root.toString())
                 .recallPolicy(RunRecallPolicy.disabled())
                 .build();

@@ -117,7 +117,7 @@ class ShareControllerTest {
 
     @Test
     void getShared_should_attach_recall_payload_on_assistant_message() throws Exception {
-        SharedSessionView view = new SharedSessionView(null, "CLAUDE",
+        SharedSessionView view = new SharedSessionView(null, "ANTIGRAVITY",
                 "2026-05-26T08:00:00Z",
                 Arrays.asList(
                         new ChatMessageView(1L, "user", "/recall x", "2026-05-26T08:01:00Z", null),
