@@ -40,12 +40,12 @@ v-if="row.conclusion" class="muted" style="font-size:12px; margin-top:2px;
             <span>{{ formatScore(row.score) }}</span>
             <span
 v-if="row.status === 'DISCARDED' && typeof row.threshold === 'number'"
-                  style="color:#e6a23c; font-size:12px; margin-left:4px;">&lt; {{ formatScore(row.threshold) }}</span>
+                  style="color: var(--aw-warning); font-size: 12px; margin-left: 4px;">&lt; {{ formatScore(row.threshold) }}</span>
           </template>
         </el-table-column>
         <el-table-column label="Agent" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="row.agentType === 'CODEX' ? 'warning' : 'primary'" disable-transitions>
+            <el-tag size="small" :type="row.agentType === 'CODEX' ? 'warning' : (row.agentType === 'ANTIGRAVITY' ? 'success' : 'primary')" disable-transitions>
               {{ row.agentType }}
             </el-tag>
           </template>
@@ -80,9 +80,9 @@ background layout="total, sizes, prev, pager, next, jumper"
         </div>
         <div v-if="detail && detail.messages.length">
           <div v-for="(msg, i) in detail.messages" :key="i" class="history-msg">
-            <div class="history-msg-role" :style="{ color: msg.role === 'user' ? '#409eff' : '#67c23a' }">
-              {{ roleLabel(msg.role) }}
-              <span style="font-weight: normal; color: #c0c4cc; margin-left: 8px;">{{ formatTime(msg.timestamp) }}</span>
+            <div class="history-msg-role" :class="msg.role === 'user' ? 'is-user' : 'is-assistant'">
+              <span>{{ roleLabel(msg.role) }}</span>
+              <span class="history-msg-time">{{ formatTime(msg.timestamp) }}</span>
             </div>
             <!-- 用户消息:正文 + 图片 -->
             <div v-if="msg.role === 'user'" class="history-msg-content">
@@ -100,12 +100,22 @@ v-for="(img, ii) in msg.images" :key="ii" :src="imageUrl(img)"
             <div v-else-if="msg.parsedSegments" class="history-msg-content">
               <template v-for="(seg, si) in msg.parsedSegments" :key="si">
                 <div v-if="seg.type === 'text' || seg.type === 'result'" class="text-segment-wrap">
-                  <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">📋</button>
-                  <div class="text-segment md-body" v-html="renderMarkdown(seg.content)"></div>
+                  <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">
+                    <el-icon><copy-document /></el-icon>
+                    <span>复制</span>
+                  </button>
+                  <div
+                    class="text-segment md-body"
+                    v-html="renderMarkdown(seg.content)"
+                    @click="handleMarkdownAction"
+                    @keydown="handleMarkdownAction"
+                  ></div>
                 </div>
                 <div v-else-if="seg.type === 'tool'" class="tool-block">
                   <div class="tool-header" @click="seg._expanded = !seg._expanded">
-                    <span class="tool-toggle" :class="{expanded: seg._expanded}">▶</span>
+                    <span class="tool-toggle" :class="{ expanded: seg._expanded }">
+                      <el-icon><arrow-right /></el-icon>
+                    </span>
                     <span class="tool-label">{{ seg.name }}</span>
                   </div>
                   <div v-show="seg._expanded" class="tool-content">{{ seg.content }}</div>
@@ -113,7 +123,13 @@ v-for="(img, ii) in msg.images" :key="ii" :src="imageUrl(img)"
               </template>
             </div>
             <!-- 兜底:直接 markdown 渲染 -->
-            <div v-else class="history-msg-content" v-html="renderMarkdown(msg.content)"></div>
+            <div
+              v-else
+              class="history-msg-content md-body"
+              v-html="renderMarkdown(msg.content)"
+              @click="handleMarkdownAction"
+              @keydown="handleMarkdownAction"
+            ></div>
           </div>
         </div>
         <el-empty v-else-if="detail" description="暂无消息" :image-size="60"></el-empty>
@@ -128,6 +144,7 @@ import { ElMessageBox, ElMessage } from 'element-plus';
 import { renderMarkdown, imageUrl, formatTime } from '../../lib/formatters.js';
 import { enrichMessage, ROLE_LABELS, roleLabel } from '../../lib/message-view.js';
 import { copySegment } from '../../lib/clipboard.js';
+import { handleMarkdownAction } from '../../lib/markdown-actions.js';
 
 const ragList = ref<any[]>([]);
 const ragTotal = ref<number>(0);

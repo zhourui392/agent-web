@@ -1,32 +1,62 @@
 <template>
-  <div class="share-root" style="height: 100%; display: flex; flex-direction: column;">
+  <div class="share-root">
     <!-- Header -->
     <div class="share-header">
-      <span class="logo">Agent Q&A</span>
-      <div style="width: 1px; height: 24px; background: #dcdfe6; flex-shrink: 0;"></div>
+      <div class="share-header-brand">
+        <span class="aw-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+            <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+          </svg>
+        </span>
+        <span class="logo">Agent Q&amp;A</span>
+      </div>
+      <div class="share-divider"></div>
       <span v-if="session" class="session-info">
         {{ session.title || '共享对话' }} &middot; {{ formatTime(session.createdAt) }}
       </span>
       <span style="flex: 1;"></span>
-      <el-tag size="small" type="info">只读</el-tag>
+      <el-tag size="small" type="info" effect="plain">只读</el-tag>
+      <el-tooltip :content="isDark ? '切换为浅色模式' : '切换为深色模式'" placement="bottom">
+        <button
+          type="button"
+          class="theme-toggle-btn"
+          :aria-label="isDark ? '切换为浅色模式' : '切换为深色模式'"
+          @click="toggleTheme"
+        >
+          <el-icon size="16">
+            <sunny v-if="isDark" />
+            <moon v-else />
+          </el-icon>
+        </button>
+      </el-tooltip>
     </div>
 
     <!-- Loading -->
     <div v-if="loading" class="share-empty">
       <el-icon class="is-loading" style="margin-right: 8px;"><loading /></el-icon>
-      加载中...
+      加载共享对话中...
     </div>
 
     <!-- Error -->
-    <div v-else-if="error" class="share-empty" style="color: #f56c6c;">
-      {{ error }}
+    <div v-else-if="error" class="share-empty">
+      <div class="share-error-card">
+        <el-icon size="28" style="color: var(--aw-danger); margin-bottom: 10px;"><warning-filled /></el-icon>
+        <div style="font-weight: 600; color: var(--aw-text-primary); margin-bottom: 4px;">无法访问该分享</div>
+        <div style="font-size: 13px; color: var(--aw-text-tertiary);">{{ error }}</div>
+      </div>
     </div>
 
     <!-- Messages -->
     <div v-else ref="bodyRef" class="share-body">
-      <div class="chat-messages" style="padding: 0; background: transparent;">
-        <div v-for="(msg, i) in messages" :key="i" class="chat-message">
-          <div v-if="msg.role === 'user'" style="display: flex; justify-content: flex-end;">
+      <div class="share-reading-column">
+        <div v-if="session && session.title" class="share-doc-heading">
+          <h1>{{ session.title }}</h1>
+          <p v-if="session.createdAt">创建于 {{ formatTime(session.createdAt) }} · 公开只读快照</p>
+        </div>
+
+        <div v-for="(msg, i) in messages" :key="i" class="share-msg-row">
+          <div v-if="msg.role === 'user'" class="user-row">
             <div class="message-user">
               <div v-if="msg.bodyText" class="message-user-text">{{ msg.bodyText }}</div>
               <div v-if="msg.images && msg.images.length" class="message-image-grid">
@@ -39,7 +69,8 @@
                   fit="cover"
                   hide-on-click-modal
                   preview-teleported
-                  class="chat-image">
+                  class="chat-image"
+                >
                   <template #error>
                     <div class="chat-image-broken">图片不可用</div>
                   </template>
@@ -47,52 +78,78 @@
               </div>
             </div>
           </div>
-          <div v-else>
-            <div class="message-agent">
-              <div v-if="msg.recall" class="recall-card">
-                <div class="recall-card-head" @click="msg.recallOpen = !msg.recallOpen">
-                  <span class="recall-card-toggle" :class="{expanded: msg.recallOpen}">&#9654;</span>
-                  <span class="recall-card-title">🔍 召回了 {{ msg.recall.hits.length }} 条历史参考</span>
-                  <span v-if="msg.recall.query" class="recall-card-query">“{{ msg.recall.query }}”</span>
-                </div>
-                <div v-show="msg.recallOpen" class="recall-card-body">
-                  <div v-for="(h, hi) in msg.recall.hits" :key="hi" class="recall-hit">
-                    <div class="recall-hit-title">{{ hi + 1 }}. {{ h.title }}</div>
-                    <div v-if="h.conclusion" class="recall-hit-conclusion">{{ h.conclusion }}</div>
-                  </div>
-                  <div v-if="!msg.recall.hits.length" class="recall-empty">无匹配历史，已照常发送原消息</div>
-                </div>
+          <div v-else class="message-agent">
+            <div class="agent-msg-header">
+              <span class="agent-msg-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                  <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+                </svg>
+              </span>
+              <span>Assistant</span>
+            </div>
+            <div v-if="msg.recall" class="recall-card">
+              <div class="recall-card-head" @click="msg.recallOpen = !msg.recallOpen">
+                <span class="recall-card-toggle" :class="{ expanded: msg.recallOpen }">
+                  <el-icon><arrow-right /></el-icon>
+                </span>
+                <el-icon class="recall-card-icon"><search /></el-icon>
+                <span class="recall-card-title">召回了 {{ msg.recall.hits.length }} 条历史参考</span>
+                <span v-if="msg.recall.query" class="recall-card-query">“{{ msg.recall.query }}”</span>
               </div>
-              <template v-if="msg.parsedSegments">
-                <template v-for="(seg, si) in msg.parsedSegments" :key="si">
-                  <div v-if="seg.type === 'text'" class="text-segment-wrap">
-                    <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">📋</button>
-                    <div class="text-segment md-body" v-html="renderMarkdown(seg.content)"></div>
+              <div v-show="msg.recallOpen" class="recall-card-body">
+                <div v-for="(h, hi) in msg.recall.hits" :key="hi" class="recall-hit">
+                  <div class="recall-hit-title">{{ hi + 1 }}. {{ h.title }}</div>
+                  <div v-if="h.conclusion" class="recall-hit-conclusion">{{ h.conclusion }}</div>
+                </div>
+                <div v-if="!msg.recall.hits.length" class="recall-empty">无匹配历史，已照常发送原消息</div>
+              </div>
+            </div>
+            <template v-if="msg.parsedSegments">
+              <template v-for="(seg, si) in msg.parsedSegments" :key="si">
+                <div v-if="seg.type === 'text' || seg.type === 'result'" class="text-segment-wrap">
+                  <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">
+                    <el-icon><copy-document /></el-icon>
+                    <span>复制</span>
+                  </button>
+                  <div
+                    class="text-segment md-body"
+                    @click="handleMarkdownAction"
+                    @keydown="handleMarkdownAction"
+                    v-html="renderMarkdown(seg.content)"
+                  ></div>
+                </div>
+                <div v-else-if="seg.type === 'tool'" class="tool-block">
+                  <div class="tool-header" @click="seg._expanded = !seg._expanded">
+                    <span class="tool-toggle" :class="{ expanded: seg._expanded }">
+                      <el-icon><arrow-right /></el-icon>
+                    </span>
+                    <span class="tool-label">{{ seg.name }}</span>
                   </div>
-                  <div v-else-if="seg.type === 'tool'" class="tool-block">
-                    <div class="tool-header" @click="seg._expanded = !seg._expanded">
-                      <span class="tool-toggle" :class="{expanded: seg._expanded}">&#9654;</span>
-                      <span class="tool-label">{{ seg.name }}</span>
-                    </div>
-                    <div v-show="seg._expanded" class="tool-content">{{ seg.content || seg.input }}</div>
+                  <div v-show="seg._expanded" class="tool-content">{{ seg.content || seg.input }}</div>
+                </div>
+                <div v-else-if="seg.type === 'tool_result'" class="tool-block">
+                  <div class="tool-header" @click="seg._expanded = !seg._expanded">
+                    <span class="tool-toggle" :class="{ expanded: seg._expanded }">
+                      <el-icon><arrow-right /></el-icon>
+                    </span>
+                    <span class="tool-label">Tool Result</span>
                   </div>
-                  <div v-else-if="seg.type === 'tool_result'" class="tool-block">
-                    <div class="tool-header" @click="seg._expanded = !seg._expanded">
-                      <span class="tool-toggle" :class="{expanded: seg._expanded}">&#9654;</span>
-                      <span class="tool-label">Tool Result</span>
-                    </div>
-                    <div v-show="seg._expanded" class="tool-content">{{ seg.content }}</div>
-                  </div>
-                  <div v-else-if="seg.type === 'result'" class="text-segment-wrap">
-                    <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">📋</button>
-                    <div class="text-segment md-body" v-html="renderMarkdown(seg.content)"></div>
-                  </div>
-                </template>
+                  <div v-show="seg._expanded" class="tool-content">{{ seg.content }}</div>
+                </div>
               </template>
-              <div v-else class="text-segment-wrap">
-                <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(msg.content)">📋</button>
-                <div class="text-segment md-body" v-html="renderMarkdown(msg.content)"></div>
-              </div>
+            </template>
+            <div v-else class="text-segment-wrap">
+              <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(msg.content)">
+                <el-icon><copy-document /></el-icon>
+                <span>复制</span>
+              </button>
+              <div
+                class="text-segment md-body"
+                @click="handleMarkdownAction"
+                @keydown="handleMarkdownAction"
+                v-html="renderMarkdown(msg.content)"
+              ></div>
             </div>
           </div>
         </div>
@@ -104,21 +161,19 @@
 
 <script>
 /**
- * 分享页组件。原先是 share.html 里的 inline module 脚本,依赖 Vue / ElementPlus /
- * window.AgentFormatters 等全局;npm 化后全局不再存在,故抽成独立模块。
- *
- * 本次只把「读全局」换成 ES import,页内那些与 lib/formatters 重复的本地实现
- * (parseUserMessage / formatTime / parseStreamJson / isStreamJson / mapMessages) 一律原样保留:
- * 原注释明确本页刻意自包含,收敛去重属于另一件事,不在 npm 化里顺手做,以免行为漂移。
+ * 分享页组件。保持自包含消息解析实现，对齐主工作台设计系统与深浅主题。
  *
  * @author zhourui(V33215020)
  */
-import { ref, onMounted, nextTick } from 'vue';
+import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { renderMarkdown } from '../lib/formatters.js';
+import { handleMarkdownAction } from '../lib/markdown-actions.js';
+import { useTheme } from '../composables/useTheme.js';
 
 export default {
   setup() {
+    const { isDark, toggleTheme } = useTheme();
     const loading = ref(true);
     const error = ref('');
     const session = ref(null);
@@ -147,7 +202,6 @@ export default {
       }
     };
 
-    // 用户消息里以独立行追加的图片绝对路径,渲染时分离出来用 <el-image> 显示缩略图
     const IMAGE_PATH_RE = /^.+[\/\\][^\/\\]+\.(png|jpe?g|gif|webp|bmp)$/i;
     const parseUserMessage = (text) => {
       if (!text) return { text: '', images: [] };
@@ -227,8 +281,6 @@ export default {
       return segments;
     };
 
-    // 与 js/lib/formatters.js#isStreamJson 同款:CLI stderr 告警会混入 stdout 头部,
-    // 不能只看首字符,要在头部窗口内找第一条带 type 字段的 JSON 行(本页刻意自包含,不引 lib)。
     const isStreamJson = (content) => {
       if (!content) return false;
       const lines = String(content).split('\n');
@@ -243,7 +295,6 @@ export default {
       return false;
     };
 
-    // 服务端消息 -> 渲染模型 (onMounted 首屏 + 每轮续聊结束后刷新共用)
     const mapMessages = (rawMsgs) => (rawMsgs || []).map(msg => {
       let recall = null;
       if (msg.role === 'assistant' && msg.recall) {
@@ -258,12 +309,6 @@ export default {
       }
       return Object.assign({}, msg, { recall: recall, recallOpen: false });
     });
-
-    const scrollToBottom = () => {
-      nextTick(() => {
-        if (bodyRef.value) bodyRef.value.scrollTop = bodyRef.value.scrollHeight;
-      });
-    };
 
     const loadShared = async () => {
       const res = await fetch('/api/share/' + encodeURIComponent(shareToken.value));
@@ -295,31 +340,65 @@ export default {
       }
     });
 
-    return { loading, error, session, messages, bodyRef,
-             renderMarkdown, copySegment, imageUrl, formatTime };
-  }
+    return {
+      isDark,
+      toggleTheme,
+      loading,
+      error,
+      session,
+      messages,
+      bodyRef,
+      renderMarkdown,
+      copySegment,
+      handleMarkdownAction,
+      imageUrl,
+      formatTime,
+    };
+  },
 };
 </script>
 
 <style>
+.share-root {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--aw-bg-canvas);
+}
 .share-header {
   display: flex;
   align-items: center;
   padding: 0 20px;
-  gap: 16px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
-  height: 52px;
+  gap: 12px;
+  background: var(--aw-bg-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--aw-border-subtle);
+  height: 54px;
+  flex-shrink: 0;
+}
+.share-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .share-header .logo {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  color: var(--aw-text-primary);
   white-space: nowrap;
+}
+.share-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--aw-border);
+  flex-shrink: 0;
 }
 .share-header .session-info {
   font-size: 13px;
-  color: #909399;
+  color: var(--aw-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -327,29 +406,47 @@ export default {
 .share-body {
   flex: 1;
   overflow-y: auto;
-  padding: 20px;
-  background: #f5f7fa;
+  padding: 28px 20px 56px;
+  background: var(--aw-bg-canvas);
 }
-.share-msg {
-  padding: 8px 12px;
-  margin-bottom: 12px;
+.share-reading-column {
+  max-width: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
-.share-msg-role {
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 4px;
+.share-doc-heading {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--aw-border-subtle);
 }
-.share-msg-content {
-  font-size: 14px;
-  color: #303133;
-  word-break: break-all;
+.share-doc-heading h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--aw-text-primary);
+}
+.share-doc-heading p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--aw-text-tertiary);
 }
 .share-empty {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 100%;
-  color: #909399;
-  font-size: 16px;
+  color: var(--aw-text-tertiary);
+  font-size: 14px;
+}
+.share-error-card {
+  padding: 28px 32px;
+  border-radius: var(--aw-radius-lg);
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-surface);
+  box-shadow: var(--aw-shadow-sm);
+  text-align: center;
+  max-width: 380px;
 }
 </style>

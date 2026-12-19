@@ -17,6 +17,7 @@ import { ref, nextTick, type Ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { createStore, selectActiveRun } from '../lib/chat-run-state.js';
 import { resolveRecallFlag } from '../lib/recall-submit.js';
+import type { SubAgentTarget } from '../lib/sub-agent-mention.js';
 import { open as openResumableSse } from '../lib/resumable-sse-client.js';
 import {
   parseStreamJson,
@@ -55,6 +56,8 @@ interface ResumableRunParams {
   pendingFile: Ref<PendingFile | null>;
   workingDir: Ref<string>;
   runtimeAvailable: Ref<boolean>;
+  subAgentTargets: Ref<SubAgentTarget[]>;
+  shouldAutoScroll?: () => boolean;
   ensureSession: () => Promise<void>;
   addMessage: (role: string, text: string) => void;
   userMessageEntry: (id: number | null, content: string) => ChatMessage;
@@ -119,17 +122,32 @@ export function useResumableRun(p: ResumableRunParams): {
 
   function createResumableRenderer(msgIndex: number) {
     const chunks: string[] = [];
+    const subAgentSegments = new Map<string, {
+      type: 'sub_agent';
+      invocationId: string;
+      displayName: string;
+      mentionName: string;
+      revision: number;
+      status: string;
+      content: string;
+      publicError: string | null;
+    }>();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     function flush() {
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       const target = p.messages.value[msgIndex];
       if (!target || target.role !== 'agent') return;
       const output = chunks.join('\n');
-      target.segments = output
+      const baseSegments = output
         ? (isStreamJson(output) ? parseStreamJson(output) : [{ type: 'text', content: output }])
         : [];
+      target.segments = [...baseSegments, ...subAgentSegments.values()];
       nextTick(() => {
-        if (p.chatContainer.value) p.chatContainer.value.scrollTop = p.chatContainer.value.scrollHeight;
+        if (!p.chatContainer.value) return;
+        const autoScroll = p.shouldAutoScroll ? p.shouldAutoScroll() : true;
+        if (autoScroll) {
+          p.chatContainer.value.scrollTop = p.chatContainer.value.scrollHeight;
+        }
       });
     }
     return {
@@ -159,6 +177,45 @@ export function useResumableRun(p: ResumableRunParams): {
         if (!streamJson) return;
         chunks.push(streamJson);
         if (!flushTimer) flushTimer = setTimeout(flush, 100);
+      },
+      subAgent: function (eventType: 'sub_agent_status' | 'sub_agent_delta' | 'sub_agent_result', data: string) {
+        let payload: Record<string, unknown>;
+        try {
+          const parsed = JSON.parse(data || '{}');
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
+          payload = parsed as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const invocationId = typeof payload.invocationId === 'string' ? payload.invocationId : '';
+        if (!invocationId) return;
+        const previous = subAgentSegments.get(invocationId);
+        const status = typeof payload.status === 'string'
+          ? payload.status : previous?.status || 'RUNNING';
+        let content = previous?.content || '';
+        if (eventType === 'sub_agent_delta' && typeof payload.text === 'string') {
+          content += payload.text;
+        } else if (eventType === 'sub_agent_result' && typeof payload.output === 'string') {
+          content = payload.output;
+        }
+        const revision = typeof payload.revision === 'number'
+          ? payload.revision : previous?.revision || 1;
+        const publicError = typeof payload.publicError === 'string'
+          ? payload.publicError
+          : previous?.publicError || null;
+        subAgentSegments.set(invocationId, {
+          type: 'sub_agent',
+          invocationId,
+          displayName: typeof payload.displayName === 'string'
+            ? payload.displayName : previous?.displayName || invocationId.slice(0, 8),
+          mentionName: typeof payload.mentionName === 'string'
+            ? payload.mentionName : previous?.mentionName || invocationId.slice(0, 8),
+          revision,
+          status,
+          content,
+          publicError,
+        });
+        flush();
       },
       flush: flush,
     };
@@ -253,6 +310,21 @@ export function useResumableRun(p: ResumableRunParams): {
       rememberEventCursor(event);
       reconnecting.value = false;
       renderer.toolFinished(event.data);
+    });
+    client.addEventListener('sub_agent_status', (event: { lastEventId?: string | number; data: string }) => {
+      rememberEventCursor(event);
+      reconnecting.value = false;
+      renderer.subAgent('sub_agent_status', event.data);
+    });
+    client.addEventListener('sub_agent_delta', (event: { lastEventId?: string | number; data: string }) => {
+      rememberEventCursor(event);
+      reconnecting.value = false;
+      renderer.subAgent('sub_agent_delta', event.data);
+    });
+    client.addEventListener('sub_agent_result', (event: { lastEventId?: string | number; data: string }) => {
+      rememberEventCursor(event);
+      reconnecting.value = false;
+      renderer.subAgent('sub_agent_result', event.data);
     });
     client.addEventListener('ping', () => { reconnecting.value = false; });
     client.addEventListener('reconnecting', () => { reconnecting.value = true; });
@@ -385,6 +457,9 @@ export function useResumableRun(p: ResumableRunParams): {
         message: message,
         resumeId: p.resumeId.value || null,
         recall: resolveRecallFlag(p.ragEnabled.value, p.ragRecall.value),
+        ...(p.subAgentTargets.value.length
+          ? { subAgents: p.subAgentTargets.value.map(target => ({ ...target })) }
+          : {}),
       });
       if (!response.ok) {
         let error: { message?: string; code?: string } = {};
@@ -392,6 +467,7 @@ export function useResumableRun(p: ResumableRunParams): {
         throw new Error(error.message || error.code || ('HTTP ' + response.status));
       }
       const submitted: { runId: string; status?: string } = await response.json();
+      p.subAgentTargets.value = [];
       activeRunId.value = submitted.runId;
       runStatus.value = submitted.status || 'PENDING';
       lastAppliedEventSeq.value = 0;

@@ -3,301 +3,472 @@
     <!-- ========== 顶栏 ========== -->
     <el-header height="52px" style="padding: 0;">
       <div class="topbar">
-        <!-- ① 汉堡菜单（移动端） -->
-        <el-button v-if="isMobile" text class="hamburger-btn" @click="sidebarVisible = !sidebarVisible">
+        <!-- 侧栏开关（移动端汉堡菜单 / 桌面端折叠切换） -->
+        <el-button v-if="isMobile" text class="hamburger-btn" aria-label="展开侧栏" @click="sidebarVisible = !sidebarVisible">
           <el-icon size="20"><fold /></el-icon>
         </el-button>
-        <!-- ① Logo -->
-        <span class="logo">Q & A</span>
+        <el-tooltip v-else :content="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" placement="bottom">
+          <el-button text class="sidebar-toggle-btn" :aria-label="sidebarCollapsed ? '展开侧栏' : '收起侧栏'" @click="toggleSidebar">
+            <el-icon size="17">
+              <expand v-if="sidebarCollapsed" />
+              <fold v-else />
+            </el-icon>
+          </el-button>
+        </el-tooltip>
+
+        <!-- 品牌 -->
+        <div class="topbar-brand">
+          <span class="aw-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+              <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+            </svg>
+          </span>
+          <span class="logo">Agent Q&amp;A</span>
+        </div>
         <div class="divider hidden-mobile"></div>
 
-        <!-- ②.5 Agent 选择 -->
-        <el-radio-group v-model="agentType" size="small" :disabled="!!activeSessionId" :class="['hidden-mobile', { 'locked-radio-group': !!activeSessionId }]" style="flex-shrink: 0;" @change="onAgentTypeChange">
+        <!-- Agent 分段选择 -->
+        <el-radio-group
+          v-model="agentType"
+          size="small"
+          :disabled="!!activeSessionId"
+          :class="['agent-segment-group', 'hidden-mobile', { 'locked-radio-group': !!activeSessionId }]"
+          style="flex-shrink: 0;"
+          @change="onAgentTypeChange"
+        >
           <el-radio-button
             v-for="agent in displayedAgentOptions"
             :key="agent.type"
             :value="agent.type"
-            :disabled="agent.disabled">
-            <span :style="{ fontWeight: 700, fontSize: '12px' }">{{ agent.label }}</span>
+            :disabled="agent.disabled"
+          >
+            <span>{{ agent.label }}</span>
           </el-radio-button>
         </el-radio-group>
-        <div class="divider hidden-mobile"></div>
 
-        <!-- ②.6 模式切换器 -->
+        <!-- 模式切换器 -->
         <mode-switcher
+          v-if="activeSessionId && activeRuntimeAvailable && supportsModeSwitch(agentType)"
           :groups="modeGroups"
           :model-value="effectiveModeId"
           :current-label="currentModeLabel"
           :disabled="modeSwitching"
           @update:model-value="onModeChange"
-          @manage="onModeManage">
-        </mode-switcher>
+          @manage="onModeManage"
+        />
+
         <div class="divider hidden-mobile"></div>
 
-        <!-- ③ 工作目录选择器 -->
-        <div class="workspace-selector" @click="openWorkspaceDialog">
-          <el-icon><folder-opened /></el-icon>
-          <span class="path">{{ currentPath || '选择工作目录' }}</span>
-          <el-icon><arrow-down /></el-icon>
-        </div>
+        <!-- 工作区与分支紧凑组 -->
+        <div class="workspace-group">
+          <div class="workspace-selector" :title="currentPath || '选择工作目录'" @click="openWorkspaceDialog">
+            <el-icon><folder-opened /></el-icon>
+            <span class="path">{{ currentPath || '选择工作目录' }}</span>
+            <el-icon><arrow-down /></el-icon>
+          </div>
 
-        <!-- ④ 分支标签 -->
           <el-popover v-model:visible="branchPopoverVisible" trigger="click" width="400" placement="bottom-start">
             <template #reference>
               <el-tag
-:type="currentBranch ? 'success' : 'warning'"
-                      :effect="currentBranch ? 'light' : 'dark'"
-                      :class="{ 'branch-tag-attention': !currentBranch }"
-                      style="cursor: pointer; flex-shrink: 0;">
-                🌿 {{ currentBranch || '请选择分支' }}
+                :type="currentBranch ? 'success' : 'warning'"
+                :effect="currentBranch ? 'light' : 'dark'"
+                :class="['branch-tag-trigger', { 'branch-tag-attention': !currentBranch }]"
+              >
+                <svg class="branch-tag-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="6" y1="3" x2="6" y2="15" />
+                  <circle cx="18" cy="6" r="3" />
+                  <circle cx="6" cy="18" r="3" />
+                  <path d="M18 9a9 9 0 0 1-9 9" />
+                </svg>
+                <span>{{ currentBranch || '请选择分支' }}</span>
               </el-tag>
             </template>
-            <!-- 分支切换内容 -->
-            <div style="display: flex; align-items: center; gap: 8px;">
+            <div class="branch-popover-header">
+              <span>Worktree 分支</span>
+              <span v-if="currentBranch" style="font-size: 11px; color: var(--aw-text-tertiary); font-weight: 500;">当前：{{ currentBranch }}</span>
+            </div>
+            <div class="branch-popover-controls">
               <el-select
-v-model="selectedBranch" filterable allow-create default-first-option
-                         placeholder="选择或输入分支名" style="flex: 1;" clearable
-                         :teleported="false" @clear="clearBranch">
+                v-model="selectedBranch"
+                filterable
+                allow-create
+                default-first-option
+                placeholder="选择或输入分支名"
+                style="flex: 1;"
+                clearable
+                :teleported="false"
+                @clear="clearBranch"
+              >
                 <el-option v-for="b in branchOptions" :key="b" :label="b" :value="b"></el-option>
               </el-select>
               <el-button
-type="primary" size="default" :loading="switchingBranch"
-                         :disabled="!selectedBranch || !currentPath" @click="switchBranch">
+                type="primary"
+                size="default"
+                :loading="switchingBranch"
+                :disabled="!selectedBranch || !currentPath"
+                @click="switchBranch"
+              >
                 切换
               </el-button>
               <el-button
-size="default" :loading="updatingBranch"
-                         :disabled="!currentBranch" @click="updateBranch">
+                size="default"
+                :loading="updatingBranch"
+                :disabled="!currentBranch"
+                @click="updateBranch"
+              >
                 更新
               </el-button>
             </div>
-            <div v-if="savedBranches.length > 0" style="margin-top: 8px;">
+            <div v-if="savedBranches.length > 0" class="branch-popover-saved">
               <el-tag
-v-for="b in savedBranches" :key="b" closable size="small"
-                      :type="b === currentBranch ? 'success' : 'info'"
-                      :effect="b === selectedBranch ? 'dark' : 'light'"
-                      :disabled="removingBranch === b"
-                      :style="{ margin: '2px', cursor: 'pointer', outline: b === selectedBranch ? '2px solid #409eff' : 'none' }"
-                      @close="removeSavedBranch(b)"
-                      @click="selectedBranch = b">
+                v-for="b in savedBranches"
+                :key="b"
+                closable
+                size="small"
+                :type="b === currentBranch ? 'success' : 'info'"
+                :effect="b === selectedBranch ? 'dark' : 'light'"
+                :disabled="removingBranch === b"
+                :style="{ cursor: 'pointer', outline: b === selectedBranch ? '2px solid var(--aw-accent)' : 'none' }"
+                @close="removeSavedBranch(b)"
+                @click="selectedBranch = b"
+              >
                 <template v-if="removingBranch === b">
                   <el-icon class="is-loading" style="margin-right: 4px;"><loading /></el-icon>
                 </template>
                 {{ b }}
               </el-tag>
             </div>
-            <div v-if="switchResult && switchResult.filter(r => r.created).length > 0" style="margin-top: 8px; font-size: 12px; color: #909399; max-height: 260px; overflow-y: auto;">
-              <div v-for="r in switchResult.filter(r => r.created)" :key="r.name">
-                <el-icon style="color: #67c23a;"><circle-check-filled /></el-icon>
-                {{ r.name }}
-                <span v-if="r.actualBranch && r.actualBranch !== selectedBranch" style="color: #e6a23c;">(master)</span>
+            <div v-if="switchResult && switchResult.filter(r => r.created).length > 0" class="branch-popover-results">
+              <div v-for="r in switchResult.filter(r => r.created)" :key="r.name" class="branch-result-row">
+                <el-icon style="color: var(--aw-success);"><circle-check-filled /></el-icon>
+                <span>{{ r.name }}</span>
+                <span v-if="r.actualBranch && r.actualBranch !== selectedBranch" style="color: var(--aw-warning);">(master)</span>
               </div>
             </div>
-            <div v-if="updateResult && updateResult.length > 0" style="margin-top: 8px; font-size: 12px; color: #909399; max-height: 260px; overflow-y: auto;">
-              <div v-for="r in updateResult" :key="'upd-' + r.name">
-                <el-icon v-if="r.updated" style="color: #67c23a;"><circle-check-filled /></el-icon>
-                <el-icon v-else-if="r.skipped" style="color: #909399;"><circle-check-filled /></el-icon>
-                <el-icon v-else style="color: #f56c6c;"><circle-close-filled /></el-icon>
-                {{ r.name }}
-                <span :style="{ color: r.updated ? '#67c23a' : (r.skipped ? '#909399' : '#f56c6c') }">
+            <div v-if="updateResult && updateResult.length > 0" class="branch-popover-results">
+              <div v-for="r in updateResult" :key="'upd-' + r.name" class="branch-result-row">
+                <el-icon v-if="r.updated" style="color: var(--aw-success);"><circle-check-filled /></el-icon>
+                <el-icon v-else-if="r.skipped" style="color: var(--aw-text-muted);"><circle-check-filled /></el-icon>
+                <el-icon v-else style="color: var(--aw-danger);"><circle-close-filled /></el-icon>
+                <span>{{ r.name }}</span>
+                <span :style="{ color: r.updated ? 'var(--aw-success)' : (r.skipped ? 'var(--aw-text-tertiary)' : 'var(--aw-danger)') }">
                   {{ r.reason }}
                 </span>
               </div>
             </div>
           </el-popover>
+        </div>
 
-        <!-- 右侧弹性空间 -->
-        <span style="flex: 1;"></span>
-
-        <!-- ⑤ 使用说明 -->
-        <el-popover trigger="click" :width="460" placement="bottom-end">
-          <template #reference>
-            <el-button style="flex-shrink: 0;" plain>
-              <el-icon><question-filled /></el-icon>
-              <span class="hidden-mobile">使用说明</span>
-            </el-button>
-          </template>
-          <div style="font-size: 13px; line-height: 1.7; max-height: 70vh; overflow-y: auto;">
-            <div style="font-weight: 600; color: #303133; margin-bottom: 6px;">快速开始</div>
-            <ol style="padding-left: 20px; margin: 0 0 10px;">
-              <li>（可选）点击顶部<b>工作目录</b>，选择项目根路径</li>
-              <li>（可选）点击 🌿 <b>分支标签</b> 切换或更新 worktree</li>
-              <li>在底部输入框提问，<el-tag size="small" effect="plain">Enter</el-tag> 发送，<el-tag size="small" effect="plain">Ctrl+Enter</el-tag> 换行</li>
-            </ol>
-            <div style="font-weight: 600; color: #303133; margin-bottom: 6px;">输入技巧</div>
-            <ul style="padding-left: 20px; margin: 0 0 10px;">
-              <li>输入 <code>/</code> 触发命令补全，<el-tag size="small" effect="plain">↑↓</el-tag> 选择，<el-tag size="small" effect="plain">Tab</el-tag> 确认</li>
-              <li><b>图片</b>：点击「图片」按钮上传，或直接 <el-tag size="small" effect="plain">Ctrl+V</el-tag> 粘贴截图，路径自动追加进消息</li>
-              <li><b>附件</b>：点击「附件」按钮上传文本类文件，以 <code>[附件清单]</code> 形式追加进消息供 AI 用 <code>Read</code> 工具读取分析</li>
-              <li><b>清除上下文</b>：开启新一轮对话但保留会话</li>
-              <li><b>停止</b>：中断当前 AI 回答</li>
-            </ul>
-            <div style="font-weight: 600; color: #303133; margin-bottom: 6px;">侧边栏 / 历史</div>
-            <ul style="padding-left: 20px; margin: 0 0 10px;">
-              <li>历史列表展示<b>所有用户</b>的对话，可查看 / 继续他人的会话</li>
-              <li>点击历史项 <b>查看</b>；点击 ▶ <b>继续对话</b>；🗑 <b>删除</b>（仅能删除自己创建的对话，他人会话不显示删除按钮）</li>
-            </ul>
-            <div style="font-weight: 600; color: #303133; margin-bottom: 6px;">分享 / 协作</div>
-            <ul style="padding-left: 20px; margin: 0 0 10px;">
-              <li>会话头条或历史详情抽屉的 <b>分享</b> 按钮可生成只读公开链接，他人<b>免登录</b>即可查看，但不能续聊或启动 Agent</li>
-            </ul>
-            <div style="font-weight: 600; color: #303133; margin-bottom: 6px;">其他</div>
-            <ul style="padding-left: 20px; margin: 0;">
-              <li><b>工作空间弹窗</b>支持 上传 / 下载 / 删除 文件</li>
-            </ul>
-          </div>
-        </el-popover>
-
-        <!-- ⑤-b 建议/反馈 (已移除) -->
-
-        <!-- ⑥~⑨ 顶栏工具按钮组: 靠右成组, 窄屏自动收起文字只留图标, 避免挤掉按钮 -->
+        <!-- 顶栏右侧工具按钮组 -->
         <div class="topbar-actions">
-        <!-- 召回历史已迁移至管理后台「召回历史」页(/admin/refinery.html);此处只保留聊天内的召回开关 -->
+          <!-- 主题切换 -->
+          <el-tooltip :content="isDark ? '切换为浅色模式' : '切换为深色模式'" placement="bottom">
+            <button
+              type="button"
+              class="theme-toggle-btn"
+              :aria-label="isDark ? '切换为浅色模式' : '切换为深色模式'"
+              @click="toggleTheme"
+            >
+              <el-icon size="16">
+                <sunny v-if="isDark" />
+                <moon v-else />
+              </el-icon>
+            </button>
+          </el-tooltip>
 
-        <!-- 本地开发 Workbench -->
-        <el-button style="flex-shrink: 0;" plain @click="goToWorkbench">
-          <el-icon><briefcase /></el-icon>
-          <span class="hidden-mobile">Workbench</span>
-        </el-button>
+          <!-- 使用说明 -->
+          <el-popover trigger="click" :width="440" placement="bottom-end">
+            <template #reference>
+              <el-button class="topbar-action-btn" aria-label="使用说明">
+                <el-icon><question-filled /></el-icon>
+                <span class="hidden-mobile">使用说明</span>
+              </el-button>
+            </template>
+            <div class="help-guide">
+              <div class="help-guide-section">
+                <div class="help-guide-title">快速开始</div>
+                <ol>
+                  <li>点击顶部<b>工作目录</b>，选择项目根路径</li>
+                  <li>（可选）点击<b>分支标签</b>切换或更新 worktree</li>
+                  <li>在底部提问，<span class="aw-kbd">Enter</span> 发送，<span class="aw-kbd">Ctrl+Enter</span> 换行</li>
+                </ol>
+              </div>
+              <div class="help-guide-section">
+                <div class="help-guide-title">输入技巧</div>
+                <ul>
+                  <li>输入 <span class="aw-kbd">/</span> 呼出命令补全，<span class="aw-kbd">↑↓</span> 选择，<span class="aw-kbd">Tab</span> 填充</li>
+                  <li>输入 <span class="aw-kbd">@</span> 指定已发布的子 Agent 协同执行</li>
+                  <li>支持点击上传或直接 <span class="aw-kbd">Ctrl+V</span> 粘贴截图；文本附件以路径清单供 AI 读取</li>
+                  <li>点击消息左侧回退按钮可从该节点重开并回填内容</li>
+                </ul>
+              </div>
+              <div class="help-guide-section">
+                <div class="help-guide-title">历史与协作</div>
+                <ul>
+                  <li>点击历史条目<b>直接打开续聊</b>；悬停可预览抽屉或删除本人会话</li>
+                  <li>会话头条的<b>分享</b>可生成只读公开链接，免登录查看</li>
+                </ul>
+              </div>
+            </div>
+          </el-popover>
 
-        <!-- ⑧ 定时任务按钮 -->
-        <el-button v-if="canUseScheduledTask" style="flex-shrink: 0;" @click="taskManagerVisible = true">
-          <el-icon><timer /></el-icon>
-          <span class="hidden-mobile">定时任务</span>
-          <el-badge v-if="taskList.length" :value="taskList.length" :offset="[6, -2]" />
-        </el-button>
+          <!-- 定时任务 -->
+          <el-button
+            v-if="canUseScheduledTask"
+            class="topbar-action-btn"
+            aria-label="定时任务"
+            @click="taskManagerVisible = true"
+          >
+            <el-icon><timer /></el-icon>
+            <span class="hidden-mobile">定时任务</span>
+            <el-badge v-if="taskList.length" :value="taskList.length" :max="99" />
+          </el-button>
 
-        <!-- ⑧b 管理后台按钮（仅管理员可见） -->
-        <el-button v-if="isAdmin" style="flex-shrink: 0;" plain @click="goToAdmin">
-          <el-icon><monitor /></el-icon>
-          <span class="hidden-mobile">管理后台</span>
-        </el-button>
+          <!-- 管理后台（仅管理员可见） -->
+          <el-button
+            v-if="isAdmin"
+            class="topbar-action-btn"
+            aria-label="管理后台"
+            @click="goToAdmin"
+          >
+            <el-icon><monitor /></el-icon>
+            <span class="hidden-mobile">管理后台</span>
+          </el-button>
 
-        <!-- ⑨ 登出按钮（仅在开启鉴权时显示） -->
-        <el-button v-if="authEnabled" style="flex-shrink: 0;" plain @click="doLogout">
-          <el-icon><switch-button /></el-icon>
-          <span class="hidden-mobile">登出</span>
-        </el-button>
+          <!-- 当前用户菜单（含 Git 设置入口） -->
+          <el-dropdown trigger="click" placement="bottom-end" @command="onUserMenuCommand">
+            <span class="user-menu-trigger" :title="username || '当前用户'">
+              <span class="user-avatar">{{ userInitial }}</span>
+              <span class="user-menu-name hidden-mobile">{{ username || '用户' }}</span>
+              <el-icon size="12"><arrow-down /></el-icon>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="git-settings">
+                  <el-icon><setting /></el-icon>
+                  Git 身份与凭证设置
+                </el-dropdown-item>
+                <el-dropdown-item v-if="isAdmin" command="admin">
+                  <el-icon><monitor /></el-icon>
+                  进入管理后台
+                </el-dropdown-item>
+                <el-dropdown-item command="theme">
+                  <el-icon>
+                    <sunny v-if="isDark" />
+                    <moon v-else />
+                  </el-icon>
+                  {{ isDark ? '切换为浅色模式' : '切换为深色模式' }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+
+          <!-- 登出按钮（保持独立可见以兼容 auth-home E2E） -->
+          <el-button
+            v-if="authEnabled"
+            class="topbar-action-btn"
+            aria-label="登出"
+            @click="doLogout"
+          >
+            <el-icon><switch-button /></el-icon>
+            <span class="hidden-mobile">登出</span>
+          </el-button>
         </div>
       </div>
     </el-header>
 
     <el-container style="flex: 1; overflow: hidden;">
-      <!-- ========== 侧边栏 - 桌面端 ========== -->
-      <el-aside v-if="!isMobile" width="280px">
-        <!-- 新对话按钮 -->
+      <!-- ========== 侧边栏 - 桌面端（支持折叠） ========== -->
+      <el-aside
+        v-if="!isMobile"
+        width="272px"
+        :class="['workspace-aside', { 'is-collapsed': sidebarCollapsed }]"
+      >
         <div class="sidebar-header">
-          <el-button type="primary" :loading="starting" :disabled="!currentPath || selectableAgentOptions.length === 0" style="width: 100%;" @click="newConversation">
+          <el-button
+            type="primary"
+            class="sidebar-new-btn"
+            :loading="starting"
+            :disabled="!currentPath || selectableAgentOptions.length === 0"
+            @click="newConversation"
+          >
             <el-icon><plus /></el-icon>
             <span>新对话</span>
           </el-button>
-        </div>
-
-        <!-- 历史对话列表（按日期分组，占满剩余空间） -->
-        <div class="history-list" @scroll="onHistoryScroll">
-          <div v-for="(group, gi) in groupedHistory" :key="group.label">
-            <div class="history-group-title" style="display: flex; align-items: center; justify-content: space-between;">
-              <span>{{ group.label }}</span>
-              <el-button v-if="gi === 0" size="small" text :loading="historyLoading" title="刷新列表" style="padding: 0; height: auto; min-height: 0;" @click="loadHistory(true)">
+          <div class="sidebar-search-row">
+            <el-input
+              v-model="historySearch"
+              size="small"
+              clearable
+              placeholder="搜索历史对话..."
+            >
+              <template #prefix>
+                <el-icon><search /></el-icon>
+              </template>
+            </el-input>
+            <el-tooltip content="刷新列表" placement="bottom">
+              <el-button size="small" text :loading="historyLoading" aria-label="刷新列表" @click="loadHistory(true)">
                 <el-icon><refresh /></el-icon>
               </el-button>
+            </el-tooltip>
+          </div>
+        </div>
+
+        <!-- 历史对话列表（点击条目直接续聊，悬停支持抽屉预览/继续/删除） -->
+        <div class="history-list" @scroll="onHistoryScroll">
+          <div v-for="group in filteredGroupedHistory" :key="group.label">
+            <div class="history-group-title">
+              <span>{{ group.label }}</span>
             </div>
-            <div v-for="h in group.items" :key="h.sessionId" class="history-item" style="display: flex; align-items: center;">
-              <div style="flex: 1; min-width: 0;" @click="viewHistory(h.sessionId)">
+            <div
+              v-for="h in group.items"
+              :key="h.sessionId"
+              :class="['history-item', { 'is-active': h.sessionId === activeSessionId }]"
+              @click="resumeHistory(h)"
+            >
+              <div class="history-item-body">
                 <div class="history-title">
-                  {{ h.title || '新对话' }}
+                  <span class="history-title-text" :title="h.title || '新对话'">{{ h.title || '新对话' }}</span>
                   <el-tag v-if="h.modeDisplayName" size="small" effect="plain">{{ h.modeDisplayName }}</el-tag>
                   <el-tag v-if="h.running" size="small" type="warning" effect="plain">运行中</el-tag>
                 </div>
                 <div class="history-meta">
                   <span v-if="h.agentType" :class="'agent-tag agent-tag-' + h.agentType.toLowerCase()">{{ historyAgentLabel(h) }}</span>
-                  {{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}
+                  <span>{{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}</span>
                 </div>
               </div>
-              <el-button size="small" text type="primary" style="flex-shrink: 0; margin-left: 4px;" title="继续对话" @click.stop="resumeHistory(h)">
-                <el-icon><video-play /></el-icon>
-              </el-button>
-              <el-button v-if="canDelete(h)" size="small" text type="danger" style="flex-shrink: 0; margin-left: 4px;" @click.stop="deleteHistory(h.sessionId)">
-                <el-icon><delete /></el-icon>
-              </el-button>
+              <div class="history-item-actions">
+                <el-button size="small" text title="抽屉预览" @click.stop="viewHistory(h.sessionId)">
+                  <el-icon><view /></el-icon>
+                </el-button>
+                <el-button size="small" text type="primary" title="继续对话" @click.stop="resumeHistory(h)">
+                  <el-icon><video-play /></el-icon>
+                </el-button>
+                <el-button v-if="canDelete(h)" size="small" text type="danger" title="删除会话" @click.stop="deleteHistory(h.sessionId)">
+                  <el-icon><delete /></el-icon>
+                </el-button>
+              </div>
             </div>
           </div>
-          <div v-if="historyLoading" style="text-align: center; padding: 8px; color: #909399; font-size: 12px;">加载中...</div>
-          <div v-else-if="!historyHasMore && historyList.length > 0" style="text-align: center; padding: 8px; color: #c0c4cc; font-size: 12px;">没有更多了</div>
-          <el-empty v-if="historyList.length === 0 && !historyLoading" description="暂无历史记录" :image-size="40"></el-empty>
+          <div v-if="historyLoading" class="history-footer-hint">加载中...</div>
+          <div v-else-if="!historyHasMore && historyList.length > 0 && !historySearch.trim()" class="history-footer-hint">没有更多了</div>
+          <div v-if="historySearch.trim() && filteredGroupedHistory.length === 0 && !historyLoading" class="history-search-empty">
+            <span>未找到匹配的对话</span>
+            <el-button size="small" text type="primary" @click="historySearch = ''">清除筛选</el-button>
+          </div>
+          <el-empty v-else-if="historyList.length === 0 && !historyLoading" description="暂无历史记录" :image-size="48"></el-empty>
         </div>
       </el-aside>
 
       <!-- ========== 侧边栏 - 移动端抽屉 ========== -->
-      <el-drawer v-if="isMobile" v-model="sidebarVisible" direction="ltr" size="280px" :show-close="false" :with-header="false">
-        <div style="display: flex; flex-direction: column; height: 100%;">
+      <el-drawer v-if="isMobile" v-model="sidebarVisible" direction="ltr" size="284px" :show-close="false" :with-header="false">
+        <div style="display: flex; flex-direction: column; height: 100%; background: var(--aw-bg-sidebar);">
           <!-- Agent 切换（移动端放侧边栏） -->
-          <div style="padding: 12px 16px; border-bottom: 1px solid #f0f0f0;">
-            <div style="font-size: 12px; color: #909399; margin-bottom: 8px;">Agent {{ activeSessionId ? '（会话进行中）' : '' }}</div>
-            <el-radio-group v-model="agentType" size="small" :disabled="!!activeSessionId" :class="{ 'locked-radio-group': !!activeSessionId }" @change="onAgentTypeChange">
+          <div style="padding: 12px 12px 10px; border-bottom: 1px solid var(--aw-border-subtle);">
+            <div style="font-size: 11.5px; color: var(--aw-text-tertiary); margin-bottom: 8px;">Agent {{ activeSessionId ? '（会话进行中）' : '' }}</div>
+            <el-radio-group
+              v-model="agentType"
+              size="small"
+              :disabled="!!activeSessionId"
+              :class="['agent-segment-group', { 'locked-radio-group': !!activeSessionId }]"
+              @change="onAgentTypeChange"
+            >
               <el-radio-button
                 v-for="agent in displayedAgentOptions"
                 :key="agent.type"
                 :value="agent.type"
-                :disabled="agent.disabled">
-                <span :style="{ fontWeight: 700, fontSize: '12px' }">{{ agent.label }}</span>
+                :disabled="agent.disabled"
+              >
+                <span>{{ agent.label }}</span>
               </el-radio-button>
             </el-radio-group>
           </div>
-          <!-- 新对话按钮 -->
           <div class="sidebar-header">
-            <el-button type="primary" :loading="starting" :disabled="!currentPath || selectableAgentOptions.length === 0" style="width: 100%;" @click="newConversation(); sidebarVisible = false;">
+            <el-button
+              type="primary"
+              class="sidebar-new-btn"
+              :loading="starting"
+              :disabled="!currentPath || selectableAgentOptions.length === 0"
+              @click="newConversation(); sidebarVisible = false;"
+            >
               <el-icon><plus /></el-icon>
               <span>新对话</span>
             </el-button>
+            <div class="sidebar-search-row">
+              <el-input
+                v-model="historySearch"
+                size="small"
+                clearable
+                placeholder="搜索历史对话..."
+              >
+                <template #prefix>
+                  <el-icon><search /></el-icon>
+                </template>
+              </el-input>
+              <el-button size="small" text :loading="historyLoading" aria-label="刷新列表" @click="loadHistory(true)">
+                <el-icon><refresh /></el-icon>
+              </el-button>
+            </div>
           </div>
-          <!-- 历史列表 -->
-          <div class="history-list" style="flex: 1; min-height: 0; overflow-y: auto;" @scroll="onHistoryScroll">
-            <div v-for="(group, gi) in groupedHistory" :key="group.label">
-              <div class="history-group-title" style="display: flex; align-items: center; justify-content: space-between;">
+          <div class="history-list" @scroll="onHistoryScroll">
+            <div v-for="group in filteredGroupedHistory" :key="group.label">
+              <div class="history-group-title">
                 <span>{{ group.label }}</span>
-                <el-button v-if="gi === 0" size="small" text :loading="historyLoading" title="刷新列表" style="padding: 0; height: auto; min-height: 0;" @click="loadHistory(true)">
-                  <el-icon><refresh /></el-icon>
-                </el-button>
               </div>
-              <div v-for="h in group.items" :key="h.sessionId" class="history-item" style="display: flex; align-items: center;">
-                <div style="flex: 1; min-width: 0;" @click="viewHistory(h.sessionId); sidebarVisible = false;">
+              <div
+                v-for="h in group.items"
+                :key="h.sessionId"
+                :class="['history-item', { 'is-active': h.sessionId === activeSessionId }]"
+                @click="resumeHistory(h); sidebarVisible = false;"
+              >
+                <div class="history-item-body">
                   <div class="history-title">
-                    {{ h.title || '新对话' }}
+                    <span class="history-title-text">{{ h.title || '新对话' }}</span>
                     <el-tag v-if="h.modeDisplayName" size="small" effect="plain">{{ h.modeDisplayName }}</el-tag>
                     <el-tag v-if="h.running" size="small" type="warning" effect="plain">运行中</el-tag>
                   </div>
                   <div class="history-meta">
                     <span v-if="h.agentType" :class="'agent-tag agent-tag-' + h.agentType.toLowerCase()">{{ historyAgentLabel(h) }}</span>
-                    {{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}
+                    <span>{{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}</span>
                   </div>
                 </div>
-                <el-button size="small" text type="primary" style="flex-shrink: 0; margin-left: 4px;" title="继续对话" @click.stop="resumeHistory(h); sidebarVisible = false;">
-                  <el-icon><video-play /></el-icon>
-                </el-button>
-                <el-button v-if="canDelete(h)" size="small" text type="danger" style="flex-shrink: 0; margin-left: 4px;" @click.stop="deleteHistory(h.sessionId)">
-                  <el-icon><delete /></el-icon>
-                </el-button>
+                <div class="history-item-actions">
+                  <el-button size="small" text title="抽屉预览" @click.stop="viewHistory(h.sessionId); sidebarVisible = false;">
+                    <el-icon><view /></el-icon>
+                  </el-button>
+                  <el-button size="small" text type="primary" title="继续对话" @click.stop="resumeHistory(h); sidebarVisible = false;">
+                    <el-icon><video-play /></el-icon>
+                  </el-button>
+                  <el-button v-if="canDelete(h)" size="small" text type="danger" title="删除会话" @click.stop="deleteHistory(h.sessionId)">
+                    <el-icon><delete /></el-icon>
+                  </el-button>
+                </div>
               </div>
             </div>
-            <div v-if="historyLoading" style="text-align: center; padding: 8px; color: #909399; font-size: 12px;">加载中...</div>
-            <div v-else-if="!historyHasMore && historyList.length > 0" style="text-align: center; padding: 8px; color: #c0c4cc; font-size: 12px;">没有更多了</div>
-            <el-empty v-if="historyList.length === 0 && !historyLoading" description="暂无历史记录" :image-size="40"></el-empty>
+            <div v-if="historyLoading" class="history-footer-hint">加载中...</div>
+            <div v-else-if="!historyHasMore && historyList.length > 0 && !historySearch.trim()" class="history-footer-hint">没有更多了</div>
+            <div v-if="historySearch.trim() && filteredGroupedHistory.length === 0 && !historyLoading" class="history-search-empty">
+              <span>未找到匹配的对话</span>
+              <el-button size="small" text type="primary" @click="historySearch = ''">清除筛选</el-button>
+            </div>
+            <el-empty v-else-if="historyList.length === 0 && !historyLoading" description="暂无历史记录" :image-size="48"></el-empty>
           </div>
         </div>
       </el-drawer>
 
       <!-- ========== 主内容区 ========== -->
-      <el-main style="padding: 0;">
+      <el-main style="padding: 0; display: flex; flex-direction: column; min-width: 0;">
         <el-alert
           v-if="activeSessionId && !activeRuntimeAvailable"
           type="warning"
           :closable="false"
           show-icon
-          title="诊断 Agent 当前不可用；历史仍可查看、分享、评价和回退，但暂时不能继续发送。"
+          style="border-radius: 0; border-left: 0; border-right: 0;"
+          title="此会话的 Agent 当前不可用。你仍可查看、分享和评价历史记录。"
         />
-        <!-- 聊天闭环抽成 ChatPanel 组件(window.ChatPanel),主控台/admin 共享同一实现 -->
         <chat-panel
+          style="flex: 1; min-height: 0;"
           :working-dir="currentPath"
           :agent-type="agentType"
           :environment="effectiveEnvironment"
@@ -305,9 +476,12 @@ v-for="b in savedBranches" :key="b" closable size="small"
           :initial-session-id="activeSessionId"
           :initial-resume-id="activeResumeId"
           :rag-enabled="chatRagEnabled"
-          :mode-id="effectiveModeId"
+          :session-title="activeSessionTitle"
+          :agent-label="activeAgentDisplayLabel"
+          :current-branch="currentBranch"
           @session-created="onSessionCreated"
-          @refresh-history="onRefreshHistory"></chat-panel>
+          @refresh-history="onRefreshHistory"
+        ></chat-panel>
       </el-main>
     </el-container>
 
@@ -331,39 +505,51 @@ v-model="workspaceDialogVisible" title="工作空间" :width="previewVisible ? (
       </el-form>
 
       <!-- 文件/目录列表 -->
-      <el-scrollbar v-if="!previewVisible" height="280px">
-        <div
-v-for="item in folderList" :key="item.path" class="fs-item"
-             data-test="fs-row" :data-name="item.name || item.path"
-             @click="item.dir ? loadList(item.path) : null">
-          <el-icon v-if="item.dir"><folder /></el-icon>
-          <el-icon v-else><document /></el-icon>
-          <span class="fs-name">{{ item.name || item.path }}</span>
-          <span v-if="!item.dir" style="color:#909399;font-size:12px;margin-right:8px;">{{ formatSize(item.size) }}</span>
-          <span v-if="!item.dir && item.name !== '..'" class="fs-actions">
-            <el-dropdown trigger="click" @command="handleFileCommand($event, item)" @click.stop>
-              <el-icon style="cursor:pointer; font-size: 16px; color: #909399;" @click.stop><more-filled /></el-icon>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item v-if="isMarkdown(item.name)" command="preview">预览</el-dropdown-item>
-                  <el-dropdown-item command="download">下载</el-dropdown-item>
-                  <el-dropdown-item command="delete" style="color:#f56c6c;">删除</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </span>
-        </div>
-        <el-empty v-if="folderList.length === 0" description="空目录" :image-size="60"></el-empty>
-      </el-scrollbar>
+      <div v-if="!previewVisible" class="fs-list-panel">
+        <el-scrollbar height="280px">
+          <div
+            v-for="item in folderList"
+            :key="item.path"
+            class="fs-item"
+            data-test="fs-row"
+            :data-name="item.name || item.path"
+            @click="item.dir ? loadList(item.path) : null"
+          >
+            <el-icon v-if="item.dir" style="color: var(--aw-warning);"><folder /></el-icon>
+            <el-icon v-else style="color: var(--aw-text-tertiary);"><document /></el-icon>
+            <span class="fs-name">{{ item.name || item.path }}</span>
+            <span v-if="!item.dir" class="fs-size">{{ formatSize(item.size) }}</span>
+            <span v-if="!item.dir && item.name !== '..'" class="fs-actions">
+              <el-dropdown trigger="click" @command="handleFileCommand($event, item)" @click.stop>
+                <el-icon style="cursor: pointer; font-size: 16px; color: var(--aw-text-tertiary);" @click.stop><more-filled /></el-icon>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item v-if="isMarkdown(item.name)" command="preview">预览</el-dropdown-item>
+                    <el-dropdown-item command="download">下载</el-dropdown-item>
+                    <el-dropdown-item command="delete" style="color: var(--aw-danger);">删除</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </span>
+          </div>
+          <el-empty v-if="folderList.length === 0" description="空目录" :image-size="60"></el-empty>
+        </el-scrollbar>
+      </div>
 
-      <!-- md 文件预览视图:复用 text-segment 排版 + renderMarkdown 渲染 -->
+      <!-- md 文件预览视图 -->
       <div v-if="previewVisible" data-test="md-preview">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px;">
-          <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ previewTitle }}</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px;">
+          <span style="font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ previewTitle }}</span>
           <el-button size="small" @click="closePreview">返回</el-button>
         </div>
         <el-scrollbar height="380px">
-          <div v-loading="previewLoading" class="md-preview-body md-body" v-html="previewHtml"></div>
+          <div
+            v-loading="previewLoading"
+            class="md-preview-body md-body"
+            @click="handleMarkdownAction"
+            @keydown="handleMarkdownAction"
+            v-html="previewHtml"
+          ></div>
         </el-scrollbar>
       </div>
 
@@ -403,19 +589,20 @@ v-for="item in folderList" :key="item.path" class="fs-item"
         </el-button>
       </div>
       <el-scrollbar max-height="400px">
-        <div v-for="t in taskList" :key="t.id" style="padding: 10px 0; border-bottom: 1px solid #f0f0f0;">
-          <div style="display: flex; align-items: center; justify-content: space-between;">
+        <div v-for="t in taskList" :key="t.id" class="task-row" style="border-bottom: 1px solid var(--aw-border-subtle);">
+          <div class="task-row-inner">
             <div style="flex: 1; min-width: 0;">
-              <div style="font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                {{ t.name }}
-                <el-tag size="small" :type="t.enabled ? 'success' : 'info'" style="margin-left: 6px;">{{ t.enabled ? '启用' : '停用' }}</el-tag>
+              <div class="task-row-name">
+                <span>{{ t.name }}</span>
+                <el-tag size="small" :type="t.agentType === 'ANTIGRAVITY' ? 'success' : 'warning'">{{ t.agentType || 'CODEX' }}</el-tag>
+                <el-tag size="small" :type="t.enabled ? 'success' : 'info'">{{ t.enabled ? '启用' : '停用' }}</el-tag>
               </div>
-              <div style="font-size: 11px; color: #909399; margin-top: 2px;">
+              <div class="task-row-meta">
                 {{ t.cronExpr }}
                 <span v-if="t.lastRunAt"> · 上次: {{ formatTime(t.lastRunAt) }}</span>
               </div>
             </div>
-            <div style="flex-shrink: 0; display: flex; gap: 2px;">
+            <div class="task-row-actions">
               <el-tooltip content="立即执行">
                 <el-button size="small" text type="success" @click="runTask(t.id)">
                   <el-icon><video-play /></el-icon>
@@ -473,6 +660,16 @@ v-for="item in folderList" :key="item.path" class="fs-item"
         <el-form-item label="工作目录">
           <el-input v-model="taskForm.workingDir" placeholder="工作目录路径"></el-input>
         </el-form-item>
+        <el-form-item label="执行 Agent">
+          <el-radio-group v-model="taskForm.agentType" size="small" data-test="task-agent-select">
+            <el-radio-button
+              v-for="agent in scheduledTaskAgentOptions"
+              :key="agent.type"
+              :value="agent.type">
+              {{ agent.displayName }}
+            </el-radio-button>
+          </el-radio-group>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="taskDialogVisible = false">取消</el-button>
@@ -483,9 +680,13 @@ v-for="item in folderList" :key="item.path" class="fs-item"
     <!-- 历史消息详情弹窗 -->
     <el-drawer v-model="historyDrawerVisible" title="对话详情" :size="isMobile ? '100%' : '50%'" direction="rtl">
       <template #header>
-        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
-          <span style="font-size: 16px; font-weight: 600;">对话详情</span>
-          <div style="display: flex; gap: 8px; margin-right: 24px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; width: 100%; padding-right: 12px;">
+          <span style="font-size: 15px; font-weight: 600; color: var(--aw-text-primary);">对话详情</span>
+          <div style="display: flex; gap: 8px;">
+            <el-button size="small" type="primary" plain @click="resumeCurrentDrawerHistory">
+              <el-icon style="margin-right: 4px;"><video-play /></el-icon>
+              继续此对话
+            </el-button>
             <el-button size="small" @click="shareSession">
               <el-icon style="margin-right: 4px;"><share /></el-icon>
               分享
@@ -494,15 +695,21 @@ v-for="item in folderList" :key="item.path" class="fs-item"
         </div>
       </template>
       <div v-for="(msg, i) in historyMessages" :key="i" class="history-msg">
-        <div class="history-msg-role" :style="{ color: msg.role === 'user' ? '#409eff' : msg.role === 'system' ? '#909399' : '#67c23a' }">
-          {{ msg.role === 'user' ? '用户' : msg.role === 'system' ? '系统' : '助手' }}
-          <span style="font-weight: normal; color: #c0c4cc; margin-left: 8px;">{{ formatTime(msg.timestamp) }}</span>
+        <div
+          class="history-msg-role"
+          :class="msg.role === 'user' ? 'is-user' : msg.role === 'system' ? 'is-system' : 'is-assistant'"
+        >
+          <span>{{ msg.role === 'user' ? '用户' : msg.role === 'system' ? '系统' : '助手' }}</span>
+          <span class="history-msg-time">{{ formatTime(msg.timestamp) }}</span>
         </div>
         <!-- /recall 召回卡片 -->
         <div v-if="msg.recall" class="recall-card">
           <div class="recall-card-head" @click="msg.recallOpen = !msg.recallOpen">
-            <span class="recall-card-toggle" :class="{expanded: msg.recallOpen}">▶</span>
-            <span class="recall-card-title">🔍 召回了 {{ msg.recall.hits.length }} 条历史参考</span>
+            <span class="recall-card-toggle" :class="{ expanded: msg.recallOpen }">
+              <el-icon><arrow-right /></el-icon>
+            </span>
+            <el-icon class="recall-card-icon"><search /></el-icon>
+            <span class="recall-card-title">召回了 {{ msg.recall.hits.length }} 条历史参考</span>
             <span v-if="msg.recall.query" class="recall-card-query">“{{ msg.recall.query }}”</span>
           </div>
           <div v-show="msg.recallOpen" class="recall-card-body">
@@ -526,7 +733,8 @@ v-for="item in folderList" :key="item.path" class="fs-item"
               fit="cover"
               hide-on-click-modal
               preview-teleported
-              class="history-image">
+              class="history-image"
+            >
               <template #error>
                 <div class="history-image-broken">图片不可用</div>
               </template>
@@ -536,32 +744,46 @@ v-for="item in folderList" :key="item.path" class="fs-item"
         <!-- assistant with parsed segments -->
         <div v-else-if="msg.parsedSegments" class="history-msg-content">
           <template v-for="(seg, si) in msg.parsedSegments" :key="si">
-            <div v-if="seg.type === 'text'" class="text-segment-wrap">
-              <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">📋</button>
-              <div class="text-segment md-body" v-html="renderMarkdown(seg.content)"></div>
+            <div v-if="seg.type === 'text' || seg.type === 'result'" class="text-segment-wrap">
+              <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">
+                <el-icon><copy-document /></el-icon>
+                <span>复制</span>
+              </button>
+              <div
+                class="text-segment md-body"
+                @click="handleMarkdownAction"
+                @keydown="handleMarkdownAction"
+                v-html="renderMarkdown(seg.content)"
+              ></div>
             </div>
             <div v-else-if="seg.type === 'tool'" class="tool-block">
               <div class="tool-header" @click="seg._expanded = !seg._expanded">
-                <span class="tool-toggle" :class="{expanded: seg._expanded}">▶</span>
+                <span class="tool-toggle" :class="{ expanded: seg._expanded }">
+                  <el-icon><arrow-right /></el-icon>
+                </span>
                 <span class="tool-label">{{ seg.name }}</span>
               </div>
               <div v-show="seg._expanded" class="tool-content">{{ seg.content }}</div>
             </div>
             <div v-else-if="seg.type === 'tool_result'" class="tool-block">
               <div class="tool-header" @click="seg._expanded = !seg._expanded">
-                <span class="tool-toggle" :class="{expanded: seg._expanded}">▶</span>
+                <span class="tool-toggle" :class="{ expanded: seg._expanded }">
+                  <el-icon><arrow-right /></el-icon>
+                </span>
                 <span class="tool-label">Tool Result</span>
               </div>
               <div v-show="seg._expanded" class="tool-content">{{ seg.content }}</div>
             </div>
-            <div v-else-if="seg.type === 'result'" class="text-segment-wrap">
-              <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">📋</button>
-              <div class="text-segment md-body" v-html="renderMarkdown(seg.content)"></div>
-            </div>
           </template>
         </div>
         <!-- fallback for assistant without parsed segments -->
-        <div v-else class="history-msg-content" v-html="renderMarkdown(msg.content)"></div>
+        <div
+          v-else
+          class="history-msg-content md-body"
+          @click="handleMarkdownAction"
+          @keydown="handleMarkdownAction"
+          v-html="renderMarkdown(msg.content)"
+        ></div>
       </div>
       <el-empty v-if="historyMessages.length === 0" description="暂无消息" :image-size="60"></el-empty>
     </el-drawer>
@@ -578,13 +800,17 @@ import {
   IMAGE_PATH_RE
 } from './lib/formatters.js';
 import { copySegment } from './lib/clipboard.js';
+import { handleMarkdownAction } from './lib/markdown-actions.js';
 import { shareSession } from './lib/share-session.js';
+import { useTheme } from './composables/useTheme.js';
 import {
   agentLabel,
   isAgentUsable,
+  isCliAgent,
   resolveNewConversationAgent,
   selectableAgents,
   shouldApplyCatalogDefault,
+  supportsModeSwitch,
 } from './lib/agent-catalog.js';
 import { ref, computed, onMounted, watch } from 'vue';
 import { ElMessage } from 'element-plus';
@@ -609,8 +835,18 @@ export default {
     const {
       authEnabled, username, currentUserId, canUseScheduledTask, isAdmin, initAuth, doLogout
     } = useAuth();
+    const { isDark, toggleTheme } = useTheme();
     const goToAdmin = () => { window.location.href = '/admin/dashboard.html'; };
-    const goToWorkbench = () => { window.location.href = '/workbench.html'; };
+    const goToGitSettings = () => { window.location.href = '/git-settings.html'; };
+    const userInitial = computed(() => {
+      const name = (username.value || 'U').trim();
+      return name ? name.charAt(0).toUpperCase() : 'U';
+    });
+    const onUserMenuCommand = (command) => {
+      if (command === 'git-settings') goToGitSettings();
+      else if (command === 'admin') goToAdmin();
+      else if (command === 'theme') toggleTheme();
+    };
     const {
       roots, selectedRoot, workspaceCandidatePath, currentPath, folderList,
       workspaceDialogVisible, previewVisible, previewTitle, previewHtml, previewLoading,
@@ -631,7 +867,7 @@ export default {
     // localStorage 只保存新对话偏好；已绑定会话始终以服务端 session.agentType/env 为准。
     const readPreferredAgentType = () => {
       const stored = localStorage.getItem('agent_type');
-      return stored || 'CLAUDE';
+      return stored || 'CODEX';
     };
     const agentType = ref(readPreferredAgentType());
     // 当前 ChatPanel 的会话标识:由组件 session-created 回填 / 宿主点历史时设置,
@@ -684,15 +920,57 @@ export default {
       currentUserId, agentType, activeResumeId, activeSessionId, activeEnvironment,
       effectiveModeId,
     });
+    const scheduledTaskAgentOptions = computed(() => {
+      const cliOffers = selectableAgentOptions.value.filter((offer) => isCliAgent(offer.type));
+      return cliOffers.length > 0 ? cliOffers : [{ type: 'CODEX', displayName: 'Codex' }];
+    });
     const {
       taskList, taskDialogVisible, taskEditing, taskForm, taskLoading, taskManagerVisible,
       loadTasks, openTaskDialog, saveTask, deleteTask, toggleTask, runTask, setCronPreset
-    } = useScheduledTask({ currentPath });
+    } = useScheduledTask({ currentPath, defaultAgentType: agentType });
 
     // --- chat-rag 召回开关探测 (召回历史浏览已迁至管理后台 /admin/refinery.html) ---
     const chatRagEnabled = ref(false);
 
     const sidebarVisible = ref(false);
+    const sidebarCollapsed = ref(localStorage.getItem('agentweb.sidebarCollapsed') === 'true');
+    const toggleSidebar = () => {
+      sidebarCollapsed.value = !sidebarCollapsed.value;
+      try { localStorage.setItem('agentweb.sidebarCollapsed', String(sidebarCollapsed.value)); } catch (e) { /* ignore */ }
+    };
+    const historySearch = ref('');
+    const filteredGroupedHistory = computed(() => {
+      const q = historySearch.value.trim().toLowerCase();
+      if (!q) return groupedHistory.value;
+      return groupedHistory.value
+        .map((group) => ({
+          label: group.label,
+          items: group.items.filter((h) => {
+            const title = (h.title || '新对话').toLowerCase();
+            const dir = (h.workingDir || '').toLowerCase();
+            const agent = (h.agentType || '').toLowerCase();
+            return title.includes(q) || dir.includes(q) || agent.includes(q);
+          }),
+        }))
+        .filter((group) => group.items.length > 0);
+    });
+    const activeSessionTitle = computed(() => {
+      if (!activeSessionId.value) return '';
+      const matched = historyList.value.find((h) => h.sessionId === activeSessionId.value);
+      return (matched && matched.title) || '';
+    });
+    const activeAgentDisplayLabel = computed(() => {
+      if (!agentType.value) return '';
+      return agentLabel(agentCatalog.value, agentType.value, effectiveEnvironment.value, false);
+    });
+    const resumeCurrentDrawerHistory = () => {
+      const sid = currentHistorySessionId.value;
+      const found = historyList.value.find((h) => h.sessionId === sid);
+      if (found) {
+        resumeHistory(found);
+        historyDrawerVisible.value = false;
+      }
+    };
     const isMobile = ref(window.innerWidth <= 768);
 
     window.addEventListener('resize', () => {
@@ -762,6 +1040,7 @@ export default {
       activeSessionId.value = '';
       activeResumeId.value = '';
       activeEnvironment.value = '';
+      effectiveModeId.value = '';
       if (agentCatalog.value) {
         agentType.value = resolveNewConversationAgent(agentCatalog.value,
           readPreferredAgentType(), selectedEnvironment.value);
@@ -805,6 +1084,7 @@ export default {
     // 切换模式:模板项先 fork 为我的模式;有活跃会话时走单步同步切换,
     // 后端生成新会话与交接文档,宿主回填 active* 触发组件重载。
     const onModeChange = async (value) => {
+      if (!activeSessionId.value || !activeRuntimeAvailable.value || !supportsModeSwitch(agentType.value)) return;
       if (modeSwitching.value || value === effectiveModeId.value) return;
       modeSwitching.value = true;
       try {
@@ -865,6 +1145,7 @@ export default {
       activeSessionId.value = '';
       activeResumeId.value = '';
       activeEnvironment.value = '';
+      effectiveModeId.value = '';
     });
 
     watch(branchPopoverVisible, (v) => {
@@ -899,6 +1180,8 @@ export default {
       effectiveEnvironment,
       selectableAgentOptions,
       displayedAgentOptions,
+      scheduledTaskAgentOptions,
+      supportsModeSwitch,
       activeRuntimeAvailable,
       username,
       starting,
@@ -932,6 +1215,18 @@ export default {
       renderMarkdown,
       imageUrl,
       copySegment,
+      handleMarkdownAction,
+      isDark,
+      toggleTheme,
+      userInitial,
+      onUserMenuCommand,
+      sidebarCollapsed,
+      toggleSidebar,
+      historySearch,
+      filteredGroupedHistory,
+      activeSessionTitle,
+      activeAgentDisplayLabel,
+      resumeCurrentDrawerHistory,
       historyList,
       historyLoading,
       historyHasMore,
@@ -968,7 +1263,6 @@ export default {
       authEnabled,
       isAdmin,
       goToAdmin,
-      goToWorkbench,
       doLogout,
     };
   }

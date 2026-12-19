@@ -1,8 +1,11 @@
 <template>
   <div v-if="recall" class="recall-card">
     <div class="recall-card-head" @click="recall.recallOpen = !recall.recallOpen">
-      <span class="recall-card-toggle" :class="{expanded: recall.recallOpen}">▶</span>
-      <span class="recall-card-title">🔍 召回了 {{ recall.hits.length }} 条历史参考</span>
+      <span class="recall-card-toggle" :class="{ expanded: recall.recallOpen }">
+        <el-icon><arrow-right /></el-icon>
+      </span>
+      <el-icon class="recall-card-icon"><search /></el-icon>
+      <span class="recall-card-title">召回了 {{ recall.hits.length }} 条历史参考</span>
       <span v-if="recall.query" class="recall-card-query">"{{ recall.query }}"</span>
     </div>
     <div v-show="recall.recallOpen" class="recall-card-body">
@@ -16,6 +19,8 @@
 </template>
 
 <script setup lang="ts">
+import { ArrowRight, Search } from '@element-plus/icons-vue';
+
 interface RecallHit {
   title: string;
   conclusion?: string;

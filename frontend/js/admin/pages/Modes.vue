@@ -14,7 +14,7 @@
             type="info"
             :closable="false"
             show-icon
-            title="模式 = 一组可绑定会话的能力配置（命令 / Skills / MCP / 默认提示词 / 权限），仅 Claude 会话支持；管理员可维护所有用户的模式。"
+            title="模式配置包含命令、Skills、MCP、默认提示词与权限。历史会话保留绑定时的快照。"
             style="margin-bottom: 16px" />
 
           <el-table v-loading="loading" :data="modes" empty-text="还没有任何模式">
@@ -137,17 +137,12 @@
           <el-form-item label="描述">
             <el-input v-model="form.description" type="textarea" :rows="2" maxlength="2000" />
           </el-form-item>
-          <el-form-item label="默认提示词">
+          <el-form-item v-if="form.defaultPrompt" label="历史默认提示词">
             <el-input
-              v-model="form.defaultPrompt" type="textarea" :rows="4" maxlength="16384"
-              placeholder="角色定义、约束、输出要求；经 --append-system-prompt 下发" />
+              :model-value="form.defaultPrompt" type="textarea" :rows="4" readonly />
           </el-form-item>
-          <el-form-item label="权限模式">
-            <el-select v-model="form.permissionMode" clearable style="width: 220px">
-              <el-option
-                v-for="option in permissionOptions" :key="option"
-                :label="option" :value="option" />
-            </el-select>
+          <el-form-item v-if="form.permissionMode" label="历史权限模式">
+            <el-input :model-value="form.permissionMode" readonly style="width: 220px" />
           </el-form-item>
           <el-form-item label="模型覆盖">
             <el-input v-model="form.model" placeholder="留空用运行时默认" maxlength="128"
@@ -216,7 +211,6 @@ const loading = ref(false);
 const dialogVisible = ref(false);
 const saving = ref(false);
 const editingId = ref('');
-const permissionOptions = ['acceptEdits', 'auto', 'bypassPermissions', 'manual', 'dontAsk', 'plan'];
 const emptyForm = () => ({
   identifier: '', displayName: '', description: '', defaultPrompt: '',
   permissionMode: '', model: '', effort: '',
@@ -371,7 +365,7 @@ const forkTemplate = async (template) => {
 <style scoped>
 .section-title {
   margin: 20px 0 12px;
-  color: #303133;
+  color: var(--aw-text-primary);
 }
 .card-grid {
   display: grid;
@@ -380,11 +374,12 @@ const forkTemplate = async (template) => {
 }
 .card-title {
   font-weight: 600;
+  color: var(--aw-text-primary);
   margin-bottom: 6px;
 }
 .card-desc {
   font-size: 13px;
-  color: #606266;
+  color: var(--aw-text-secondary);
   min-height: 36px;
   margin-bottom: 8px;
   overflow: hidden;
@@ -394,7 +389,7 @@ const forkTemplate = async (template) => {
 }
 .card-meta {
   font-size: 12px;
-  color: #909399;
+  color: var(--aw-text-tertiary);
   margin-bottom: 10px;
 }
 .card-actions {
@@ -404,6 +399,6 @@ const forkTemplate = async (template) => {
 .hash-text {
   word-break: break-all;
   font-size: 12px;
-  color: #909399;
+  color: var(--aw-text-tertiary);
 }
 </style>

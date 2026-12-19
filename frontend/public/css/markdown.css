@@ -1,34 +1,211 @@
 /*
  * 共享 Markdown 渲染样式；各页面容器加 .md-body 即复用，
- * 上下文特有覆盖留在各自 CSS。
+ * 含深色终端代码块容器、语言标头与委托复制按钮。
  */
-.md-body p { margin: 0.4em 0; }
-.md-body p:empty { display: none; }
+.md-body {
+  color: var(--aw-text-primary);
+  font-size: 14.5px;
+  line-height: 1.75;
+  word-wrap: break-word;
+}
+.md-body > :first-child {
+  margin-top: 0;
+}
+.md-body > :last-child {
+  margin-bottom: 0;
+}
+.md-body p {
+  margin: 0.55em 0;
+}
+.md-body p:empty {
+  display: none;
+}
+
+.md-body h1,
+.md-body h2,
+.md-body h3,
+.md-body h4 {
+  margin: 1.15em 0 0.45em;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--aw-text-primary);
+}
+.md-body h1 {
+  font-size: 1.3em;
+  padding-bottom: 0.28em;
+  border-bottom: 1px solid var(--aw-border-subtle);
+}
+.md-body h2 {
+  font-size: 1.15em;
+}
+.md-body h3 {
+  font-size: 1.03em;
+}
+.md-body h4 {
+  font-size: 0.96em;
+  color: var(--aw-text-secondary);
+}
+
+.md-body ul,
+.md-body ol {
+  padding-left: 1.5em;
+  margin: 0.5em 0;
+}
+.md-body li {
+  margin: 0.25em 0;
+}
+.md-body li > p {
+  margin: 0.25em 0;
+}
+.md-body strong {
+  font-weight: 600;
+  color: var(--aw-text-primary);
+}
+
+.md-body a {
+  color: var(--aw-accent);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.15s var(--aw-ease), color 0.15s var(--aw-ease);
+}
+.md-body a:hover {
+  color: var(--aw-accent-hover);
+  border-bottom-color: currentColor;
+}
+
+.md-body blockquote {
+  margin: 0.7em 0;
+  padding: 6px 14px;
+  border-left: 3px solid var(--aw-border-strong);
+  background: var(--aw-bg-subtle);
+  border-radius: 0 var(--aw-radius-xs) var(--aw-radius-xs) 0;
+  color: var(--aw-text-secondary);
+}
+.md-body blockquote p {
+  margin: 0.25em 0;
+}
+
+.md-body hr {
+  margin: 1.2em 0;
+  border: 0;
+  border-top: 1px solid var(--aw-border-subtle);
+}
+
 .md-body code {
-  background: #f0f2f5;
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-family: 'Consolas', 'Monaco', monospace;
-  font-size: 12px;
+  background: var(--aw-bg-inline-code);
+  color: var(--aw-text-primary);
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-family: var(--aw-font-mono);
+  font-size: 0.86em;
+}
+
+/* ===== 深色终端代码块容器 ===== */
+.md-body .md-code-block {
+  margin: 0.85em 0;
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-bg-code);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  box-shadow: var(--aw-shadow-xs);
+}
+.md-body .md-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--aw-bg-code-header);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-family: var(--aw-font-mono);
+  font-size: 11px;
+  color: #9ba3b4;
+  user-select: none;
+}
+.md-body .md-code-lang {
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+  font-weight: 500;
+}
+.md-body .md-code-copy {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-family: var(--aw-font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  color: #c5cbd8;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: background-color 0.15s var(--aw-ease), color 0.15s var(--aw-ease);
+}
+.md-body .md-code-copy:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+.md-body .md-code-copy:focus-visible {
+  outline: 2px solid var(--aw-accent);
+  outline-offset: 1px;
+}
+.md-body .md-code-copy.is-copied {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.14);
+}
+.md-body .md-code-block pre {
+  margin: 0;
+  padding: 14px 16px;
+  background: transparent;
+  color: var(--aw-text-code);
+  border-radius: 0;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.65;
 }
 .md-body pre {
-  background: #f6f8fa;
-  color: #24292e;
-  padding: 12px;
-  border-radius: 6px;
+  margin: 0.85em 0;
+  padding: 14px 16px;
+  background: var(--aw-bg-code);
+  color: var(--aw-text-code);
+  border-radius: var(--aw-radius-md);
   overflow-x: auto;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.65;
 }
 .md-body pre code {
   background: none;
   padding: 0;
+  border-radius: 0;
   color: inherit;
+  font-size: inherit;
 }
-.md-body ul, .md-body ol { padding-left: 1.5em; margin: 0.4em 0; }
-.md-body li { margin: 0.2em 0; }
-.md-body strong { font-weight: 600; }
-.md-body h1, .md-body h2, .md-body h3 { margin: 0.5em 0 0.3em; line-height: 1.4; }
-.md-body h1 { font-size: 16px; }
-.md-body h2 { font-size: 15px; }
-.md-body h3 { font-size: 14px; }
-.md-body a { color: #409eff; }
+
+/* 表格 */
+.md-body table {
+  width: 100%;
+  margin: 0.85em 0;
+  border-collapse: collapse;
+  font-size: 13px;
+  display: block;
+  overflow-x: auto;
+}
+.md-body thead th {
+  background: var(--aw-bg-subtle);
+  color: var(--aw-text-primary);
+  font-weight: 600;
+  text-align: left;
+}
+.md-body th,
+.md-body td {
+  padding: 8px 12px;
+  border: 1px solid var(--aw-border);
+  white-space: nowrap;
+}
+.md-body tbody tr:nth-child(even) {
+  background: var(--aw-bg-subtle);
+}
+
+.md-body img {
+  max-width: 100%;
+  border-radius: var(--aw-radius-sm);
+}

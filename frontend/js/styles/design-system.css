@@ -1,0 +1,445 @@
+/*
+ * Agent Web 设计系统令牌与 Element Plus 语义主题映射
+ *
+ * 风格定位：极简克制工程工作台（参考 Linear / Claude / Vercel）
+ * - 默认浅色：暖白画布 + 纯白表面 + 暖灰侧栏 + 深炭黑主动作 + 克制靛蓝数据点缀
+ * - 深色模式：低眩光深灰暗面 + 亮白反色主动作 + 柔和靛蓝语义点缀
+ */
+
+:root {
+  /* 表面层 */
+  --aw-bg-canvas: #fafaf9;
+  --aw-bg-surface: #ffffff;
+  --aw-bg-sidebar: #f4f4f2;
+  --aw-bg-subtle: #f1f1ef;
+  --aw-bg-hover: #eaeae6;
+  --aw-bg-active: #e4e4df;
+  --aw-bg-elevated: #ffffff;
+  --aw-bg-glass: rgba(255, 255, 255, 0.86);
+  --aw-bg-code: #16181d;
+  --aw-bg-code-header: #1e2128;
+  --aw-bg-inline-code: rgba(24, 24, 27, 0.06);
+
+  /* 文字层 */
+  --aw-text-primary: #18181b;
+  --aw-text-secondary: #52525b;
+  --aw-text-tertiary: #71717a;
+  --aw-text-muted: #a1a1aa;
+  --aw-text-on-accent: #ffffff;
+  --aw-text-code: #e4e7ee;
+
+  /* 边框层 */
+  --aw-border-subtle: rgba(24, 24, 27, 0.07);
+  --aw-border: rgba(24, 24, 27, 0.11);
+  --aw-border-strong: rgba(24, 24, 27, 0.2);
+
+  /* 主强调色与品牌色 */
+  --aw-primary: #18181b;
+  --aw-primary-hover: #27272a;
+  --aw-primary-soft: rgba(24, 24, 27, 0.06);
+  --aw-accent: #4f46e5;
+  --aw-accent-hover: #4338ca;
+  --aw-accent-soft: rgba(79, 70, 229, 0.08);
+  --aw-accent-border: rgba(79, 70, 229, 0.22);
+
+  /* 语义色 */
+  --aw-success: #15803d;
+  --aw-success-soft: rgba(22, 163, 74, 0.1);
+  --aw-success-border: rgba(22, 163, 74, 0.24);
+  --aw-warning: #b45309;
+  --aw-warning-soft: rgba(217, 119, 6, 0.11);
+  --aw-warning-border: rgba(217, 119, 6, 0.26);
+  --aw-danger: #dc2626;
+  --aw-danger-soft: rgba(220, 38, 38, 0.08);
+  --aw-danger-border: rgba(220, 38, 38, 0.22);
+  --aw-info: #52525b;
+  --aw-info-soft: rgba(82, 82, 91, 0.08);
+  --aw-info-border: rgba(82, 82, 91, 0.18);
+
+  /* Agent 徽章语义 */
+  --aw-agent-codex-bg: rgba(22, 163, 74, 0.1);
+  --aw-agent-codex-fg: #15803d;
+  --aw-agent-codex-bd: rgba(22, 163, 74, 0.24);
+  --aw-agent-claude-bg: rgba(217, 119, 6, 0.1);
+  --aw-agent-claude-fg: #b45309;
+  --aw-agent-claude-bd: rgba(217, 119, 6, 0.24);
+  --aw-agent-agy-bg: rgba(79, 70, 229, 0.1);
+  --aw-agent-agy-fg: #4338ca;
+  --aw-agent-agy-bd: rgba(79, 70, 229, 0.24);
+  --aw-agent-native-bg: rgba(14, 116, 144, 0.1);
+  --aw-agent-native-fg: #0e7490;
+  --aw-agent-native-bd: rgba(14, 116, 144, 0.24);
+
+  /* 字体 */
+  --aw-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
+  --aw-font-mono: 'JetBrains Mono', 'SFMono-Regular', ui-monospace, 'Cascadia Code',
+    'Fira Code', 'Consolas', 'Monaco', monospace;
+
+  /* 圆角 */
+  --aw-radius-xs: 6px;
+  --aw-radius-sm: 8px;
+  --aw-radius-md: 10px;
+  --aw-radius-lg: 14px;
+  --aw-radius-xl: 18px;
+  --aw-radius-pill: 999px;
+
+  /* 阴影 */
+  --aw-shadow-xs: 0 1px 2px rgba(24, 24, 27, 0.04);
+  --aw-shadow-sm: 0 1px 3px rgba(24, 24, 27, 0.06), 0 1px 2px rgba(24, 24, 27, 0.03);
+  --aw-shadow-md: 0 8px 24px -6px rgba(24, 24, 27, 0.08), 0 2px 6px rgba(24, 24, 27, 0.04);
+  --aw-shadow-composer: 0 4px 20px -4px rgba(24, 24, 27, 0.07), 0 1px 3px rgba(24, 24, 27, 0.04);
+  --aw-focus-ring: 0 0 0 3px rgba(24, 24, 27, 0.09);
+
+  /* 过渡 */
+  --aw-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* 登录/欢迎页点阵背景 */
+  --aw-dot-color: rgba(24, 24, 27, 0.075);
+
+  /* Element Plus 变量映射（浅色） */
+  --el-font-family: var(--aw-font-sans);
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-color-primary: #18181b;
+  --el-color-primary-light-3: #3f3f46;
+  --el-color-primary-light-5: #71717a;
+  --el-color-primary-light-7: #a1a1aa;
+  --el-color-primary-light-8: #d4d4d8;
+  --el-color-primary-light-9: #f4f4f5;
+  --el-color-primary-dark-2: #09090b;
+  --el-color-success: #16a34a;
+  --el-color-warning: #d97706;
+  --el-color-danger: #dc2626;
+  --el-color-info: #71717a;
+  --el-bg-color: var(--aw-bg-surface);
+  --el-bg-color-page: var(--aw-bg-canvas);
+  --el-bg-color-overlay: var(--aw-bg-elevated);
+  --el-text-color-primary: var(--aw-text-primary);
+  --el-text-color-regular: var(--aw-text-secondary);
+  --el-text-color-secondary: var(--aw-text-tertiary);
+  --el-text-color-placeholder: var(--aw-text-muted);
+  --el-border-color: var(--aw-border);
+  --el-border-color-light: var(--aw-border-subtle);
+  --el-border-color-lighter: var(--aw-border-subtle);
+  --el-border-color-hover: var(--aw-border-strong);
+  --el-fill-color: var(--aw-bg-hover);
+  --el-fill-color-light: var(--aw-bg-subtle);
+  --el-fill-color-lighter: var(--aw-bg-canvas);
+  --el-fill-color-blank: var(--aw-bg-surface);
+}
+
+html.dark {
+  /* 表面层 */
+  --aw-bg-canvas: #0f1012;
+  --aw-bg-surface: #16171b;
+  --aw-bg-sidebar: #121316;
+  --aw-bg-subtle: #1d1f24;
+  --aw-bg-hover: #25282f;
+  --aw-bg-active: #2c3039;
+  --aw-bg-elevated: #1b1d22;
+  --aw-bg-glass: rgba(18, 19, 22, 0.86);
+  --aw-bg-code: #0b0d10;
+  --aw-bg-code-header: #14171c;
+  --aw-bg-inline-code: rgba(255, 255, 255, 0.08);
+
+  /* 文字层 */
+  --aw-text-primary: #f4f4f5;
+  --aw-text-secondary: #b4b6be;
+  --aw-text-tertiary: #8a8e99;
+  --aw-text-muted: #636773;
+  --aw-text-on-accent: #111214;
+  --aw-text-code: #e4e7ee;
+
+  /* 边框层 */
+  --aw-border-subtle: rgba(255, 255, 255, 0.065);
+  --aw-border: rgba(255, 255, 255, 0.11);
+  --aw-border-strong: rgba(255, 255, 255, 0.2);
+
+  /* 主强调色与品牌色 */
+  --aw-primary: #f4f4f5;
+  --aw-primary-hover: #e4e4e7;
+  --aw-primary-soft: rgba(255, 255, 255, 0.08);
+  --aw-accent: #818cf8;
+  --aw-accent-hover: #a5b4fc;
+  --aw-accent-soft: rgba(129, 140, 248, 0.14);
+  --aw-accent-border: rgba(129, 140, 248, 0.3);
+
+  /* 语义色 */
+  --aw-success: #4ade80;
+  --aw-success-soft: rgba(74, 222, 128, 0.12);
+  --aw-success-border: rgba(74, 222, 128, 0.28);
+  --aw-warning: #fbbf24;
+  --aw-warning-soft: rgba(251, 191, 36, 0.12);
+  --aw-warning-border: rgba(251, 191, 36, 0.28);
+  --aw-danger: #f87171;
+  --aw-danger-soft: rgba(248, 113, 113, 0.12);
+  --aw-danger-border: rgba(248, 113, 113, 0.28);
+  --aw-info: #a1a1aa;
+  --aw-info-soft: rgba(161, 161, 170, 0.12);
+  --aw-info-border: rgba(161, 161, 170, 0.24);
+
+  /* Agent 徽章语义 */
+  --aw-agent-codex-bg: rgba(74, 222, 128, 0.12);
+  --aw-agent-codex-fg: #4ade80;
+  --aw-agent-codex-bd: rgba(74, 222, 128, 0.26);
+  --aw-agent-claude-bg: rgba(251, 191, 36, 0.12);
+  --aw-agent-claude-fg: #fbbf24;
+  --aw-agent-claude-bd: rgba(251, 191, 36, 0.26);
+  --aw-agent-agy-bg: rgba(129, 140, 248, 0.14);
+  --aw-agent-agy-fg: #a5b4fc;
+  --aw-agent-agy-bd: rgba(129, 140, 248, 0.3);
+  --aw-agent-native-bg: rgba(56, 189, 248, 0.12);
+  --aw-agent-native-fg: #38bdf8;
+  --aw-agent-native-bd: rgba(56, 189, 248, 0.26);
+
+  /* 阴影 */
+  --aw-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --aw-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --aw-shadow-md: 0 12px 32px -8px rgba(0, 0, 0, 0.65);
+  --aw-shadow-composer: 0 6px 24px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --aw-focus-ring: 0 0 0 3px rgba(129, 140, 248, 0.22);
+
+  --aw-dot-color: rgba(255, 255, 255, 0.06);
+
+  /* Element Plus 变量映射（深色） */
+  --el-color-primary: #818cf8;
+  --el-color-primary-light-3: #6366f1;
+  --el-color-primary-light-5: #4f46e5;
+  --el-color-primary-light-7: #3730a3;
+  --el-color-primary-light-8: #2e296e;
+  --el-color-primary-light-9: #1f1e3a;
+  --el-color-primary-dark-2: #a5b4fc;
+  --el-bg-color: var(--aw-bg-surface);
+  --el-bg-color-page: var(--aw-bg-canvas);
+  --el-bg-color-overlay: var(--aw-bg-elevated);
+  --el-text-color-primary: var(--aw-text-primary);
+  --el-text-color-regular: var(--aw-text-secondary);
+  --el-text-color-secondary: var(--aw-text-tertiary);
+  --el-text-color-placeholder: var(--aw-text-muted);
+  --el-border-color: var(--aw-border);
+  --el-border-color-light: var(--aw-border-subtle);
+  --el-border-color-lighter: var(--aw-border-subtle);
+  --el-border-color-hover: var(--aw-border-strong);
+  --el-fill-color: var(--aw-bg-hover);
+  --el-fill-color-light: var(--aw-bg-subtle);
+  --el-fill-color-lighter: var(--aw-bg-canvas);
+  --el-fill-color-blank: var(--aw-bg-surface);
+}
+
+/* ========== 全局基础与排版 ========== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--aw-font-sans);
+  color: var(--aw-text-primary);
+  background: var(--aw-bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.18s var(--aw-ease), color 0.18s var(--aw-ease);
+}
+
+/* 细滚动条 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 128, 0.28);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 128, 0.45);
+}
+
+/* ========== 共享品牌徽标与快捷键微标 ========== */
+
+.aw-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--aw-primary);
+  color: var(--aw-text-on-accent);
+  flex-shrink: 0;
+  box-shadow: var(--aw-shadow-xs);
+}
+.aw-brand-mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.aw-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  font-family: var(--aw-font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--aw-text-secondary);
+  background: var(--aw-bg-subtle);
+  border: 1px solid var(--aw-border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+
+/* ========== 主题切换图标按钮 ========== */
+
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--aw-radius-sm);
+  background: transparent;
+  color: var(--aw-text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s var(--aw-ease), color 0.15s var(--aw-ease),
+    border-color 0.15s var(--aw-ease);
+}
+.theme-toggle-btn:hover {
+  background: var(--aw-bg-subtle);
+  color: var(--aw-text-primary);
+  border-color: var(--aw-border-subtle);
+}
+
+/* ========== Element Plus 组件精修 ========== */
+
+.el-button {
+  font-weight: 500;
+  border-radius: var(--aw-radius-sm);
+  transition: all 0.16s var(--aw-ease);
+}
+
+/* 深色模式下实心主按钮采用高对比反色白底黑字（Linear / Vercel 风格） */
+html.dark .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
+  --el-button-bg-color: #f4f4f5;
+  --el-button-border-color: #f4f4f5;
+  --el-button-text-color: #111214;
+  --el-button-hover-bg-color: #e4e4e7;
+  --el-button-hover-border-color: #e4e4e7;
+  --el-button-hover-text-color: #111214;
+  --el-button-active-bg-color: #d4d4d8;
+  --el-button-active-border-color: #d4d4d8;
+  --el-button-disabled-bg-color: #27272a;
+  --el-button-disabled-border-color: #27272a;
+  --el-button-disabled-text-color: #71717a;
+}
+
+.el-card {
+  --el-card-border-color: var(--aw-border);
+  --el-card-border-radius: var(--aw-radius-md);
+  --el-card-bg-color: var(--aw-bg-surface);
+  box-shadow: none;
+}
+.el-card.is-hover-shadow:hover,
+.el-card.is-always-shadow {
+  box-shadow: var(--aw-shadow-sm);
+}
+
+.el-dialog {
+  --el-dialog-border-radius: var(--aw-radius-lg);
+  --el-dialog-bg-color: var(--aw-bg-elevated);
+  border: 1px solid var(--aw-border);
+  box-shadow: var(--aw-shadow-md);
+}
+.el-dialog__header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--aw-border-subtle);
+}
+.el-dialog__title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.el-dialog__footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--aw-border-subtle);
+}
+
+.el-drawer {
+  --el-drawer-bg-color: var(--aw-bg-elevated);
+  border-left: 1px solid var(--aw-border);
+  box-shadow: var(--aw-shadow-md);
+}
+.el-drawer__header {
+  margin-bottom: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--aw-border-subtle);
+  color: var(--aw-text-primary);
+}
+
+.el-popover.el-popper,
+.el-dropdown__popper.el-popper,
+.el-select__popper.el-popper {
+  border-radius: var(--aw-radius-md);
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-elevated);
+  box-shadow: var(--aw-shadow-md);
+}
+
+.el-table {
+  --el-table-bg-color: var(--aw-bg-surface);
+  --el-table-tr-bg-color: var(--aw-bg-surface);
+  --el-table-header-bg-color: var(--aw-bg-subtle);
+  --el-table-row-hover-bg-color: var(--aw-bg-subtle);
+  --el-table-border-color: var(--aw-border-subtle);
+  --el-table-header-text-color: var(--aw-text-tertiary);
+  --el-table-text-color: var(--aw-text-primary);
+  border-radius: var(--aw-radius-sm);
+  overflow: hidden;
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.el-tag {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.el-alert {
+  border-radius: var(--aw-radius-md);
+  border: 1px solid var(--aw-border-subtle);
+}
+
+.el-message-box {
+  border-radius: var(--aw-radius-lg);
+  border: 1px solid var(--aw-border);
+  box-shadow: var(--aw-shadow-md);
+  background: var(--aw-bg-elevated);
+}
+
+.el-tabs--border-card {
+  border-radius: var(--aw-radius-md);
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-surface);
+  box-shadow: none;
+  overflow: hidden;
+}
+.el-tabs--border-card > .el-tabs__header {
+  background: var(--aw-bg-subtle);
+  border-bottom: 1px solid var(--aw-border-subtle);
+}
+
+/* 顶部/侧栏分段控制器通用风格 */
+.el-radio-group .el-radio-button__inner {
+  font-weight: 500;
+  box-shadow: none !important;
+}

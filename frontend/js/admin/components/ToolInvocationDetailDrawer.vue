@@ -66,5 +66,17 @@ function prettyJson(value: string | null): string {
 
 <style scoped>
 .section-title { font-weight: 600; margin-top: 16px; }
-.tool-detail-pre { white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; background: #f5f7fa; padding: 12px; }
+.tool-detail-pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 420px;
+  overflow: auto;
+  background: var(--aw-bg-subtle);
+  color: var(--aw-text-primary);
+  border: 1px solid var(--aw-border-subtle);
+  border-radius: var(--aw-radius-sm);
+  padding: 12px;
+  font-family: var(--aw-font-mono);
+  font-size: 12px;
+}
 </style>

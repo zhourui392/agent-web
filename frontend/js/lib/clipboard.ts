@@ -38,8 +38,8 @@ export async function copySegment(text: string): Promise<void> {
       document.execCommand('copy');
       document.body.removeChild(ta);
     }
-    if ((window as any).ElementPlus) (window as any).ElMessage.success('已复制');
+    ElMessage.success('已复制');
   } catch (e) {
-    if ((window as any).ElementPlus) (window as any).ElMessage.error('复制失败');
+    ElMessage.error('复制失败');
   }
 }

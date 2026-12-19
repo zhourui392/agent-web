@@ -13,8 +13,14 @@
 import { createApp } from 'vue';
 import { setupElementPlus } from '../element-plus-setup.js';
 import 'element-plus/dist/index.css';
+import 'element-plus/theme-chalk/dark/css-vars.css';
+import 'highlight.js/styles/github-dark-dimmed.css';
+import '../styles/design-system.css';
+import { initTheme } from '../lib/theme.js';
 import AdminShell from './AdminShell.vue';
 import { installAuthInterceptor } from '../lib/auth-interceptor.js';
+
+initTheme();
 
 export { AdminShell };
 

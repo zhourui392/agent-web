@@ -1,12 +1,15 @@
 <template>
   <div class="tool-block">
     <div class="tool-header" @click="$emit('toggle')">
-      <span class="tool-toggle" :class="{expanded: expanded}">▶</span>
+      <span class="tool-toggle" :class="{ expanded: expanded }">
+        <el-icon><arrow-right /></el-icon>
+      </span>
       <span class="tool-label">{{ displayName }}</span>
       <el-tag
         v-if="status"
         size="small"
         :type="statusType"
+        effect="light"
         class="tool-status-tag"
       >{{ status }}</el-tag>
       <span v-if="durationMs != null" class="tool-duration">{{ durationMs }}ms</span>
@@ -32,6 +35,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { ArrowRight } from '@element-plus/icons-vue';
 
 interface ToolSegment {
   type: string;

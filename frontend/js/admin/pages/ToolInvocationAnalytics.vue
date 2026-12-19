@@ -5,7 +5,7 @@
       <el-card shadow="never" class="filters" data-test="tool-statistics-filter">
         <el-form inline>
           <el-form-item label="时间"><el-select v-model="range" style="width:130px" @change="applyRange"><el-option label="最近7天" value="7"/><el-option label="最近30天" value="30"/><el-option label="最近90天" value="90"/><el-option label="全部" value="all"/></el-select></el-form-item>
-          <el-form-item label="Provider"><el-select v-model="filter.provider" data-test="provider-filter" clearable style="width:120px"><el-option label="Claude" value="CLAUDE"/><el-option label="Codex" value="CODEX"/><el-option label="Native" value="NATIVE"/></el-select></el-form-item>
+          <el-form-item label="Provider"><el-select v-model="filter.provider" data-test="provider-filter" clearable style="width:120px"><el-option label="Claude" value="CLAUDE"/><el-option label="Codex" value="CODEX"/><el-option label="Antigravity" value="ANTIGRAVITY"/><el-option label="Native" value="NATIVE"/></el-select></el-form-item>
           <el-form-item label="类别"><el-select v-model="filter.invocationKind" clearable style="width:130px"><el-option label="工具" value="TOOL_USE"/><el-option label="命令执行" value="COMMAND_EXECUTION"/><el-option label="Skill" value="SKILL"/></el-select></el-form-item>
           <el-form-item label="状态"><el-select v-model="filter.status" clearable style="width:120px"><el-option v-for="s in statuses" :key="s" :label="statusLabel(s)" :value="s"/></el-select></el-form-item>
           <el-form-item label="来源"><el-select v-model="filter.source" data-test="source-filter" clearable style="width:150px"><el-option label="实时记录" value="LIVE"/><el-option label="历史迁移" value="HISTORY_MIGRATION"/></el-select></el-form-item>
@@ -48,4 +48,19 @@ const qualityText=computed(()=>statisticsQualityText(overview.value?.historyMigr
 async function onReady(){const query=new URLSearchParams(location.search);for(const key of ['startedAfter','startedBefore','provider','invocationKind','status','source','triggerSource','analysisName','sessionId','runId']){const value=query.get(key);if(value!=null)filter.value[key]=key==='startedAfter'||key==='startedBefore'?Number(value):value}if(filter.value.startedAfter||filter.value.startedBefore)range.value='all';await loadAll()}
 function barHeight(v:number){const max=Math.max(1,...trend.value.map(x=>x.invocationCount));return Math.max(3,v/max*170)+'px'} function statusLabel(v:string){return({STARTED:'执行中',SUCCEEDED:'成功',FAILED:'失败',INCOMPLETE:'不完整',UNKNOWN:'未知'} as any)[v]||v} function fmtTime(v:number){return v?new Date(v).toLocaleString('zh-CN'):'—'} function openConversation(id:string){location.href='/admin/conversations.html?sessionId='+encodeURIComponent(id)} async function openDetail(id:number){detailOpen.value=true;detail.value=await fetchJson('/api/admin-tool-invocations/'+id)}
 </script>
-<style scoped>.analytics{display:grid;gap:16px}.filters :deep(.el-form-item){margin-bottom:0}.quality{margin-top:0}.metric-grid{display:grid;grid-template-columns:repeat(6,minmax(140px,1fr));gap:12px}.metric-label,.metric-note{color:#909399;font-size:12px}.metric-value{font-size:25px;font-weight:700;margin:8px 0}.two-columns{display:grid;grid-template-columns:2fr 1fr;gap:16px}.bars{height:210px;display:flex;align-items:flex-end;gap:4px;overflow-x:auto}.bar-col{min-width:22px;text-align:center;color:#909399}.bar{background:#409eff;border-radius:4px 4px 0 0}.bar-col small{font-size:9px;writing-mode:vertical-rl;margin-top:4px}.section pre,pre{white-space:pre-wrap;word-break:break-all;max-height:420px;overflow:auto;background:#f5f7fa;padding:12px}@media(max-width:1100px){.metric-grid{grid-template-columns:repeat(3,1fr)}.two-columns{grid-template-columns:1fr}}</style>
+<style scoped>
+.analytics { display: grid; gap: 16px; }
+.filters :deep(.el-form-item) { margin-bottom: 0; }
+.quality { margin-top: 0; }
+.metric-grid { display: grid; grid-template-columns: repeat(6, minmax(140px, 1fr)); gap: 12px; }
+.metric-label, .metric-note { color: var(--aw-text-tertiary); font-size: 12px; }
+.metric-value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--aw-text-primary); margin: 8px 0; }
+.two-columns { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+.bars { height: 210px; display: flex; align-items: flex-end; gap: 6px; overflow-x: auto; }
+.bar-col { min-width: 22px; text-align: center; color: var(--aw-text-muted); }
+.bar { background: var(--aw-accent); border-radius: 5px 5px 0 0; opacity: 0.9; transition: opacity 0.15s var(--aw-ease); }
+.bar-col:hover .bar { opacity: 1; }
+.bar-col small { font-size: 9px; writing-mode: vertical-rl; margin-top: 4px; }
+.section pre, pre { white-space: pre-wrap; word-break: break-all; max-height: 420px; overflow: auto; background: var(--aw-bg-subtle); color: var(--aw-text-primary); border: 1px solid var(--aw-border-subtle); border-radius: var(--aw-radius-sm); padding: 12px; }
+@media (max-width: 1100px) { .metric-grid { grid-template-columns: repeat(3, 1fr); } .two-columns { grid-template-columns: 1fr; } }
+</style>

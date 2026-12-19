@@ -55,4 +55,25 @@ describe('renderMarkdown (jsdom: marked + DOMPurify 实际生效)', () => {
     expect(out).toContain('b');
     expect(out).not.toContain('\n\n\n');
   });
+
+  it('renders fenced code blocks with syntax highlighting header and safe copy trigger', () => {
+    const out = renderMarkdown('```js\nconst total = 42;\n```');
+
+    expect(out).toContain('md-code-block');
+    expect(out).toContain('md-code-header');
+    expect(out).toContain('md-code-lang');
+    expect(out).toContain('md-code-copy');
+    expect(out).toContain('language-js');
+    expect(out).toContain('hljs-keyword');
+    expect(out).not.toContain('<button');
+    expect(out).not.toContain('<style');
+  });
+
+  it('sanitizes malicious code fence infostring and escapes script tags inside code blocks', () => {
+    const out = renderMarkdown('```js" onclick="alert(1)\n<script>alert(2)</script>\n```');
+
+    expect(out).not.toContain('onclick');
+    expect(out).not.toContain('<script');
+    expect(out).toContain('&lt;script&gt;');
+  });
 });

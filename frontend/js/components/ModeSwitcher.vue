@@ -60,16 +60,22 @@ export default {
 .mode-switcher {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-size: 13px;
-  color: #303133;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: var(--aw-radius-sm);
+  border: 1px solid var(--aw-border);
+  background: var(--aw-bg-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--aw-text-primary);
   flex-shrink: 0;
+  transition: background-color 0.15s var(--aw-ease), border-color 0.15s var(--aw-ease);
 }
 .mode-switcher:hover {
-  background: #f5f7fa;
+  background: var(--aw-bg-hover);
+  border-color: var(--aw-border-strong);
 }
 .mode-label {
   max-width: 120px;
@@ -78,16 +84,20 @@ export default {
   white-space: nowrap;
 }
 .group-label {
-  padding: 4px 12px;
-  font-size: 12px;
-  color: #909399;
+  padding: 6px 12px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--aw-text-muted);
 }
 .manage-entry {
   cursor: pointer;
-  color: #409eff;
-  border-top: 1px solid #ebeef5;
+  color: var(--aw-accent);
+  border-top: 1px solid var(--aw-border-subtle);
   margin-top: 4px;
-  padding-top: 8px;
+  padding: 8px 12px 6px;
+}
+.manage-entry:hover {
+  background: var(--aw-bg-subtle);
 }
 .option-content {
   max-width: 320px;
@@ -97,13 +107,13 @@ export default {
 }
 .option-desc {
   font-size: 12px;
-  color: #909399;
+  color: var(--aw-text-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .is-active {
-  color: #409eff;
+  color: var(--aw-accent);
   font-weight: 600;
 }
 </style>

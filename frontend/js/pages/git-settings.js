@@ -5,8 +5,13 @@
  */
 import { createApp } from 'vue';
 import 'element-plus/dist/index.css';
+import 'element-plus/theme-chalk/dark/css-vars.css';
+import '../styles/design-system.css';
+import { initTheme } from '../lib/theme.js';
 import { setupElementPlus } from '../element-plus-setup.js';
 import GitSettings from './GitSettings.vue';
+
+initTheme();
 
 const app = createApp(GitSettings);
 setupElementPlus(app);

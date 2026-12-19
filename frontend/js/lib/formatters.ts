@@ -6,10 +6,49 @@
  *
  * 严格照搬 app.js 原实现 (formatSize / renderMarkdown / parseUserMessage /
  * imageUrl / formatTime / formatBeijingDateTime / escapeHtml),行为必须完全等价 -- 任何细微差异都会
- * 让聊天消息、Workbench 消息和文档视图出现回归。
+ * 让聊天消息和文档视图出现回归。
  */
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
+import hljs from 'highlight.js/lib/common';
+
+const SAFE_CODE_LANG_RE = /^[a-z0-9_+-]+$/i;
+
+function escapeCodeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+const markedInstance = new Marked({ breaks: false });
+markedInstance.use({
+  renderer: {
+    // marked v12 签名：code(code, infostring, escaped)
+    code(code: string, infostring: string | undefined): string {
+      const rawLang = (infostring || '').trim().split(/\s+/)[0] || '';
+      const normalizedLang = rawLang.toLowerCase();
+      const safeLang = normalizedLang && SAFE_CODE_LANG_RE.test(normalizedLang)
+        ? normalizedLang
+        : '';
+      const langLabel = safeLang || 'text';
+      let highlighted: string;
+      if (safeLang && hljs.getLanguage(safeLang)) {
+        try {
+          highlighted = hljs.highlight(code, { language: safeLang, ignoreIllegals: true }).value;
+        } catch {
+          highlighted = escapeCodeHtml(code);
+        }
+      } else {
+        highlighted = escapeCodeHtml(code);
+      }
+      const classAttr = safeLang ? `hljs language-${safeLang}` : 'hljs';
+      // 遵循 DOMPurify FORBID_TAGS=['button'] 与 ALLOW_DATA_ATTR=false 策略
+      return `<div class="md-code-block"><div class="md-code-header"><span class="md-code-lang">${escapeCodeHtml(langLabel)}</span><span class="md-code-copy" role="button" tabindex="0" title="复制代码">复制</span></div><pre><code class="${classAttr}">${highlighted}</code></pre></div>`;
+    },
+  },
+});
 
 export var IMAGE_PATH_RE: RegExp = /^.+[\/\\][^\/\\]+\.(png|jpe?g|gif|webp|bmp)$/i;
 
@@ -26,8 +65,8 @@ export function renderMarkdown(text: string | null | undefined): string {
   try {
     // DOMPurify 在无 DOM 环境 (Node/Vitest) 下 isSupported=false 且不带 sanitize,
     // 此时必须走下面的 fail-closed 转义 -- 绝不能把 marked 生成的未净化 HTML 交出去。
-    if (marked && marked.parse && DOMPurify && DOMPurify.isSupported && DOMPurify.sanitize) {
-      var rendered = marked.parse(cleaned, { breaks: false }) as string;
+    if (markedInstance && DOMPurify && DOMPurify.isSupported && DOMPurify.sanitize) {
+      var rendered = markedInstance.parse(cleaned) as string;
       return DOMPurify.sanitize(rendered, {
         USE_PROFILES: { html: true },
         ALLOW_DATA_ATTR: false,
@@ -129,14 +168,80 @@ export function isStreamJson(content: string | null | undefined): boolean {
 
 /**
  * 把已落库的 stream-json blob 解析成渲染用的 segment 数组(text / tool / file_change / mcp_tool_call / tool_result)。
- * 纯函数,无副作用,供 ChatPanel(恢复会话)、主控台历史抽屉、诊断详情、Workbench 共用。
+ * 纯函数,无副作用,供 ChatPanel(恢复会话)、主控台历史抽屉、诊断详情 共用。
  * 与 app.js 原内联实现行为等价 -- 任何差异都会让历史/诊断渲染回归。
  */
+type RuntimeToolStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+
+type StreamToolSegment = {
+  name: string;
+  content: string;
+  callId?: string;
+  status?: RuntimeToolStatus;
+  durationMs?: number;
+};
+
 export type StreamSegment =
   | { type: 'text'; content: string }
-  | { type: 'tool'; name: string; content: string; callId?: string }
+  | ({ type: 'tool' } & StreamToolSegment)
   | { type: 'file_change'; content: string; relativePath?: string; changeType?: string; repositoryKey?: string }
-  | { type: 'mcp_tool_call'; name: string; content: string; callId?: string };
+  | ({ type: 'mcp_tool_call' } & StreamToolSegment);
+
+type StreamToolResult = {
+  tool_use_id?: string;
+  name?: string;
+  content?: unknown;
+  status?: unknown;
+  is_error?: boolean;
+  durationMs?: unknown;
+};
+
+function readToolStatus(value: unknown): RuntimeToolStatus | undefined {
+  if (value === 'RUNNING' || value === 'SUCCEEDED' || value === 'FAILED') return value;
+}
+
+function readToolResultStatus(block: StreamToolResult) {
+  const status = readToolStatus(block.status);
+  if (status) return status;
+  if (block.is_error === true) return 'FAILED';
+  if (typeof block.tool_use_id === 'string' && block.content === 'SUCCEEDED') return 'SUCCEEDED';
+}
+
+function readToolResultContent(content: unknown, toolOutput: unknown) {
+  const output = typeof toolOutput === 'string' && toolOutput ? toolOutput : content;
+  if (typeof output !== 'string') return '';
+  if (output.length <= 2000) return output;
+  return output.substring(0, 2000) + '\n... (共 ' + output.length + ' 字符，已截断)';
+}
+
+function findLatestToolSegment(segments: StreamSegment[], callId?: string) {
+  for (let index = segments.length - 1; index >= 0; index--) {
+    const segment = segments[index];
+    if ((segment.type === 'tool' || segment.type === 'mcp_tool_call')
+        && (!callId || segment.callId === callId)) return segment;
+  }
+}
+
+function readToolDuration(value: unknown) {
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+}
+
+function applyToolResult(segments: StreamSegment[], block: StreamToolResult, toolOutput: unknown) {
+  const callId = typeof block.tool_use_id === 'string' ? block.tool_use_id : undefined;
+  const status = readToolResultStatus(block);
+  const content = readToolResultContent(block.content, toolOutput);
+  if (!content && !status) return;
+
+  const existing = findLatestToolSegment(segments, callId);
+  const segment: Extract<StreamSegment, { type: 'tool' | 'mcp_tool_call' }> =
+    existing ?? { type: 'tool', name: block.name || 'Tool Result', content };
+  if (callId) segment.callId = callId;
+  if (status) segment.status = status;
+  const durationMs = readToolDuration(block.durationMs);
+  if (durationMs !== undefined) segment.durationMs = durationMs;
+  if (!existing) segments.push(segment);
+  else if (content) existing.content += '\n' + content;
+}
 
 export function parseStreamJson(raw: string | null | undefined): StreamSegment[] {
   if (!raw) return [];
@@ -171,6 +276,8 @@ export function parseStreamJson(raw: string | null | undefined): StreamSegment[]
                 type: 'tool', name: evt.content_block.name, content: '',
               };
               if (callId) segment.callId = callId;
+              const status = readToolStatus(evt.content_block.status);
+              if (status) segment.status = status;
               segments.push(segment);
             }
           } else if (evt.content_block.type === 'mcp_tool_call') {
@@ -212,36 +319,7 @@ export function parseStreamJson(raw: string | null | undefined): StreamSegment[]
         for (var b = 0; b < json.message.content.length; b++) {
           var block = json.message.content[b];
           if (block.type === 'tool_result') {
-            var result = '';
-            if (json.tool_use_result && typeof json.tool_use_result === 'string') {
-              result = json.tool_use_result;
-            } else if (typeof block.content === 'string') {
-              result = block.content;
-            }
-            if (result) {
-              if (result.length > 2000) {
-                result = result.substring(0, 2000) + '\n... (共 ' + result.length + ' 字符，已截断)';
-              }
-              var merged = false;
-              for (var k = segments.length - 1; k >= 0; k--) {
-                const candidate = segments[k];
-                if ((candidate.type === 'tool' || candidate.type === 'mcp_tool_call')
-                  && (!block.tool_use_id || candidate.callId === block.tool_use_id)) {
-                  candidate.content = (candidate.content || '') + '\n' + result;
-                  merged = true;
-                  break;
-                }
-              }
-              if (!merged) {
-                const segment: Extract<StreamSegment, { type: 'tool' }> = {
-                  type: 'tool', name: 'Tool Result', content: result,
-                };
-                if (typeof block.tool_use_id === 'string') {
-                  segment.callId = block.tool_use_id;
-                }
-                segments.push(segment);
-              }
-            }
+            applyToolResult(segments, block, json.tool_use_result);
           }
         }
       } else if (json.type === 'result' && json.result) {
@@ -289,6 +367,7 @@ export function runtimeToolStartedToStreamJson(data: string | null | undefined):
     const payload = JSON.parse(data) as {
       tool?: unknown;
       callId?: unknown;
+      status?: unknown;
       commandContent?: unknown;
     };
     if (typeof payload.tool !== 'string' || typeof payload.callId !== 'string') return null;
@@ -297,7 +376,9 @@ export function runtimeToolStartedToStreamJson(data: string | null | undefined):
       event: {
         type: 'content_block_start',
         index: 0,
-        content_block: { type: 'tool_use', id: payload.callId, name: payload.tool, input: {} },
+        content_block: {
+          type: 'tool_use', id: payload.callId, name: payload.tool, input: {}, status: payload.status,
+        },
       },
     }];
     if (typeof payload.commandContent === 'string' && payload.commandContent) {
@@ -324,8 +405,10 @@ export function runtimeToolFinishedToStreamJson(data: string | null | undefined)
   if (!data) return null;
   try {
     const payload = JSON.parse(data) as {
+      tool?: unknown;
       callId?: unknown;
       status?: unknown;
+      durationMs?: unknown;
       outputContent?: unknown;
     };
     if (typeof payload.callId !== 'string') return null;
@@ -336,7 +419,10 @@ export function runtimeToolFinishedToStreamJson(data: string | null | undefined)
         content: [{
           type: 'tool_result',
           tool_use_id: payload.callId,
+          name: payload.tool,
           content: output,
+          status: payload.status,
+          durationMs: payload.durationMs,
           is_error: payload.status === 'FAILED',
         }],
       },

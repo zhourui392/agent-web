@@ -1,51 +1,128 @@
 <template>
   <div class="chat-container">
-    <!-- 会话头条:左侧预留标题位,右侧分析评价 + 分享 -->
-    <div class="chat-header-bar">
-      <div class="chat-header-title"></div>
-      <div v-if="canFeedback" class="feedback-bar">
-        <span class="feedback-label">分析评价</span>
-        <button
-type="button" class="feedback-chip feedback-chip--correct"
-                :class="{ active: feedback.rating === 'CORRECT' }"
-                title="分析正确" @click="setRating('CORRECT')">✓ 正确</button>
-        <button
-type="button" class="feedback-chip feedback-chip--partial"
-                :class="{ active: feedback.rating === 'PARTIALLY_CORRECT' }"
-                title="分析部分正确" @click="setRating('PARTIALLY_CORRECT')">~ 部分正确</button>
-        <button
-type="button" class="feedback-chip feedback-chip--incorrect"
-                :class="{ active: feedback.rating === 'INCORRECT' }"
-                title="分析错误" @click="setRating('INCORRECT')">✗ 错误</button>
-        <el-button size="small" text type="primary" title="补充文字说明" @click="openFeedbackDialog">
-          <el-icon><edit-pen /></el-icon>
-          <span>{{ feedback.comment ? '说明·已填' : '补充说明' }}</span>
+    <!-- 会话头条:有会话或消息时展示标题、状态、评价与分享 -->
+    <div v-if="showHeaderBar" class="chat-header-bar">
+      <div class="chat-header-title">
+        <span class="chat-header-title-text" :title="displaySessionTitle">{{ displaySessionTitle }}</span>
+        <el-tag v-if="agentLabel" size="small" effect="plain" type="info">{{ agentLabel }}</el-tag>
+        <span v-if="sending" class="agent-msg-streaming-pill">
+          <span class="agent-msg-streaming-dot"></span>
+          运行中
+        </span>
+      </div>
+      <div class="chat-header-actions">
+        <div v-if="canFeedback" class="feedback-bar">
+          <span class="feedback-label">分析评价</span>
+          <button
+            type="button"
+            class="feedback-chip feedback-chip--correct"
+            :class="{ active: feedback.rating === 'CORRECT' }"
+            title="分析正确"
+            @click="setRating('CORRECT')"
+          >✓ 正确</button>
+          <button
+            type="button"
+            class="feedback-chip feedback-chip--partial"
+            :class="{ active: feedback.rating === 'PARTIALLY_CORRECT' }"
+            title="分析部分正确"
+            @click="setRating('PARTIALLY_CORRECT')"
+          >~ 部分正确</button>
+          <button
+            type="button"
+            class="feedback-chip feedback-chip--incorrect"
+            :class="{ active: feedback.rating === 'INCORRECT' }"
+            title="分析错误"
+            @click="setRating('INCORRECT')"
+          >✗ 错误</button>
+          <el-button class="feedback-comment-btn" size="small" text type="primary" title="补充文字说明" @click="openFeedbackDialog">
+            <el-icon><edit-pen /></el-icon>
+            <span>{{ feedback.comment ? '说明·已填' : '补充说明' }}</span>
+          </el-button>
+        </div>
+        <el-button v-if="canShare" size="small" text type="primary" title="分享会话" @click="shareSession">
+          <el-icon><share /></el-icon>
+          <span>分享</span>
         </el-button>
       </div>
-      <el-button v-if="canShare" size="small" text type="primary" title="分享会话" @click="shareSession">
-        <el-icon><share /></el-icon>
-        <span>分享</span>
-      </el-button>
     </div>
-    <!-- 聊天消息区 -->
-    <div ref="chatContainer" class="chat-messages">
-      <ConversationTimeline
-        :messages="conversationMessages"
-        @open-document="() => {}"
+
+    <!-- 聊天消息区 + 悬浮回底按钮 -->
+    <div class="chat-messages-stage">
+      <div ref="chatContainer" class="chat-messages" @scroll="onMessagesScroll">
+        <ConversationTimeline
+          :messages="conversationMessages"
+          @open-document="() => {}"
+          @stop-sub-agent="stopSubAgent"
+        >
+          <template #message-actions="{ view }">
+            <button
+              v-if="view.role === 'USER' && view.persistedMessageId != null"
+              class="rewind-btn"
+              type="button"
+              title="从这里重开 (删除此条及之后, 清空 resumeId, 回填输入框)"
+              @click="rewindByMessageId(view.persistedMessageId)"
+            >
+              <el-icon><refresh-left /></el-icon>
+            </button>
+          </template>
+          <template #empty>
+            <div class="welcome-stage">
+              <div class="welcome-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+                  <path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+                </svg>
+              </div>
+              <h1 class="welcome-title">Agent 工程工作台</h1>
+              <p class="welcome-subtitle">围绕代码库开展排障定位、变更评审、命令执行与方案设计。</p>
+              <div class="welcome-context-pills">
+                <span v-if="workingDir" class="welcome-pill" :title="workingDir">
+                  <el-icon><folder-opened /></el-icon>
+                  <span class="welcome-pill-text">{{ workingDirShort }}</span>
+                </span>
+                <span v-else class="welcome-pill is-warning">
+                  <el-icon><warning-filled /></el-icon>
+                  <span>请先在顶部选择工作目录</span>
+                </span>
+                <span v-if="agentLabel" class="welcome-pill">
+                  <el-icon><cpu /></el-icon>
+                  <span>{{ agentLabel }}</span>
+                </span>
+                <span v-if="currentBranch" class="welcome-pill">
+                  <span class="welcome-pill-text">{{ currentBranch }}</span>
+                </span>
+              </div>
+              <div class="welcome-prompt-grid">
+                <button
+                  v-for="item in quickPrompts"
+                  :key="item.title"
+                  type="button"
+                  class="welcome-prompt-card"
+                  :disabled="!workingDir || !runtimeAvailable"
+                  @click="applyQuickPrompt(item.prompt)"
+                >
+                  <span class="welcome-prompt-head">
+                    <el-icon><component :is="item.icon" /></el-icon>
+                    <span>{{ item.title }}</span>
+                  </span>
+                  <span class="welcome-prompt-desc">{{ item.desc }}</span>
+                </button>
+              </div>
+            </div>
+          </template>
+        </ConversationTimeline>
+      </div>
+
+      <button
+        v-if="showScrollBottomBtn"
+        type="button"
+        class="scroll-bottom-btn"
+        @click="scrollToBottom()"
       >
-        <template #message-actions="{ view }">
-          <button
-            v-if="view.role === 'USER' && view.persistedMessageId != null"
-            class="rewind-btn"
-            type="button"
-            title="从这里重开 (删除此条及之后, 清空 resumeId, 回填输入框)"
-            @click="rewindByMessageId(view.persistedMessageId)"
-          >↩</button>
-        </template>
-        <template #empty>
-          <el-empty description="请选择工作目录，输入问题即可开始对话" :image-size="120"></el-empty>
-        </template>
-      </ConversationTimeline>
+        <span v-if="sending" class="scroll-bottom-dot"></span>
+        <el-icon><arrow-down /></el-icon>
+        <span>{{ sending ? '有新输出' : '回到底部' }}</span>
+      </button>
     </div>
 
     <!-- 输入区 -->
@@ -102,19 +179,29 @@ const ChatPanel = {
       initialResumeId: { type: String, default: '' },
       ragEnabled: { type: Boolean, default: true },
       modeId: { type: String, default: '' },
+      sessionTitle: { type: String, default: '' },
+      agentLabel: { type: String, default: '' },
+      currentBranch: { type: String, default: '' },
     },
     emits: ['session-created', 'refresh-history'],
     setup(props, { emit }) {
       // ===== 聊天状态(组件自有) =====
       const messages = ref([]);
       const userInput = ref('');
+      const subAgentTargets = ref([]);
       const sending = ref(false);
       const sessionId = ref('');
       const resumeId = ref('');
       const chatContainer = ref(null);
+      const isNearBottom = ref(true);
       const ragRecall = ref(localStorage.getItem('ragRecall') !== 'false');
 
       const workingDirRef = computed(() => props.workingDir);
+      const workingDirShort = computed(() => {
+        if (!props.workingDir) return '';
+        const parts = props.workingDir.split(/[\\/]/).filter(Boolean);
+        return parts.slice(-2).join('/') || props.workingDir;
+      });
 
       const isMobile = ref(window.innerWidth <= 768);
       const onResize = () => { isMobile.value = window.innerWidth <= 768; };
@@ -125,13 +212,75 @@ const ChatPanel = {
         !!sessionId.value && !sending.value && messages.value.some(m => m.role === 'agent'));
       const canFeedback = computed(() =>
         !!sessionId.value && !sending.value && messages.value.some(m => m.role === 'agent'));
+      const showHeaderBar = computed(() =>
+        messages.value.length > 0 || !!sessionId.value || sending.value);
+      const displaySessionTitle = computed(() => {
+        if (props.sessionTitle) return props.sessionTitle;
+        const firstUser = messages.value.find(m => m.role === 'user');
+        const text = (firstUser && (firstUser.bodyText || firstUser.text) || '').trim();
+        if (text) return text.length > 48 ? text.slice(0, 48) + '…' : text;
+        return '新对话';
+      });
+      const showScrollBottomBtn = computed(() =>
+        messages.value.length > 0 && !isNearBottom.value);
+
+      const quickPrompts = [
+        {
+          icon: 'search',
+          title: '定位线上异常',
+          desc: '根据 traceId、报错栈或日志片段分析根因',
+          prompt: '请帮我排查以下问题：\ntraceId / 日志信息：\n现象描述：',
+        },
+        {
+          icon: 'document-checked',
+          title: '梳理代码链路',
+          desc: '快速理解模块职责、关键调用链与边界约束',
+          prompt: '请梳理当前项目中关于 [功能/模块名] 的核心调用链路、分层职责与关键状态流转。',
+        },
+        {
+          icon: 'data-analysis',
+          title: '审查改动风险',
+          desc: '检查当前分支 diff、潜在回归点与漏测路径',
+          prompt: '请审查当前工作区最近的代码改动，重点关注边界条件、并发/幂等与测试覆盖缺口。',
+        },
+        {
+          icon: 'magic-stick',
+          title: '设计实现方案',
+          desc: '对比可行方案，明确最小改动面与验证清单',
+          prompt: '我计划实现 [需求描述]，请结合现有代码结构给出最小改动方案与验证步骤。',
+        },
+      ];
+
+      const onMessagesScroll = () => {
+        const el = chatContainer.value;
+        if (!el) return;
+        isNearBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+      };
+
+      const scrollToBottom = (smooth = true) => {
+        const el = chatContainer.value;
+        if (!el) return;
+        isNearBottom.value = true;
+        if (smooth && typeof el.scrollTo === 'function') {
+          el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+        } else {
+          el.scrollTop = el.scrollHeight;
+        }
+      };
+
+      const applyQuickPrompt = (prompt) => {
+        userInput.value = prompt;
+        nextTick(() => {
+          document.querySelector(
+            '.chat-container .conversation-composer textarea',
+          )?.focus();
+        });
+      };
 
       // ===== 消息渲染辅助 =====
       const addMessage = (role, text) => {
         messages.value.push({ id: null, role, text });
-        nextTick(() => {
-          if (chatContainer.value) chatContainer.value.scrollTop = chatContainer.value.scrollHeight;
-        });
+        nextTick(() => scrollToBottom(false));
       };
 
       const userMessageEntry = (id, content) => {
@@ -163,6 +312,11 @@ const ChatPanel = {
                 changeType: seg.changeType,
                 suiteName: seg.suiteName,
                 summary: seg.summary,
+                invocationId: seg.invocationId,
+                displayName: seg.displayName,
+                mentionName: seg.mentionName,
+                revision: seg.revision,
+                publicError: seg.publicError,
               }))
             : [];
           return {
@@ -292,6 +446,8 @@ const ChatPanel = {
         ragEnabled: computed(() => props.ragEnabled),
         pendingImages, pendingFile, workingDir: workingDirRef,
         runtimeAvailable: computed(() => props.runtimeAvailable),
+        subAgentTargets,
+        shouldAutoScroll: () => isNearBottom.value,
         ensureSession, addMessage, userMessageEntry, reloadMessages, loadFeedback, emit
       });
       const {
@@ -336,6 +492,21 @@ const ChatPanel = {
         }
       };
 
+      const stopSubAgent = async (invocationId) => {
+        if (!activeRunId.value || !invocationId) return;
+        try {
+          const response = await fetch(
+            '/api/chat/runs/' + encodeURIComponent(activeRunId.value)
+            + '/invocations/' + encodeURIComponent(invocationId) + '/stop',
+            { method: 'POST' },
+          );
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          ElMessage.success('已请求停止该子 agent');
+        } catch (error) {
+          ElMessage.error('停止子 agent 失败: ' + ((error && error.message) || error));
+        }
+      };
+
       const clearConversation = () => {
         resetRunState();
         sending.value = false;
@@ -345,6 +516,7 @@ const ChatPanel = {
         feedback.value = { rating: null, comment: null };
         pendingImages.value = [];
         pendingFile.value = null;
+        subAgentTargets.value = [];
       };
 
       const shareSession = () => shareSessionFn(sessionId.value);
@@ -450,13 +622,14 @@ const ChatPanel = {
         runtimeAvailable: computed(() => props.runtimeAvailable),
         ragEnabled: computed(() => props.ragEnabled),
         pendingImages, pendingFile, maxImagesPerMessage,
-        showCommandPopup, filteredCommands, selectedCommandIdx,
+        showCommandPopup, filteredCommands, selectedCommandIdx, subAgentTargets,
       });
       provide('inputAreaActions', {
         handleArrowUp, handleArrowDown, selectCommand, hideCommandPopup,
         handlePaste, clearContext, stopSession, sendMessageStream,
         uploadChatImage, beforeChatImageUpload, removePendingImage,
         uploadChatFile, beforeChatFileUpload, removePendingFile, formatChatFileSize,
+        updateSubAgentTargets: (targets) => { subAgentTargets.value = targets; },
       });
 
       return {
@@ -465,16 +638,17 @@ const ChatPanel = {
         feedback, feedbackDialogVisible, feedbackCommentDraft, feedbackSaving,
         showCommandPopup, selectedCommandIdx, filteredCommands,
         pendingImages, maxImagesPerMessage, pendingFile,
-        ragRecall, isMobile,
+        ragRecall, isMobile, isNearBottom, quickPrompts,
         // computed
-        canShare, canFeedback,
+        canShare, canFeedback, showHeaderBar, displaySessionTitle, showScrollBottomBtn, workingDirShort,
         // shared formatters
         renderMarkdown, imageUrl,
         // methods
+        onMessagesScroll, scrollToBottom, applyQuickPrompt,
         setRating, openFeedbackDialog, submitFeedbackComment, shareSession,
         rewindToMessage, rewindByMessageId, copySegment,
         handleArrowUp, handleArrowDown, selectCommand, hideCommandPopup, handlePaste,
-        clearContext, stopSession, sendMessageStream,
+        clearContext, stopSession, stopSubAgent, sendMessageStream,
         uploadChatImage, beforeChatImageUpload, removePendingImage,
         uploadChatFile, beforeChatFileUpload, removePendingFile, formatChatFileSize,
       };
