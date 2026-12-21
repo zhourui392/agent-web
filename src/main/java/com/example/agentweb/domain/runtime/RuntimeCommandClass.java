@@ -10,5 +10,6 @@ public enum RuntimeCommandClass {
     SHELL,
     GIT,
     TEST,
-    BUILD
+    BUILD,
+    LINT
 }

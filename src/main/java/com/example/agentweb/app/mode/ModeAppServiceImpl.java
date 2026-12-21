@@ -30,24 +30,44 @@ public class ModeAppServiceImpl implements ModeAppService {
     private final ChatModeRepository modeRepository;
     private final ModeQueryService modeQueryService;
     private final CurrentUserProvider currentUserProvider;
+    private final ModeCapabilityPublisher capabilityPublisher;
 
     public ModeAppServiceImpl(ChatModeRepository modeRepository,
                               ModeQueryService modeQueryService,
                               CurrentUserProvider currentUserProvider) {
+        this(modeRepository, modeQueryService, currentUserProvider, null);
+    }
+
+    /**
+     * Constructs the mode application service with optional capability archiving.
+     *
+     * @param modeRepository      chat mode repository
+     * @param modeQueryService    read-side mode query service
+     * @param currentUserProvider current authenticated user provider
+     * @param capabilityPublisher optional capability publisher for archiving mode bindings
+     */
+    @org.springframework.beans.factory.annotation.Autowired
+    public ModeAppServiceImpl(ChatModeRepository modeRepository,
+                              ModeQueryService modeQueryService,
+                              CurrentUserProvider currentUserProvider,
+                              ModeCapabilityPublisher capabilityPublisher) {
         this.modeRepository = modeRepository;
         this.modeQueryService = modeQueryService;
         this.currentUserProvider = currentUserProvider;
+        this.capabilityPublisher = capabilityPublisher;
     }
 
     @Override
     public ModeView create(SaveModeCommand command) {
         String userId = requireUserId();
+        ModeCapabilities capabilities = resolveCapabilities(
+                toCapabilities(command.commands(), command.skills(), command.mcpServers()));
         ChatMode mode = ChatMode.create(
                 UUID.randomUUID().toString(), userId,
                 command.identifier(), command.displayName(), command.description(),
                 command.defaultPrompt(),
                 command.model(), command.effort(), null,
-                toCapabilities(command.commands(), command.skills(), command.mcpServers()),
+                capabilities,
                 Instant.now());
         mode.applyOrchestrationPolicy(toOrchestrationPolicy(command.orchestrationPolicy()));
         modeRepository.save(mode);
@@ -60,14 +80,20 @@ public class ModeAppServiceImpl implements ModeAppService {
     public ModeView update(String modeId, SaveModeCommand command) {
         String userId = requireUserId();
         ChatMode mode = loadOwned(modeId, userId);
+        ModeCapabilities capabilities = resolveCapabilities(
+                toCapabilities(command.commands(), command.skills(), command.mcpServers()));
         mode.edit(command.displayName(), command.description(), command.defaultPrompt(),
                 command.model(), command.effort(),
-                toCapabilities(command.commands(), command.skills(), command.mcpServers()),
+                capabilities,
                 Instant.now());
         mode.applyOrchestrationPolicy(toOrchestrationPolicy(command.orchestrationPolicy()));
         modeRepository.save(mode);
         log.info("chat-mode-updated modeId={} version={}", mode.getId(), mode.getVersion());
         return ModeView.from(mode);
+    }
+
+    private ModeCapabilities resolveCapabilities(ModeCapabilities raw) {
+        return capabilityPublisher == null ? raw : capabilityPublisher.resolveAndArchive(raw);
     }
 
     @Override
@@ -139,9 +165,10 @@ public class ModeAppServiceImpl implements ModeAppService {
         OrchestrationPolicy.Builder builder = OrchestrationPolicy.builder()
                 .enabled(input.enabled())
                 .allowedAgentIds(input.allowedAgentIds());
-        if (input.roleScopeMode() != null && !input.roleScopeMode().isBlank()) {
-            builder.roleScopeMode(OrchestrationPolicy.RoleScopeMode.valueOf(
-                    input.roleScopeMode().trim().toUpperCase(Locale.ROOT)));
+        OrchestrationPolicy.RoleScopeMode scope = parseEnum(
+                OrchestrationPolicy.RoleScopeMode.class, input.roleScopeMode());
+        if (scope != null) {
+            builder.roleScopeMode(scope);
         }
         if (input.maxConcurrentDelegations() != null) {
             builder.maxConcurrentDelegations(input.maxConcurrentDelegations());
@@ -152,11 +179,43 @@ public class ModeAppServiceImpl implements ModeAppService {
         if (input.maxDelegationTimeoutSeconds() != null) {
             builder.maxDelegationTimeoutSeconds(input.maxDelegationTimeoutSeconds());
         }
-        if (input.integrationMode() != null && !input.integrationMode().isBlank()) {
-            builder.integrationMode(OrchestrationPolicy.IntegrationMode.valueOf(
-                    input.integrationMode().trim().toUpperCase(Locale.ROOT)));
+        OrchestrationPolicy.IntegrationMode integration = parseEnum(
+                OrchestrationPolicy.IntegrationMode.class, input.integrationMode());
+        if (integration != null) {
+            builder.integrationMode(integration);
         }
+        if (input.planExecutionMode() != null) {
+            OrchestrationPolicy.PlanExecutionMode planMode = parseEnum(
+                    OrchestrationPolicy.PlanExecutionMode.class, input.planExecutionMode());
+            if (planMode != null) {
+                builder.planExecutionMode(planMode);
+            }
+        }
+        applyPolicyFlags(builder, input);
         return builder.build();
+    }
+
+    private static void applyPolicyFlags(OrchestrationPolicy.Builder builder,
+                                         SaveModeCommand.OrchestrationPolicyInput input) {
+        if (input.autoDispatchReadOnlySteps() != null) {
+            builder.autoDispatchReadOnlySteps(input.autoDispatchReadOnlySteps());
+        }
+        if (input.requireVerificationBeforeIntegrate() != null) {
+            builder.requireVerificationBeforeIntegrate(input.requireVerificationBeforeIntegrate());
+        }
+        if (input.defaultBlueprintId() != null) {
+            builder.defaultBlueprintId(input.defaultBlueprintId());
+        }
+        if (input.defaultStepMaxAttempts() != null) {
+            builder.defaultStepMaxAttempts(input.defaultStepMaxAttempts());
+        }
+    }
+
+    private static <E extends Enum<E>> E parseEnum(Class<E> enumType, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return Enum.valueOf(enumType, raw.trim().toUpperCase(Locale.ROOT));
     }
 
     /** 应用层 DTO 引用 → 领域能力引用（纯映射，不变量由 ModeCapabilities 构造期校验）。 */

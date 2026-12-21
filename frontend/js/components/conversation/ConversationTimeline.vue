@@ -25,11 +25,27 @@
       :key="msg.messageKey"
       :view="msg"
       :busy-delegation-actions="busyDelegationActions"
+      :busy-plan-actions="busyPlanActions"
+      :busy-plan-step-key="busyPlanStepKey"
+      :is-run-active="Boolean(isRunActive)"
+      :default-workspace-root="defaultWorkspaceRoot"
+      :created-workflows-by-client-request-id="createdWorkflowsByClientRequestId"
+      :busy-workflow-draft-ids="busyWorkflowDraftIds"
+      :workflow-draft-errors="workflowDraftErrors"
       @open-document="ref => $emit('open-document', ref)"
       @stop-sub-agent="id => $emit('stop-sub-agent', id)"
       @stop-delegation="payload => $emit('stop-delegation', payload)"
       @integrate-delegation="payload => $emit('integrate-delegation', payload)"
       @cleanup-delegation="payload => $emit('cleanup-delegation', payload)"
+      @approve-plan="payload => $emit('approve-plan', payload)"
+      @reject-plan="payload => $emit('reject-plan', payload)"
+      @approve-plan-step="payload => $emit('approve-plan-step', payload)"
+      @reject-plan-step="payload => $emit('reject-plan-step', payload)"
+      @retry-plan-step="payload => $emit('retry-plan-step', payload)"
+      @resume-plan="payload => $emit('resume-plan', payload)"
+      @inspect-delegation-diff="payload => $emit('inspect-delegation-diff', payload)"
+      @preview-artifact="payload => $emit('preview-artifact', payload)"
+      @confirm-workflow-draft="draft => $emit('confirm-workflow-draft', draft)"
     >
       <template v-if="$slots['message-actions']" #actions="{ view }">
         <slot name="message-actions" :view="view" />
@@ -46,10 +62,19 @@
 import { ref } from 'vue';
 import ConversationMessage from './ConversationMessage.vue';
 import type { ConversationMessageView } from '../../lib/conversation-message-view.js';
+import type { WorkflowDraftCardData } from '../../lib/workflow-draft-card.js';
+import type { WorkflowState } from '../../lib/workflow-inbox-state.js';
 
 const props = defineProps<{
   messages: ReadonlyArray<ConversationMessageView>;
   busyDelegationActions?: Record<string, boolean>;
+  busyPlanActions?: Record<string, 'approve' | 'reject' | 'resume' | ''>;
+  busyPlanStepKey?: string;
+  isRunActive?: boolean;
+  defaultWorkspaceRoot?: string;
+  createdWorkflowsByClientRequestId?: Record<string, { id: string; workflowState: WorkflowState }>;
+  busyWorkflowDraftIds?: Record<string, boolean>;
+  workflowDraftErrors?: Record<string, string>;
 }>();
 
 const emit = defineEmits<{
@@ -59,6 +84,15 @@ const emit = defineEmits<{
   (e: 'stop-delegation', payload: { runId: string; delegationId: string }): void;
   (e: 'integrate-delegation', payload: { runId: string; delegationId: string }): void;
   (e: 'cleanup-delegation', payload: { runId: string; delegationId: string; discard: boolean }): void;
+  (e: 'approve-plan', payload: { runId: string; comment: string }): void;
+  (e: 'reject-plan', payload: { runId: string; comment: string }): void;
+  (e: 'approve-plan-step', payload: { runId: string; stepId: string; comment: string }): void;
+  (e: 'reject-plan-step', payload: { runId: string; stepId: string; comment: string }): void;
+  (e: 'retry-plan-step', payload: { runId: string; stepId: string }): void;
+  (e: 'resume-plan', payload: { runId: string }): void;
+  (e: 'inspect-delegation-diff', payload: { runId: string; delegationId: string }): void;
+  (e: 'preview-artifact', payload: { runId: string; path: string; delegationId?: string }): void;
+  (e: 'confirm-workflow-draft', draft: WorkflowDraftCardData): void;
 }>();
 
 const container = ref<HTMLElement | null>(null);

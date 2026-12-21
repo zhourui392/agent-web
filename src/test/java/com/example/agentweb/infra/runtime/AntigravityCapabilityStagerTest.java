@@ -1,5 +1,6 @@
 package com.example.agentweb.infra.runtime;
 
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.domain.capability.McpTransport;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -91,6 +92,28 @@ class AntigravityCapabilityStagerTest {
         assertEquals("server.mjs", root.path("mcpServers").path("local-fs").path("args").get(0).asText());
         assertEquals("/work", root.path("mcpServers").path("local-fs").path("cwd").asText());
         assertEquals("https://example.com/mcp", root.path("mcpServers").path("remote-api").path("serverUrl").asText());
+    }
+
+    @Test
+    void stage_shouldWriteWorkflowMcpConfigWithBearerHeaderEvenWhenCapabilitiesEmpty() throws Exception {
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace = workspace();
+        RuntimeCapabilityMaterialization empty = RuntimeCapabilityMaterialization.empty("hash-empty");
+        WorkflowMcpBinding wfBinding = new WorkflowMcpBinding(WorkflowMcpBinding.Spec.builder()
+                .endpoint("http://127.0.0.1:18092/internal/mcp/workflow")
+                .token("wf-loopback-token")
+                .build());
+
+        AntigravityCapabilityStager.StagedCapabilities staged =
+                new AntigravityCapabilityStager().stage(workspace, empty, wfBinding);
+
+        assertTrue(staged.getAdditionalDir() != null);
+        Path configFile = Path.of(staged.getAdditionalDir()).resolve(".agents/mcp_config.json");
+        assertTrue(Files.isRegularFile(configFile));
+        JsonNode wfNode = MAPPER.readTree(Files.readString(configFile, StandardCharsets.UTF_8))
+                .path("mcpServers").path("agent_workflow");
+        assertEquals("http://127.0.0.1:18092/internal/mcp/workflow", wfNode.path("url").asText());
+        assertEquals("http://127.0.0.1:18092/internal/mcp/workflow", wfNode.path("serverUrl").asText());
+        assertEquals("Bearer wf-loopback-token", wfNode.path("headers").path("Authorization").asText());
     }
 
     private RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace() throws Exception {

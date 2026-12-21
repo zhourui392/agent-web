@@ -349,6 +349,7 @@ html.dark .el-button--primary:not(.is-plain):not(.is-text):not(.is-link) {
 .el-dialog {
   --el-dialog-border-radius: var(--aw-radius-lg);
   --el-dialog-bg-color: var(--aw-bg-elevated);
+  background-color: var(--aw-bg-elevated);
   border: 1px solid var(--aw-border);
   box-shadow: var(--aw-shadow-md);
 }

@@ -6,12 +6,15 @@ import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentInvocation;
 import com.example.agentweb.domain.subagent.SubAgentInvocationStatus;
+import com.example.agentweb.domain.subagent.SubAgentUnavailableException;
+import com.example.agentweb.domain.subagent.SubAgentVersionConflictException;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.sqlite.SQLiteConfig;
 import org.sqlite.SQLiteDataSource;
 
 import java.nio.file.Path;
@@ -22,6 +25,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -43,7 +47,9 @@ class SqliteSubAgentRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        SQLiteDataSource dataSource = new SQLiteDataSource();
+        SQLiteConfig sqliteConfig = new SQLiteConfig();
+        sqliteConfig.enforceForeignKeys(true);
+        SQLiteDataSource dataSource = new SQLiteDataSource(sqliteConfig);
         dataSource.setUrl("jdbc:sqlite:" + tempDir.resolve("sub-agent.db"));
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("CREATE TABLE sub_agent_definition (id TEXT PRIMARY KEY,"
@@ -54,9 +60,11 @@ class SqliteSubAgentRepositoryTest {
         jdbc.execute("CREATE TABLE sub_agent_revision (agent_id TEXT NOT NULL,"
                 + "revision INTEGER NOT NULL,config_json TEXT NOT NULL,config_hash TEXT NOT NULL,"
                 + "schema_version TEXT NOT NULL,published_by TEXT NOT NULL,published_at INTEGER NOT NULL,"
-                + "PRIMARY KEY(agent_id,revision))");
+                + "PRIMARY KEY(agent_id,revision),"
+                + "FOREIGN KEY(agent_id) REFERENCES sub_agent_definition(id) ON DELETE CASCADE)");
         jdbc.execute("CREATE TABLE sub_agent_grant (agent_id TEXT NOT NULL,user_id TEXT NOT NULL,"
-                + "granted_by TEXT NOT NULL,granted_at INTEGER NOT NULL,PRIMARY KEY(agent_id,user_id))");
+                + "granted_by TEXT NOT NULL,granted_at INTEGER NOT NULL,PRIMARY KEY(agent_id,user_id),"
+                + "FOREIGN KEY(agent_id) REFERENCES sub_agent_definition(id) ON DELETE CASCADE)");
         jdbc.execute("CREATE TABLE sub_agent_invocation_batch (run_id TEXT PRIMARY KEY,"
                 + "request_hash TEXT NOT NULL,context_json TEXT NOT NULL,outcome TEXT,"
                 + "version INTEGER NOT NULL,created_at INTEGER NOT NULL,finished_at INTEGER)");
@@ -195,6 +203,37 @@ class SqliteSubAgentRepositoryTest {
         assertEquals("ALL_SUCCEEDED", jdbc.queryForObject(
                 "SELECT outcome FROM sub_agent_invocation_batch WHERE run_id='run-1'",
                 String.class));
+    }
+
+    @Test
+    void deletesDefinitionCascadingRevisionsAndGrantsWhilePreservingHistory() {
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-del", config(), NOW);
+        definitionRepository.save(definition);
+        definition.publish(definition.getVersion(), config(), "admin-1", NOW.plusSeconds(1));
+        definitionRepository.save(definition);
+        definition.replaceGrants(definition.getVersion(), Set.of("user-1"), NOW.plusSeconds(2));
+        definitionRepository.save(definition);
+        definitionRepository.replaceGrants(
+                definition.getId(), definition.getAllowedUserIds(), "admin-1", NOW.plusSeconds(2));
+        SqliteSubAgentInvocationRepository invocations = new SqliteSubAgentInvocationRepository(jdbc);
+        invocations.createBatch("run-del", "b".repeat(HASH_LENGTH), "{}",
+                List.of(new SubAgentInvocation("inv-del", "run-del", "agent-del", 1, 0,
+                        "{\"mentionName\":\"reviewer\"}", NOW)));
+
+        assertThrows(SubAgentVersionConflictException.class,
+                () -> definitionRepository.delete("agent-del", definition.getVersion() - 1));
+        assertThrows(SubAgentUnavailableException.class,
+                () -> definitionRepository.delete("missing-agent", 0L));
+
+        definitionRepository.delete("agent-del", definition.getVersion());
+
+        assertTrue(definitionRepository.findById("agent-del").isEmpty());
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sub_agent_revision WHERE agent_id='agent-del'", Integer.class));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sub_agent_grant WHERE agent_id='agent-del'", Integer.class));
+        assertEquals("{\"mentionName\":\"reviewer\"}",
+                invocations.findById("inv-del").orElseThrow().getSnapshotJson());
     }
 
     private SubAgentDraftConfig config() {

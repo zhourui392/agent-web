@@ -1,6 +1,6 @@
 <template>
   <el-dropdown trigger="click" @command="onCommand">
-    <span class="mode-switcher" :title="currentLabel">
+    <span :class="['mode-switcher', { 'is-custom': !!modelValue }]" :title="currentLabel" data-test="mode-switcher">
       <el-icon><magic-stick /></el-icon>
       <span class="mode-label">{{ currentLabel }}</span>
       <el-icon><arrow-down /></el-icon>
@@ -21,7 +21,7 @@
             </div>
           </el-dropdown-item>
         </template>
-        <div class="group-label manage-entry" @click="$emit('manage')">模式管理…</div>
+        <div class="group-label manage-entry" @click="$emit('manage')">管理对话模式…</div>
       </el-dropdown-menu>
     </template>
   </el-dropdown>
@@ -65,17 +65,29 @@ export default {
   height: 30px;
   padding: 0 9px;
   border-radius: var(--aw-radius-sm);
-  border: 1px solid var(--aw-border);
-  background: var(--aw-bg-subtle);
+  border: 1px solid var(--aw-border-subtle);
+  background: transparent;
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--aw-text-primary);
+  color: var(--aw-text-secondary);
   flex-shrink: 0;
-  transition: background-color 0.15s var(--aw-ease), border-color 0.15s var(--aw-ease);
+  transition: background-color 0.15s var(--aw-ease), border-color 0.15s var(--aw-ease),
+    color 0.15s var(--aw-ease);
+}
+.mode-switcher.is-custom {
+  border-color: var(--aw-accent-border);
+  background: var(--aw-accent-soft);
+  color: var(--aw-accent);
 }
 .mode-switcher:hover {
-  background: var(--aw-bg-hover);
+  background: var(--aw-bg-subtle);
   border-color: var(--aw-border-strong);
+  color: var(--aw-text-primary);
+}
+.mode-switcher.is-custom:hover {
+  background: var(--aw-accent-soft);
+  border-color: var(--aw-accent);
+  color: var(--aw-accent);
 }
 .mode-label {
   max-width: 120px;

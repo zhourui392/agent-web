@@ -3,7 +3,10 @@ package com.example.agentweb.app.subagent;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
+import com.example.agentweb.domain.subagent.SubAgentInUseException;
 import com.example.agentweb.domain.subagent.SubAgentRepository;
+import com.example.agentweb.domain.subagent.SubAgentUnavailableException;
+import com.example.agentweb.domain.subagent.SubAgentVersionConflictException;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -38,13 +42,14 @@ class SubAgentAdminAppServiceTest {
 
     @Mock private SubAgentRepository repository;
     @Mock private SubAgentCapabilityPublisher capabilityPublisher;
+    @Mock private SubAgentReferenceQueryService referenceQueryService;
 
     private SubAgentAdminAppService service;
 
     @BeforeEach
     void setUp() {
         service = new SubAgentAdminAppService(
-                repository, capabilityPublisher,
+                repository, capabilityPublisher, referenceQueryService,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -127,5 +132,45 @@ class SubAgentAdminAppServiceTest {
         SubAgentDefinition created = service.create(input, "admin-1");
 
         assertEquals(AgentType.ANTIGRAVITY, created.getDraft().getAgentType());
+    }
+
+    @Test
+    void deleteRemovesUnusedDefinitionWhenVersionMatches() {
+        SubAgentDefinition definition = SubAgentDefinition.create(
+                "agent-1", SubAgentDraftConfig.builder().mentionName("wt-a").displayName("WT A").build(), NOW);
+        when(repository.findById("agent-1")).thenReturn(Optional.of(definition));
+        when(referenceQueryService.findDeleteReferences("agent-1"))
+                .thenReturn(SubAgentReferenceQueryService.SubAgentDeleteReferences.empty());
+
+        service.delete("agent-1", 0L, "admin-1");
+
+        verify(repository).delete("agent-1", 0L);
+    }
+
+    @Test
+    void deleteRejectsMissingStaleActiveAndReferencedDefinitions() {
+        when(repository.findById("missing")).thenReturn(Optional.empty());
+        assertThrows(SubAgentUnavailableException.class,
+                () -> service.delete("missing", 0L, "admin-1"));
+
+        SubAgentDefinition definition = SubAgentDefinition.create(
+                "agent-1", SubAgentDraftConfig.builder().mentionName("wt-a").displayName("WT A").build(), NOW);
+        when(repository.findById("agent-1")).thenReturn(Optional.of(definition));
+        when(referenceQueryService.findDeleteReferences("agent-1"))
+                .thenReturn(SubAgentReferenceQueryService.SubAgentDeleteReferences.empty());
+        assertThrows(SubAgentVersionConflictException.class,
+                () -> service.delete("agent-1", 99L, "admin-1"));
+
+        when(referenceQueryService.findDeleteReferences("agent-1"))
+                .thenReturn(new SubAgentReferenceQueryService.SubAgentDeleteReferences(1, 0, List.of()));
+        assertThrows(SubAgentInUseException.class,
+                () -> service.delete("agent-1", 0L, "admin-1"));
+
+        when(referenceQueryService.findDeleteReferences("agent-1"))
+                .thenReturn(new SubAgentReferenceQueryService.SubAgentDeleteReferences(0, 0, List.of("走查模式")));
+        assertThrows(SubAgentInUseException.class,
+                () -> service.delete("agent-1", 0L, "admin-1"));
+
+        verify(repository, never()).delete(any(), any(Long.class));
     }
 }

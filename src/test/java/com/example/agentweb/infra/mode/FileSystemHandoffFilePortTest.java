@@ -37,6 +37,19 @@ class FileSystemHandoffFilePortTest {
     }
 
     @Test
+    void exportInGitRepoWritesInfoExcludeWithoutCreatingGitignore() throws Exception {
+        Files.createDirectories(tempDir.resolve(".git"));
+        String relative = port.export(tempDir.toString(), "h-git", "# 交接\n内容");
+        assertEquals(".workbench/handoff/h-git.md", relative);
+        Path excludeFile = tempDir.resolve(".git/info/exclude");
+        assertTrue(Files.isRegularFile(excludeFile));
+        String exclude = Files.readString(excludeFile);
+        assertTrue(exclude.contains(".workbench/handoff/"));
+        assertTrue(exclude.contains(".worktrees/"));
+        assertTrue(!Files.exists(tempDir.resolve(".gitignore")));
+    }
+
+    @Test
     void readMissingFileReturnsNull() {
         assertNull(port.readContent(tempDir.toString(), ".workbench/handoff/nope.md"));
         assertNull(port.readContent(tempDir.toString(), null));

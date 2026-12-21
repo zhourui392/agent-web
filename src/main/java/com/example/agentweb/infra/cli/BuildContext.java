@@ -24,6 +24,7 @@ public final class BuildContext {
     private final String reasoningEffort;
     private final boolean explicitApiKey;
     private final boolean sandboxBypassOverride;
+    private final boolean workflowMcpEnabled;
     private final List<String> additionalDirs;
     private final SandboxMode sandboxMode;
 
@@ -37,6 +38,7 @@ public final class BuildContext {
         this.reasoningEffort = builder.reasoningEffort;
         this.explicitApiKey = builder.explicitApiKey;
         this.sandboxBypassOverride = builder.sandboxBypassOverride;
+        this.workflowMcpEnabled = builder.workflowMcpEnabled;
         this.additionalDirs = builder.additionalDirs == null || builder.additionalDirs.isEmpty()
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<String>(builder.additionalDirs));
@@ -79,6 +81,15 @@ public final class BuildContext {
         return sandboxBypassOverride;
     }
 
+    /**
+     * 当前会话是否挂载了内置 {@code agent_workflow} MCP 服务。
+     *
+     * @return {@code true} 表示已挂载
+     */
+    public boolean isWorkflowMcpEnabled() {
+        return workflowMcpEnabled;
+    }
+
     public List<String> getAdditionalDirs() {
         return additionalDirs;
     }
@@ -104,6 +115,7 @@ public final class BuildContext {
         private String reasoningEffort;
         private boolean explicitApiKey;
         private boolean sandboxBypassOverride;
+        private boolean workflowMcpEnabled;
         private List<String> additionalDirs = Collections.emptyList();
         private SandboxMode sandboxMode;
 
@@ -149,6 +161,17 @@ public final class BuildContext {
 
         public Builder sandboxBypassOverride(boolean value) {
             this.sandboxBypassOverride = value;
+            return this;
+        }
+
+        /**
+         * 标记当前执行已注入内置 {@code agent_workflow} MCP 服务。
+         *
+         * @param value 是否启用
+         * @return 当前构建器
+         */
+        public Builder workflowMcpEnabled(boolean value) {
+            this.workflowMcpEnabled = value;
             return this;
         }
 

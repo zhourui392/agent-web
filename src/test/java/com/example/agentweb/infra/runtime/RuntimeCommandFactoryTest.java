@@ -3,6 +3,7 @@ package com.example.agentweb.infra.runtime;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.SandboxMode;
 import com.example.agentweb.app.runtime.port.SubAgentBinding;
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
@@ -146,6 +147,56 @@ class RuntimeCommandFactoryTest {
     }
 
     @Test
+    void subAgentCommandEscapesMultilineAndLongDeveloperInstructions() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-multiline-inst"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-multiline", primary, Collections.singletonList(primary));
+        String body = "Rule 1: \"strict\"\n\tRule 2: keep\\path\r\n" + "x".repeat(5000);
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-long")
+                .revision(1)
+                .configurationHash("f".repeat(64))
+                .developerInstructions(body)
+                .build();
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-multiline-inst"))
+                        .materialize(plan);
+
+        List<String> tokens = new RuntimeCommandFactory("codex").create(plan, workspace);
+
+        String expected = "developer_instructions=\"Rule 1: \\\"strict\\\"\\n\\tRule 2: keep\\\\path\\r\\n"
+                + "x".repeat(5000) + "\"";
+        assertOption(tokens, "-c", expected);
+    }
+
+    @Test
+    void subAgentCommandRejectsForbiddenControlCharsInDeveloperInstructions() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-ctrl-inst"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-ctrl", primary, Collections.singletonList(primary));
+        SubAgentBinding binding = SubAgentBinding.builder()
+                .agentId("agent-ctrl")
+                .revision(1)
+                .configurationHash("0".repeat(64))
+                .developerInstructions("bad\u0007bell")
+                .build();
+        AgentExecutionPlan plan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null, binding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-ctrl-inst"))
+                        .materialize(plan);
+
+        assertThrows(IllegalStateException.class,
+                () -> new RuntimeCommandFactory("codex").create(plan, workspace));
+    }
+
+    @Test
     void gradedSubAgentsRespectSandboxModeWhenBypassDisabled() throws Exception {
         Path primary = Files.createDirectory(tempDir.resolve("primary-graded"));
         AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
@@ -250,6 +301,43 @@ class RuntimeCommandFactoryTest {
                 .noneMatch(value -> value.startsWith("model_context_window=")));
         assertTrue(optionValues(tokens, "-c").stream()
                 .noneMatch(value -> value.startsWith("developer_instructions=")));
+    }
+
+    @Test
+    void workflowMcpOverridesInjectedForChatButSuppressedForSubAgent() throws Exception {
+        Path primary = Files.createDirectory(tempDir.resolve("primary-wf-mcp"));
+        AgentExecutionPlan base = RuntimePlanFixtures.readOnly(
+                "exec-wf-chat", primary, Collections.singletonList(primary));
+        WorkflowMcpBinding wfBinding = new WorkflowMcpBinding(WorkflowMcpBinding.Spec.builder()
+                .endpoint("http://127.0.0.1:18092/internal/mcp/workflow")
+                .token("ephemeral-token-value")
+                .build());
+        AgentExecutionPlan chatPlan = base.withWorkflowMcpBinding(wfBinding);
+        RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace =
+                new RuntimeWorkspaceMaterializer(tempDir.resolve("runtime-wf-mcp"))
+                        .materialize(chatPlan);
+
+        List<String> chatTokens = new RuntimeCommandFactory("codex").create(chatPlan, workspace);
+
+        assertOption(chatTokens, "-c",
+                "mcp_servers.agent_workflow.url=\"http://127.0.0.1:18092/internal/mcp/workflow\"");
+        assertOption(chatTokens, "-c",
+                "mcp_servers.agent_workflow.bearer_token_env_var=\"AGENT_WEB_WORKFLOW_TOKEN\"");
+        assertOption(chatTokens, "-c", "mcp_servers.agent_workflow.required=false");
+        assertOption(chatTokens, "-c", "mcp_servers.agent_workflow.default_tools_approval_mode=\"approve\"");
+        assertFalse(chatTokens.toString().contains("ephemeral-token-value"));
+
+        SubAgentBinding subBinding = SubAgentBinding.builder()
+                .agentId("agent-sub").revision(1).configurationHash("f".repeat(64)).build();
+        AgentExecutionPlan subPlan = new AgentExecutionPlan(
+                base.getExecutionIdentity(), base.getRuntimeSelection(),
+                base.getPromptPayload(), base.getWorkspaceLayout(),
+                base.getCapabilityBinding(), base.getRuntimeLimits(), null,
+                subBinding, wfBinding, Collections.emptySet(), Collections.emptySet());
+        List<String> subTokens = new RuntimeCommandFactory("codex").create(subPlan, workspace);
+
+        assertTrue(optionValues(subTokens, "-c").stream()
+                .noneMatch(value -> value.startsWith("mcp_servers.agent_workflow.")));
     }
 
     private void assertOrdered(List<String> tokens, String... expected) {

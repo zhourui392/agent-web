@@ -164,6 +164,7 @@ public class SqliteInitializer {
         migrateChatRecallObservation();
         createToolInvocationStatisticsIndexes();
         migrateChatModeUnification();
+        migrateOrchestrationPlanningAndHandoff();
     }
 
     /**
@@ -192,6 +193,37 @@ public class SqliteInitializer {
             jdbc.execute("ALTER TABLE chat_mode ADD COLUMN orchestration_policy_json TEXT");
         } catch (Exception ignored) {
             // column already exists
+        }
+    }
+
+    private void migrateOrchestrationPlanningAndHandoff() {
+        for (String column : new String[]{
+                "plan_step_id TEXT",
+                "base_delegation_id TEXT",
+                "inspect_delegation_id TEXT"}) {
+            try {
+                jdbc.execute("ALTER TABLE agent_delegation ADD COLUMN " + column);
+            } catch (Exception ignored) {
+                // column already exists
+            }
+        }
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS agent_orchestration_plan ("
+                    + "parent_run_id TEXT PRIMARY KEY, "
+                    + "revision INTEGER NOT NULL CHECK (revision >= 1), "
+                    + "summary TEXT NOT NULL DEFAULT '', "
+                    + "approval_mode TEXT NOT NULL CHECK (approval_mode IN ('AUTO_EXECUTE', 'CONFIRM_BEFORE_RUN')), "
+                    + "approval_status TEXT NOT NULL CHECK (approval_status IN ("
+                    + "'NOT_REQUIRED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED')), "
+                    + "approval_comment TEXT, "
+                    + "steps_json TEXT NOT NULL, "
+                    + "version INTEGER NOT NULL DEFAULT 0 CHECK (version >= 0), "
+                    + "created_at INTEGER NOT NULL, "
+                    + "updated_at INTEGER NOT NULL, "
+                    + "decided_at INTEGER, "
+                    + "FOREIGN KEY (parent_run_id) REFERENCES chat_run(id) ON DELETE CASCADE)");
+        } catch (Exception ignored) {
+            // table already exists or schema not yet initialized
         }
     }
 

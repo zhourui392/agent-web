@@ -69,13 +69,52 @@ class AntigravityCliDialectTest {
                 "--conversation", "conv-42",
                 "--model", "gemini-4-neon-high",
                 "--effort", "high",
-                "--mode", "plan",
-                "--sandbox",
-                "--settings", "{\"modelProvider\":\"gemini\"}",
+                "--sandbox"
+        ), cmd.subList(0, 13));
+        assertFalse(cmd.contains("--mode"));
+        assertEquals("--settings", cmd.get(13));
+        assertTrue(cmd.get(14).contains("\"modelProvider\":\"gemini\""));
+        assertTrue(cmd.get(14).contains("\"read_file(*)\""));
+        assertTrue(cmd.get(14).contains("\"view_file(*)\""));
+        assertTrue(cmd.get(14).contains("\"command(git rev-parse*)\""));
+        assertTrue(cmd.get(14).contains("\"command(git merge-base*)\""));
+        assertTrue(cmd.get(14).contains("\"command(git branch*)\""));
+        assertTrue(cmd.get(14).contains("\"command(git ls-files*)\""));
+        assertFalse(cmd.get(14).contains("\"command(*)\""));
+        assertFalse(cmd.get(14).contains("\"write_file(*)\""));
+        assertFalse(cmd.get(14).contains("\"command(git push*)\""));
+        assertFalse(cmd.get(14).contains("\"deny\""));
+        assertEquals(Arrays.asList(
                 "--add-dir", "/extra/a",
                 "--add-dir", "/extra/b",
                 "--print-timeout", "10m"
-        ), cmd);
+        ), cmd.subList(15, cmd.size()));
+    }
+
+    @Test
+    void buildCommand_workspaceWriteWithoutBypass_shouldUseAcceptEditsAndWritePermissions() {
+        config.setSandboxBypass(false);
+        BuildContext ctx = BuildContext.builder()
+                .config(config)
+                .userMessage("edit")
+                .sandboxMode(SandboxMode.WORKSPACE_WRITE)
+                .build();
+
+        List<String> cmd = dialect.buildCommand(ctx);
+
+        assertTrue(cmd.contains("--mode"));
+        assertTrue(cmd.contains("accept-edits"));
+        assertTrue(cmd.contains("--sandbox"));
+        int settingsIdx = cmd.indexOf("--settings");
+        assertTrue(settingsIdx >= 0);
+        String settings = cmd.get(settingsIdx + 1);
+        assertTrue(settings.contains("\"view_file(*)\""));
+        assertTrue(settings.contains("\"write_file(*)\""));
+        assertTrue(settings.contains("\"edit_file(*)\""));
+        assertTrue(settings.contains("\"command(*)\""));
+        assertTrue(settings.contains("\"deny\""));
+        assertTrue(settings.contains("\"command(git push*)\""));
+        assertFalse(settings.contains("\"modelProvider\""));
     }
 
     @Test
@@ -109,6 +148,23 @@ class AntigravityCliDialectTest {
         assertTrue(cmd.contains("--dangerously-skip-permissions"));
         assertFalse(cmd.contains("--mode"));
         assertFalse(cmd.contains("--sandbox"));
+    }
+
+    @Test
+    void buildCommand_effortWithoutModel_shouldOmitEffortFlag() {
+        config.setModel(null);
+        config.setSandboxBypass(false);
+        BuildContext ctx = BuildContext.builder()
+                .config(config)
+                .userMessage("review")
+                .reasoningEffort("high")
+                .sandboxMode(SandboxMode.READ_ONLY)
+                .build();
+
+        List<String> cmd = dialect.buildCommand(ctx);
+
+        assertFalse(cmd.contains("--model"));
+        assertFalse(cmd.contains("--effort"));
     }
 
     @Test
@@ -166,5 +222,21 @@ class AntigravityCliDialectTest {
         assertFalse(dialect.isTurnEnd(
                 "{\"event\":\"step_update\",\"step_update\":{\"text_delta\":\"result\"}}"));
         assertFalse(dialect.isTurnEnd("not json"));
+    }
+
+    @Test
+    void buildCommand_workflowMcpEnabled_shouldAllowAgentWorkflowTools() {
+        config.setSandboxBypass(false);
+        BuildContext ctx = BuildContext.builder()
+                .config(config)
+                .userMessage("create parallel task")
+                .sandboxMode(SandboxMode.WORKSPACE_WRITE)
+                .workflowMcpEnabled(true)
+                .build();
+
+        List<String> cmd = dialect.buildCommand(ctx);
+        int settingsIdx = cmd.indexOf("--settings");
+        assertTrue(settingsIdx >= 0);
+        assertTrue(cmd.get(settingsIdx + 1).contains("\"mcp_agent_workflow_*\""));
     }
 }

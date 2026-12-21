@@ -1,10 +1,10 @@
 package com.example.agentweb.app.chatrun;
 
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
+import com.example.agentweb.app.runtime.port.WorkflowChatMcpPort;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -26,8 +26,7 @@ public final class ChatRunTerminalFinalizer {
 
     private final ChatRunRuntimeHandleStore handleStore;
     private final ChatRunEventAppender eventAppender;
-    private ChatRunOrchestrationHook orchestrationHook;
-    private ObjectProvider<ChatRunOrchestrationHook> orchestrationHookProvider;
+    private WorkflowChatMcpPort workflowChatMcpPort;
 
     public ChatRunTerminalFinalizer(
             ChatRunRuntimeHandleStore handleStore,
@@ -37,23 +36,13 @@ public final class ChatRunTerminalFinalizer {
     }
 
     /**
-     * Optional orchestration hook setter for direct unit test injection.
+     * 注入可选的并行任务对话 MCP 端口以在终态吊销租约。
      *
-     * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
+     * @param workflowChatMcpPort 并行任务 MCP 端口
      */
-    public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
-        this.orchestrationHook = orchestrationHook;
-    }
-
-    /**
-     * Lazily resolves the orchestration hook to avoid startup circular references
-     * between {@code ChatRunLifecycleService} and {@code OrchestrationAppService}.
-     *
-     * @param provider Spring object provider for {@link ChatRunOrchestrationHook}
-     */
-    @Autowired
-    void setOrchestrationHookProvider(ObjectProvider<ChatRunOrchestrationHook> provider) {
-        this.orchestrationHookProvider = provider;
+    @Autowired(required = false)
+    public void setWorkflowChatMcpPort(WorkflowChatMcpPort workflowChatMcpPort) {
+        this.workflowChatMcpPort = workflowChatMcpPort;
     }
 
     public void finalizeFirstTerminal(ChatRun run, Instant terminalAt) {
@@ -62,20 +51,12 @@ public final class ChatRunTerminalFinalizer {
                     "chat run and terminal time must not be null");
         }
         run.requireTerminal();
-        handleStore.delete(run.getId());
-        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
-        if (hook != null) {
-            hook.onParentTerminal(run.getId().getValue());
+        if (workflowChatMcpPort != null) {
+            workflowChatMcpPort.revokeRun(run.getId().getValue());
         }
+        handleStore.delete(run.getId());
         eventAppender.appendToExistingRun(run, Collections.singletonList(
                 new ChatRunEventDraft("terminal", terminalPayload(run))), terminalAt);
-    }
-
-    private ChatRunOrchestrationHook resolveOrchestrationHook() {
-        if (orchestrationHook != null) {
-            return orchestrationHook;
-        }
-        return orchestrationHookProvider == null ? null : orchestrationHookProvider.getIfAvailable();
     }
 
     private String terminalPayload(ChatRun run) {

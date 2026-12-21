@@ -44,7 +44,38 @@ public interface AgentDelegationRepository {
     Optional<AgentDelegation> findByClientRequestId(String parentRunId, String clientRequestId);
 
     /**
-     * Finds all non-terminal delegations across all parent runs for restart recovery.
+     * Lists all delegations belonging to a {@code STATE_MACHINE} plan ordered by sequence number.
+     *
+     * @param planId orchestration plan ID
+     * @return delegations for the plan
+     */
+    default List<AgentDelegation> findByPlanId(String planId) {
+        throw new UnsupportedOperationException("findByPlanId not implemented");
+    }
+
+    /**
+     * Finds a delegation by plan ID and client idempotency key.
+     *
+     * @param planId          orchestration plan ID
+     * @param clientRequestId client idempotency key
+     * @return matching delegation if present
+     */
+    default Optional<AgentDelegation> findByPlanClientRequestId(String planId, String clientRequestId) {
+        throw new UnsupportedOperationException("findByPlanClientRequestId not implemented");
+    }
+
+    /**
+     * Computes the next 1-based monotonic {@code sequence_no} within the given plan.
+     *
+     * @param planId orchestration plan ID
+     * @return next sequence number
+     */
+    default int nextSequenceNoForPlan(String planId) {
+        throw new UnsupportedOperationException("nextSequenceNoForPlan not implemented");
+    }
+
+    /**
+     * Finds all non-terminal delegations across all parent runs and plans for restart recovery.
      *
      * @return active delegations
      */

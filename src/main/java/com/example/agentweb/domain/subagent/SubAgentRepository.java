@@ -23,4 +23,12 @@ public interface SubAgentRepository {
 
     void replaceGrants(String agentId, Set<String> userIds,
                        String grantedBy, Instant grantedAt);
+
+    /**
+     * 按乐观锁版本删除子 agent 定义及其版本与授权记录。
+     *
+     * @param id              子 agent ID
+     * @param expectedVersion 乐观锁期望版本
+     */
+    void delete(String id, long expectedVersion);
 }

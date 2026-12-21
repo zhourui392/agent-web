@@ -7,10 +7,12 @@ import com.example.agentweb.support.RealTempDir;
 
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 真实路径策略应在每次校验时读取最新运行配置。
@@ -38,6 +40,21 @@ class RealPathWorkspacePolicyRuntimeSettingsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> policy.requireExistingDirectory(firstRoot.toString()));
         assertEquals(secondRoot.toString(), policy.requireExistingDirectory(secondRoot.toString()));
+    }
+
+    @Test
+    void defaultWorkspaceRoot_followsRuntimeSettingsAndSkipsMissingRoots() {
+        AtomicReference<WorkspaceSettings> current = new AtomicReference<WorkspaceSettings>(settings(firstRoot));
+        RealPathWorkspacePolicy policy = new RealPathWorkspacePolicy(current::get);
+
+        assertEquals(Optional.of(firstRoot.toString()), policy.defaultWorkspaceRoot());
+
+        current.set(settings(secondRoot));
+        assertEquals(Optional.of(secondRoot.toString()), policy.defaultWorkspaceRoot());
+
+        Path missing = firstRoot.resolve("does-not-exist");
+        current.set(settings(missing));
+        assertTrue(policy.defaultWorkspaceRoot().isEmpty());
     }
 
     private WorkspaceSettings settings(Path root) {

@@ -28,9 +28,9 @@ public final class AgentExecutionPlan {
     private final RuntimeLimits runtimeLimits;
     private final String resumeId;
     private final SubAgentBinding subAgentBinding;
+    private final WorkflowMcpBinding workflowMcpBinding;
     private final Set<String> requiredSkillIds;
     private final Set<String> requiredMcpServerIds;
-    private final OrchestrationMcpBinding orchestrationMcpBinding;
 
     public AgentExecutionPlan(ExecutionIdentity executionIdentity,
                               RuntimeSelection runtimeSelection,
@@ -80,6 +80,38 @@ public final class AgentExecutionPlan {
             SubAgentBinding subAgentBinding,
             Set<String> requiredSkillIds,
             Set<String> requiredMcpServerIds) {
+        this(executionIdentity, runtimeSelection, promptPayload, workspaceLayout,
+                capabilityBinding, runtimeLimits, resumeId, subAgentBinding, null,
+                requiredSkillIds, requiredMcpServerIds);
+    }
+
+    /**
+     * 完整构造器（含可选并行任务 MCP 绑定）。
+     *
+     * @param executionIdentity    执行身份
+     * @param runtimeSelection     运行时选择
+     * @param promptPayload        提示词载荷
+     * @param workspaceLayout      工作区布局
+     * @param capabilityBinding    能力绑定
+     * @param runtimeLimits        运行限制
+     * @param resumeId             续聊 ID
+     * @param subAgentBinding      子 agent 绑定（非空时禁止挂载对话级 MCP）
+     * @param workflowMcpBinding   并行任务 MCP 绑定
+     * @param requiredSkillIds     必选 Skill ID
+     * @param requiredMcpServerIds 必选 MCP Server ID
+     */
+    public AgentExecutionPlan(
+            ExecutionIdentity executionIdentity,
+            RuntimeSelection runtimeSelection,
+            PromptPayload promptPayload,
+            WorkspaceLayout workspaceLayout,
+            ResolvedCapabilityBinding capabilityBinding,
+            RuntimeLimits runtimeLimits,
+            String resumeId,
+            SubAgentBinding subAgentBinding,
+            WorkflowMcpBinding workflowMcpBinding,
+            Set<String> requiredSkillIds,
+            Set<String> requiredMcpServerIds) {
         this.executionIdentity = Objects.requireNonNull(
                 executionIdentity, "executionIdentity");
         this.runtimeSelection = Objects.requireNonNull(runtimeSelection, "runtimeSelection");
@@ -91,41 +123,23 @@ public final class AgentExecutionPlan {
         this.resumeId = resumeId == null || resumeId.trim().isEmpty()
                 ? null : resumeId.trim();
         this.subAgentBinding = subAgentBinding;
+        this.workflowMcpBinding = workflowMcpBinding;
         this.requiredSkillIds = immutableIdentifiers(requiredSkillIds, "required Skill ids");
         this.requiredMcpServerIds = immutableIdentifiers(
                 requiredMcpServerIds, "required MCP Server ids");
-        this.orchestrationMcpBinding = null;
-    }
-
-    private AgentExecutionPlan(AgentExecutionPlan source,
-                               OrchestrationMcpBinding orchestrationMcpBinding) {
-        if (source.subAgentBinding != null && orchestrationMcpBinding != null) {
-            throw new IllegalStateException(
-                    "sub-agent execution plan must not carry orchestration MCP binding");
-        }
-        this.executionIdentity = source.executionIdentity;
-        this.runtimeSelection = source.runtimeSelection;
-        this.promptPayload = source.promptPayload;
-        this.workspaceLayout = source.workspaceLayout;
-        this.capabilityBinding = source.capabilityBinding;
-        this.runtimeLimits = source.runtimeLimits;
-        this.resumeId = source.resumeId;
-        this.subAgentBinding = source.subAgentBinding;
-        this.requiredSkillIds = source.requiredSkillIds;
-        this.requiredMcpServerIds = source.requiredMcpServerIds;
-        this.orchestrationMcpBinding = orchestrationMcpBinding;
     }
 
     /**
-     * Returns a copy of this execution plan with the built-in orchestration MCP binding attached.
-     * Sub-agent plans ({@code subAgentBinding != null}) are rejected to prevent recursive spawning.
+     * 返回附加指定并行任务 MCP 绑定的新计划副本。
      *
-     * @param binding orchestration MCP binding, may be {@code null}
-     * @return copy with binding attached
-     * @throws IllegalStateException if attached to a sub-agent execution plan
+     * @param binding 并行任务 MCP 绑定
+     * @return 新的不可变执行计划
      */
-    public AgentExecutionPlan withOrchestrationMcpBinding(OrchestrationMcpBinding binding) {
-        return new AgentExecutionPlan(this, binding);
+    public AgentExecutionPlan withWorkflowMcpBinding(WorkflowMcpBinding binding) {
+        return new AgentExecutionPlan(
+                executionIdentity, runtimeSelection, promptPayload, workspaceLayout,
+                capabilityBinding, runtimeLimits, resumeId, subAgentBinding, binding,
+                requiredSkillIds, requiredMcpServerIds);
     }
 
     private static Set<String> immutableIdentifiers(Set<String> values, String name) {

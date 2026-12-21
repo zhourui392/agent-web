@@ -25,7 +25,6 @@ import com.example.agentweb.domain.chatrun.ChatRunRepository;
 import com.example.agentweb.domain.chatrun.RunSessionOriginPolicy;
 import com.example.agentweb.domain.shared.AgentType;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
@@ -67,8 +66,6 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
     private final ChatRunRuntimeSelectionStore selectionStore;
     private final SubAgentBatchSubmissionService subAgentBatchSubmissionService;
     private final SubAgentInvocationAppService subAgentInvocationAppService;
-    private ChatRunOrchestrationHook orchestrationHook;
-    private ObjectProvider<ChatRunOrchestrationHook> orchestrationHookProvider;
 
     /**
      * Source-compatible legacy construction path. The gateway is intentionally ignored;
@@ -281,10 +278,8 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         Instant now = clock.instant();
         ChatRunCancellationDecision decision = run.requestCancellation(now);
         if (decision.isTerminalTransition()) {
-            revokeOrchestrationLease(run.getId());
             terminalFinalizer.finalizeFirstTerminal(run, now);
         } else if (decision.isChanged()) {
-            revokeOrchestrationLease(run.getId());
             eventAppender.appendToExistingRun(run, Collections.singletonList(
                     new ChatRunEventDraft("run_status", statusPayload(run))), now);
             if (decision.isProcessStopRequired()) {
@@ -299,40 +294,6 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         return ChatRunView.from(run, eventStore.findEarliestSequence(run.getId()));
     }
 
-    /**
-     * Optional orchestration hook setter for direct unit test injection.
-     *
-     * @param orchestrationHook orchestration lifecycle hook, may be {@code null}
-     */
-    public void setOrchestrationHook(ChatRunOrchestrationHook orchestrationHook) {
-        this.orchestrationHook = orchestrationHook;
-    }
-
-    /**
-     * Lazily resolves the orchestration hook to avoid startup circular references
-     * between {@code ChatRun} and {@code OrchestrationAppService}.
-     *
-     * @param provider Spring object provider for {@link ChatRunOrchestrationHook}
-     */
-    @Autowired
-    void setOrchestrationHookProvider(ObjectProvider<ChatRunOrchestrationHook> provider) {
-        this.orchestrationHookProvider = provider;
-    }
-
-    private ChatRunOrchestrationHook resolveOrchestrationHook() {
-        if (orchestrationHook != null) {
-            return orchestrationHook;
-        }
-        return orchestrationHookProvider == null ? null : orchestrationHookProvider.getIfAvailable();
-    }
-
-    private void revokeOrchestrationLease(ChatRunId runId) {
-        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
-        if (hook != null) {
-            hook.revokeLeaseImmediately(runId.getValue());
-        }
-    }
-
     private void requestRuntimeStop(ChatRunId runId) {
         if (executionGateway == null || handleStore == null) {
             LOG.error("Common execution gateway is unavailable; cancellation remains persisted "
@@ -345,10 +306,6 @@ public class ChatRunAppServiceImpl implements ChatRunAppService {
         }
         if (subAgentInvocationAppService != null) {
             subAgentInvocationAppService.stopAll(runId.getValue());
-        }
-        ChatRunOrchestrationHook hook = resolveOrchestrationHook();
-        if (hook != null) {
-            hook.onParentStopRequested(runId.getValue());
         }
         if (!handle.isPresent()) {
             LOG.debug("Runtime handle is not bound yet; launcher will reconcile cancellation, "

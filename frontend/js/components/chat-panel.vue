@@ -52,11 +52,27 @@
         <ConversationTimeline
           :messages="conversationMessages"
           :busy-delegation-actions="busyDelegationActions"
+          :busy-plan-actions="busyPlanActions"
+          :busy-plan-step-key="busyPlanStepKey"
+          :is-run-active="sending"
+          :default-workspace-root="workingDir"
+          :created-workflows-by-client-request-id="createdWorkflowsByClientRequestId"
+          :busy-workflow-draft-ids="busyWorkflowDraftIds"
+          :workflow-draft-errors="workflowDraftErrors"
           @open-document="() => {}"
           @stop-sub-agent="stopSubAgent"
           @stop-delegation="stopDelegation"
           @integrate-delegation="integrateDelegation"
           @cleanup-delegation="cleanupDelegation"
+          @approve-plan="approvePlan"
+          @reject-plan="rejectPlan"
+          @approve-plan-step="approvePlanStep"
+          @reject-plan-step="rejectPlanStep"
+          @retry-plan-step="retryPlanStep"
+          @resume-plan="resumePlan"
+          @inspect-delegation-diff="openDelegationDiff"
+          @preview-artifact="openArtifactPreview"
+          @confirm-workflow-draft="confirmWorkflowDraft"
         >
           <template #message-actions="{ view }">
             <button
@@ -143,6 +159,22 @@ v-model="feedbackCommentDraft" type="textarea" :rows="5"
         <el-button type="primary" :loading="feedbackSaving" @click="submitFeedbackComment">提交</el-button>
       </template>
     </el-dialog>
+
+    <DelegationInspectDrawer
+      v-model="inspectDrawer.visible"
+      :mode="inspectDrawer.mode"
+      :title="inspectDrawer.title"
+      :loading="inspectDrawer.loading"
+      :error="inspectDrawer.error"
+      :diff="inspectDrawer.diff"
+      :repos="inspectDrawer.repos"
+      :selected-repo="inspectDrawer.selectedRepo"
+      :selected-file="inspectDrawer.selectedFile"
+      :artifact="inspectDrawer.artifact"
+      :is-mobile="isMobile"
+      @select-repo="selectDiffRepo"
+      @select-file="selectDiffFile"
+    />
   </div>
 </template>
 
@@ -161,18 +193,34 @@ import { useImageUpload } from '../composables/useImageUpload.js';
 import { useSlashCommandInteraction } from '../composables/useSlashCommandInteraction.ts';
 import { useResumableRun } from '../composables/useResumableRun.js';
 import {
-  listSessionDelegations,
   stopRunDelegation,
   integrateRunDelegation,
   cleanupRunDelegationWorktree,
+  approveRunOrchestrationPlan,
+  rejectRunOrchestrationPlan,
+  approveRunPlanStep,
+  rejectRunPlanStep,
+  getRunDelegationDiff,
+  previewRunArtifact,
+  retryRunPlanStep,
+  resumeRunOrchestrationPlan,
 } from '../api/delegation.js';
 import {
   mergeDelegationSnapshots,
   applyWorktreeActionResult,
 } from '../lib/delegation-state.js';
+import {
+  createWorkflowPlan,
+  listWorkflowPlans,
+} from '../api/workflow.js';
+import {
+  buildCreateRequestFromDraft,
+  hasWorkflowDraftBlock,
+} from '../lib/workflow-draft-card.js';
 import { ref, computed, onMounted, nextTick, watch, provide } from 'vue';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import ConversationTimeline from './conversation/ConversationTimeline.vue';
+import DelegationInspectDrawer from './conversation/DelegationInspectDrawer.vue';
 import InputArea from './InputArea.vue';
 import CommandPopup from './CommandPopup.vue';
 import PendingImageList from './PendingImageList.vue';
@@ -183,7 +231,7 @@ import {
 
 const ChatPanel = {
     name: 'ChatPanel',
-    components: { ConversationTimeline, InputArea, CommandPopup, PendingImageList },
+    components: { ConversationTimeline, DelegationInspectDrawer, InputArea, CommandPopup, PendingImageList },
     props: {
       workingDir: { type: String, default: '' },
       agentType: { type: String, default: 'CODEX' },
@@ -197,13 +245,17 @@ const ChatPanel = {
       agentLabel: { type: String, default: '' },
       currentBranch: { type: String, default: '' },
     },
-    emits: ['session-created', 'refresh-history'],
+    emits: ['session-created', 'refresh-history', 'workflow-created'],
     setup(props, { emit }) {
       // ===== 聊天状态(组件自有) =====
       const messages = ref([]);
       const userInput = ref('');
       const subAgentTargets = ref([]);
       const busyDelegationActions = ref({});
+      const busyPlanActions = ref({});
+      const createdWorkflowsByClientRequestId = ref({});
+      const busyWorkflowDraftIds = ref({});
+      const workflowDraftErrors = ref({});
       const sending = ref(false);
       const sessionId = ref('');
       const resumeId = ref('');
@@ -346,6 +398,7 @@ const ChatPanel = {
             documentReferences: [],
             streaming: isLastAgent && sending.value,
             delegations: msg.delegations || [],
+            orchestrationPlan: msg.orchestrationPlan || null,
           };
         });
         // 连接中断提示
@@ -411,62 +464,8 @@ const ChatPanel = {
         ElMessage.success('上下文已清除');
       };
 
-      async function hydrateSessionDelegations(sid) {
-        if (!sid) return;
-        let groups;
-        try {
-          groups = await listSessionDelegations(sid);
-        } catch (e) {
-          return;
-        }
-        if (!Array.isArray(groups) || groups.length === 0) return;
-        for (const group of groups) {
-          if (!group || !Array.isArray(group.delegations) || group.delegations.length === 0) continue;
-          if (sending.value && activeRunId.value && group.runId === activeRunId.value) continue;
-          const merged = mergeDelegationSnapshots([], group.runId, group.delegations);
-          if (group.assistantMessageId != null) {
-            const assistantMsg = messages.value.find(
-              (m) => m.role === 'agent' && m.id === group.assistantMessageId,
-            );
-            if (assistantMsg) {
-              assistantMsg.runId = group.runId;
-              assistantMsg.delegations = mergeDelegationSnapshots(
-                assistantMsg.delegations || [],
-                group.runId,
-                group.delegations,
-              );
-              continue;
-            }
-          }
-          const existingByRun = messages.value.find(
-            (m) => m.role === 'agent' && m.runId === group.runId,
-          );
-          if (existingByRun) {
-            existingByRun.delegations = mergeDelegationSnapshots(
-              existingByRun.delegations || [],
-              group.runId,
-              group.delegations,
-            );
-            continue;
-          }
-          const orphanMsg = {
-            id: null,
-            role: 'agent',
-            runId: group.runId,
-            segments: [],
-            delegations: merged,
-            recall: null,
-            recallOpen: false,
-          };
-          const userIdx = messages.value.findIndex(
-            (m) => m.role === 'user' && m.id === group.userMessageId,
-          );
-          if (userIdx >= 0) {
-            messages.value.splice(userIdx + 1, 0, orphanMsg);
-          } else {
-            messages.value.push(orphanMsg);
-          }
-        }
+      async function hydrateSessionDelegations() {
+        // Legacy in-chat delegation endpoints have been removed; keep no-op to avoid 404s.
       }
 
       async function reloadMessages() {
@@ -516,7 +515,7 @@ const ChatPanel = {
       } = useImageUpload({ ensureSession, sessionId, workingDir: workingDirRef });
       const {
         activeRunId, runStatus, lastAppliedEventSeq, reconnecting,
-        restoreActiveRun, sendMessageStream, resetRunState
+        restoreActiveRun, attachRun, sendMessageStream, resetRunState
       } = useResumableRun({
         messages, userInput, sending, sessionId, resumeId, chatContainer, ragRecall,
         ragEnabled: computed(() => props.ragEnabled),
@@ -664,17 +663,229 @@ const ChatPanel = {
         }
       };
 
+      const setPlanBusy = (runId, action) => {
+        busyPlanActions.value = {
+          ...busyPlanActions.value,
+          [runId]: action,
+        };
+      };
+
+      const updateMessagePlan = (runId, plan) => {
+        for (const msg of messages.value) {
+          if (msg.role === 'agent' && (msg.runId === runId || msg.orchestrationPlan?.parentRunId === runId)) {
+            msg.orchestrationPlan = plan;
+          }
+        }
+      };
+
+      const approvePlan = async ({ runId, comment }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId) return;
+        setPlanBusy(targetRunId, 'approve');
+        try {
+          const updated = await approveRunOrchestrationPlan(targetRunId, comment);
+          updateMessagePlan(targetRunId, updated);
+          ElMessage.success('已确认执行计划');
+        } catch (error) {
+          ElMessage.error('确认计划失败: ' + ((error && error.message) || error));
+        } finally {
+          setPlanBusy(targetRunId, '');
+        }
+      };
+
+      const rejectPlan = async ({ runId, comment }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId) return;
+        setPlanBusy(targetRunId, 'reject');
+        try {
+          const updated = await rejectRunOrchestrationPlan(targetRunId, comment);
+          updateMessagePlan(targetRunId, updated);
+          ElMessage.info('已驳回计划，等待主 Agent 调整');
+        } catch (error) {
+          ElMessage.error('驳回计划失败: ' + ((error && error.message) || error));
+        } finally {
+          setPlanBusy(targetRunId, '');
+        }
+      };
+
+      const busyPlanStepKey = ref('');
+
+      const approvePlanStep = async ({ runId, stepId, comment }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !stepId) return;
+        busyPlanStepKey.value = `${targetRunId}:${stepId}:approve`;
+        try {
+          const updated = await approveRunPlanStep(targetRunId, stepId, comment);
+          updateMessagePlan(targetRunId, updated);
+          ElMessage.success('已放行下一阶段');
+        } catch (error) {
+          ElMessage.error('放行门禁失败: ' + ((error && error.message) || error));
+        } finally {
+          busyPlanStepKey.value = '';
+        }
+      };
+
+      const rejectPlanStep = async ({ runId, stepId, comment }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !stepId) return;
+        busyPlanStepKey.value = `${targetRunId}:${stepId}:reject`;
+        try {
+          const updated = await rejectRunPlanStep(targetRunId, stepId, comment);
+          updateMessagePlan(targetRunId, updated);
+          ElMessage.info('已驳回该阶段门禁');
+        } catch (error) {
+          ElMessage.error('驳回门禁失败: ' + ((error && error.message) || error));
+        } finally {
+          busyPlanStepKey.value = '';
+        }
+      };
+
+      const inspectDrawer = ref({
+        visible: false,
+        mode: 'diff',
+        title: '',
+        loading: false,
+        error: '',
+        runId: '',
+        delegationId: '',
+        repos: [],
+        selectedRepo: '',
+        selectedFile: '',
+        diff: null,
+        artifact: null,
+      });
+
+      const findDelegationCard = (runId, delegationId) => {
+        for (const msg of messages.value) {
+          if (!Array.isArray(msg.delegations)) continue;
+          const hit = msg.delegations.find((d) =>
+            d.delegationId === delegationId && (!runId || d.runId === runId));
+          if (hit) return hit;
+        }
+        return null;
+      };
+
+      const loadDelegationDiff = async (repoRelPath, filePath) => {
+        const state = inspectDrawer.value;
+        state.loading = true;
+        state.error = '';
+        try {
+          const result = await getRunDelegationDiff(state.runId, state.delegationId, {
+            repoRelPath: repoRelPath || undefined,
+            filePath: filePath || undefined,
+          });
+          state.diff = result;
+          state.selectedRepo = repoRelPath || result?.repoRelPath || '';
+          state.selectedFile = filePath || '';
+        } catch (error) {
+          state.error = '读取 Diff 失败: ' + ((error && error.message) || error);
+        } finally {
+          state.loading = false;
+        }
+      };
+
+      const openDelegationDiff = async ({ runId, delegationId }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !delegationId) return;
+        const card = findDelegationCard(targetRunId, delegationId);
+        const repos = (card?.worktree?.repos || []).map((r) => r.repoRelPath || '.');
+        inspectDrawer.value = {
+          visible: true,
+          mode: 'diff',
+          title: card ? `Diff 检视 · ${card.displayName} #${card.sequenceNo}` : 'Diff 检视',
+          loading: true,
+          error: '',
+          runId: targetRunId,
+          delegationId,
+          repos,
+          selectedRepo: repos[0] || '',
+          selectedFile: '',
+          diff: null,
+          artifact: null,
+        };
+        await loadDelegationDiff(repos[0] || '', '');
+      };
+
+      const selectDiffRepo = (repoRelPath) => {
+        void loadDelegationDiff(repoRelPath, '');
+      };
+
+      const selectDiffFile = (filePath) => {
+        void loadDelegationDiff(inspectDrawer.value.selectedRepo, filePath);
+      };
+
+      const openArtifactPreview = async ({ runId, path, delegationId }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !path) return;
+        inspectDrawer.value = {
+          visible: true,
+          mode: 'artifact',
+          title: `产物预览 · ${path}`,
+          loading: true,
+          error: '',
+          runId: targetRunId,
+          delegationId: delegationId || '',
+          repos: [],
+          selectedRepo: '',
+          selectedFile: '',
+          diff: null,
+          artifact: null,
+        };
+        try {
+          inspectDrawer.value.artifact = await previewRunArtifact(targetRunId, path, delegationId);
+        } catch (error) {
+          inspectDrawer.value.error = '读取产物失败: ' + ((error && error.message) || error);
+        } finally {
+          inspectDrawer.value.loading = false;
+        }
+      };
+
+      const retryPlanStep = async ({ runId, stepId }) => {
+        const targetRunId = runId || activeRunId.value;
+        if (!targetRunId || !stepId) return;
+        busyPlanStepKey.value = `${targetRunId}:${stepId}:retry`;
+        try {
+          await retryRunPlanStep(targetRunId, stepId);
+          ElMessage.success(`已重新派发步骤 ${stepId}`);
+        } catch (error) {
+          ElMessage.error('重试步骤失败: ' + ((error && error.message) || error));
+        } finally {
+          busyPlanStepKey.value = '';
+        }
+      };
+
+      const resumePlan = async ({ runId }) => {
+        if (!runId || sending.value) return;
+        setPlanBusy(runId, 'resume');
+        try {
+          const result = await resumeRunOrchestrationPlan(runId);
+          ElMessage.success(
+            `已发起续跑（跳过 ${result.completedStepCount} 个已完成步骤，待执行 ${result.remainingStepCount} 步）`,
+          );
+          await attachRun(result.resumedRunId, result.status);
+        } catch (error) {
+          ElMessage.error('续跑计划失败: ' + ((error && error.message) || error));
+        } finally {
+          setPlanBusy(runId, '');
+        }
+      };
+
       const clearConversation = () => {
         resetRunState();
         sending.value = false;
         sessionId.value = '';
         resumeId.value = '';
         messages.value = [];
+        busyWorkflowDraftIds.value = {};
+        workflowDraftErrors.value = {};
         feedback.value = { rating: null, comment: null };
         pendingImages.value = [];
         pendingFile.value = null;
         subAgentTargets.value = [];
         busyDelegationActions.value = {};
+        busyPlanActions.value = {};
+        busyPlanStepKey.value = '';
+        inspectDrawer.value = { ...inspectDrawer.value, visible: false, diff: null, artifact: null, error: '' };
       };
 
       const shareSession = () => shareSessionFn(sessionId.value);
@@ -732,11 +943,66 @@ const ChatPanel = {
           });
           loadFeedback(sid);
           await hydrateSessionDelegations(sid);
+          await syncCreatedWorkflowDrafts();
           addMessage('system', '已恢复历史会话');
           ElMessage.success('已恢复历史会话');
           await restoreActiveRun(sid);
         } catch (e) {
           ElMessage.error('恢复会话失败');
+        }
+      };
+
+      const hasAnyWorkflowDraftInMessages = () => messages.value.some((msg) => {
+        if (msg.role !== 'agent' || !Array.isArray(msg.segments)) return false;
+        return msg.segments.some((seg) => seg.type === 'text' && hasWorkflowDraftBlock(seg.content));
+      });
+
+      const syncCreatedWorkflowDrafts = async () => {
+        if (!hasAnyWorkflowDraftInMessages()) return;
+        try {
+          const res = await listWorkflowPlans({ bucket: 'ALL', limit: 200 });
+          const next = { ...createdWorkflowsByClientRequestId.value };
+          for (const item of res?.items || []) {
+            if (item?.clientRequestId) {
+              next[item.clientRequestId] = {
+                id: item.id,
+                workflowState: item.workflowState,
+              };
+            }
+          }
+          createdWorkflowsByClientRequestId.value = next;
+        } catch {
+          // 特性未启用或网络异常时保持静默降级
+        }
+      };
+
+      const confirmWorkflowDraft = async (draft) => {
+        const key = draft?.clientRequestId;
+        if (!key || busyWorkflowDraftIds.value[key]) return;
+        busyWorkflowDraftIds.value = { ...busyWorkflowDraftIds.value, [key]: true };
+        const nextErrors = { ...workflowDraftErrors.value };
+        delete nextErrors[key];
+        workflowDraftErrors.value = nextErrors;
+        try {
+          const payload = buildCreateRequestFromDraft(draft, props.workingDir, sessionId.value);
+          const created = await createWorkflowPlan(payload);
+          createdWorkflowsByClientRequestId.value = {
+            ...createdWorkflowsByClientRequestId.value,
+            [key]: {
+              id: created.id,
+              workflowState: created.workflowState,
+            },
+          };
+          ElMessage.success(`已创建并启动并行任务：${created.title || created.id}`);
+          emit('workflow-created', created);
+        } catch (err) {
+          const msg = err instanceof Error && err.message ? err.message : '创建并行任务失败';
+          workflowDraftErrors.value = { ...workflowDraftErrors.value, [key]: msg };
+          ElMessage.error(msg);
+        } finally {
+          const nextBusy = { ...busyWorkflowDraftIds.value };
+          delete nextBusy[key];
+          busyWorkflowDraftIds.value = nextBusy;
         }
       };
 
@@ -794,7 +1060,8 @@ const ChatPanel = {
       return {
         // state
         messages, conversationMessages, userInput, sending, sessionId, activeRunId, runStatus, reconnecting, chatContainer,
-        busyDelegationActions,
+        busyDelegationActions, busyPlanActions, busyPlanStepKey, inspectDrawer,
+        createdWorkflowsByClientRequestId, busyWorkflowDraftIds, workflowDraftErrors,
         feedback, feedbackDialogVisible, feedbackCommentDraft, feedbackSaving,
         showCommandPopup, selectedCommandIdx, filteredCommands,
         pendingImages, maxImagesPerMessage, pendingFile,
@@ -808,7 +1075,7 @@ const ChatPanel = {
         setRating, openFeedbackDialog, submitFeedbackComment, shareSession,
         rewindToMessage, rewindByMessageId, copySegment,
         handleArrowUp, handleArrowDown, selectCommand, hideCommandPopup, handlePaste,
-        clearContext, stopSession, stopSubAgent, stopDelegation, integrateDelegation, cleanupDelegation, sendMessageStream,
+        clearContext, stopSession, stopSubAgent, stopDelegation, integrateDelegation, cleanupDelegation, approvePlan, rejectPlan, approvePlanStep, rejectPlanStep, retryPlanStep, resumePlan, openDelegationDiff, selectDiffRepo, selectDiffFile, openArtifactPreview, confirmWorkflowDraft, sendMessageStream,
         uploadChatImage, beforeChatImageUpload, removePendingImage,
         uploadChatFile, beforeChatFileUpload, removePendingFile, formatChatFileSize,
       };

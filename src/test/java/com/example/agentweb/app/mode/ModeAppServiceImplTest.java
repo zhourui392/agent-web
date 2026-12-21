@@ -55,8 +55,15 @@ class ModeAppServiceImplTest {
 
     @Test
     void createAndUpdatePersistOrchestrationPolicy() {
-        SaveModeCommand.OrchestrationPolicyInput input = new SaveModeCommand.OrchestrationPolicyInput(
-                true, "ALLOW_LIST", java.util.Set.of("agent-1"), 2, 6, 300, "MANUAL_REVIEW");
+        SaveModeCommand.OrchestrationPolicyInput input = SaveModeCommand.OrchestrationPolicyInput.builder()
+                .enabled(true)
+                .roleScopeMode("ALLOW_LIST")
+                .allowedAgentIds(java.util.Set.of("agent-1"))
+                .maxConcurrentDelegations(2)
+                .maxTotalDelegations(6)
+                .maxDelegationTimeoutSeconds(300)
+                .integrationMode("MANUAL_REVIEW")
+                .build();
         SaveModeCommand cmd = new SaveModeCommand("orch-mode", "编排模式", "描述", "提示词",
                 null, null, List.of(), List.of(), List.of(), input);
 
@@ -65,6 +72,34 @@ class ModeAppServiceImplTest {
         assertEquals("ALLOW_LIST", created.orchestrationPolicy().roleScopeMode());
         assertEquals(java.util.Set.of("agent-1"), created.orchestrationPolicy().allowedAgentIds());
         assertEquals("MANUAL_REVIEW", created.orchestrationPolicy().integrationMode());
+    }
+
+    @Test
+    void createDelegatesCapabilityArchivingWhenPublisherPresent() {
+        ModeCapabilityPublisher publisher = mock(ModeCapabilityPublisher.class);
+        ModeCapabilities archived = new ModeCapabilities(
+                List.of(new ModeCapabilities.CommandRef("cmd", "1", ChatModeTest_hash("cmd"), 0)),
+                List.of(new ModeCapabilities.SkillRef("vv-mode", "sha256-v1", ChatModeTest_hash("skill"), 0)),
+                List.of());
+        when(publisher.resolveAndArchive(any())).thenReturn(archived);
+        CurrentUserProvider currentUserProvider = new CurrentUserProvider(null) {
+            @Override
+            public String currentUserId() {
+                return "u1";
+            }
+        };
+        ModeAppService publishingService = new ModeAppServiceImpl(
+                modeRepository, modeQueryService, currentUserProvider, publisher);
+        SaveModeCommand cmd = new SaveModeCommand(
+                "vv-mode-test", "VV Mode", "desc", "prompt", null, null,
+                List.of(new SaveModeCommand.CapabilityRefInput("cmd", "1", ChatModeTest_hash("cmd"), 0)),
+                List.of(new SaveModeCommand.CapabilityRefInput("vv-mode", "sha256-v1", ChatModeTest_hash("stale"), 0)),
+                List.of(), null);
+
+        ModeView view = publishingService.create(cmd);
+
+        verify(publisher).resolveAndArchive(any());
+        assertEquals(ChatModeTest_hash("skill"), view.skills().get(0).contentHash());
     }
 
     /** 构造指定操作者身份的服务：administrator=false 模拟普通用户，true 模拟管理员。 */

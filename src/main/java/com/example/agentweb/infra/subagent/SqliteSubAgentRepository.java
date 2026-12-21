@@ -4,6 +4,8 @@ import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentRepository;
 import com.example.agentweb.domain.subagent.SubAgentRevision;
+import com.example.agentweb.domain.subagent.SubAgentUnavailableException;
+import com.example.agentweb.domain.subagent.SubAgentVersionConflictException;
 import com.example.agentweb.app.subagent.SubAgentSnapshotCodec;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -113,6 +115,20 @@ public class SqliteSubAgentRepository implements SubAgentRepository {
                             + "(agent_id, user_id, granted_by, granted_at) VALUES (?,?,?,?)",
                     agentId, userId, grantedBy, grantedAt.toEpochMilli());
         }
+    }
+
+    @Override
+    public void delete(String id, long expectedVersion) {
+        int rows = jdbc.update(
+                "DELETE FROM sub_agent_definition WHERE id=? AND version=?", id, expectedVersion);
+        if (rows == 0) {
+            if (findById(id).isEmpty()) {
+                throw new SubAgentUnavailableException(id);
+            }
+            throw new SubAgentVersionConflictException(id);
+        }
+        jdbc.update("DELETE FROM sub_agent_grant WHERE agent_id=?", id);
+        jdbc.update("DELETE FROM sub_agent_revision WHERE agent_id=?", id);
     }
 
     private SubAgentDefinition restore(DefinitionRow row) {

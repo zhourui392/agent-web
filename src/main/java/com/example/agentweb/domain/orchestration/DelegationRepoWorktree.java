@@ -3,6 +3,8 @@ package com.example.agentweb.domain.orchestration;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder;
 
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -25,6 +27,7 @@ public final class DelegationRepoWorktree {
     private final String diffStat;
     private final boolean hasChanges;
     private final boolean dirtyBaselineApplied;
+    private final List<String> changedFiles;
 
     private DelegationRepoWorktree(Builder builder) {
         this.repoRelPath = validateRepoRelPath(builder.repoRelPath);
@@ -38,6 +41,9 @@ public final class DelegationRepoWorktree {
         this.diffStat = builder.diffStat == null ? "" : builder.diffStat;
         this.hasChanges = builder.hasChanges;
         this.dirtyBaselineApplied = builder.dirtyBaselineApplied;
+        this.changedFiles = builder.changedFiles == null || builder.changedFiles.isEmpty()
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(builder.changedFiles);
     }
 
     /**
@@ -66,7 +72,8 @@ public final class DelegationRepoWorktree {
                 .deletions(deletions)
                 .diffStat(diffStat)
                 .hasChanges(hasChanges)
-                .dirtyBaselineApplied(dirtyBaselineApplied);
+                .dirtyBaselineApplied(dirtyBaselineApplied)
+                .changedFiles(changedFiles);
     }
 
     /**
@@ -178,6 +185,15 @@ public final class DelegationRepoWorktree {
         return dirtyBaselineApplied;
     }
 
+    /**
+     * Returns the relative file paths changed between {@link #getBaseCommit()} and {@link #getHeadCommit()}.
+     *
+     * @return changed file list (empty for legacy records or no-change snapshots)
+     */
+    public List<String> getChangedFiles() {
+        return changedFiles;
+    }
+
     private static String validateRepoRelPath(String raw) {
         String value = requireText(raw, "repoRelPath");
         if (".".equals(value)) {
@@ -284,6 +300,7 @@ public final class DelegationRepoWorktree {
         private String diffStat = "";
         private boolean hasChanges;
         private boolean dirtyBaselineApplied;
+        private List<String> changedFiles = Collections.emptyList();
 
         private Builder() {
         }
@@ -406,6 +423,17 @@ public final class DelegationRepoWorktree {
          */
         public Builder dirtyBaselineApplied(boolean value) {
             this.dirtyBaselineApplied = value;
+            return this;
+        }
+
+        /**
+         * Sets changed file paths captured from {@code git diff --numstat}.
+         *
+         * @param value relative changed file paths
+         * @return this builder
+         */
+        public Builder changedFiles(List<String> value) {
+            this.changedFiles = value;
             return this;
         }
 

@@ -20,8 +20,9 @@ import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -51,42 +52,36 @@ public class DelegationExecutionPlanFactory {
     }
 
     /**
-     * Builds the child execution plan for a delegation.
+     * Builds the child execution plan from a neutral {@link DelegationLaunchContext}.
      *
-     * @param lease      active parent run lease
+     * @param context    neutral execution launch context
      * @param delegation persisted delegation aggregate
-     * @param worktree   isolated worktree for {@code ISOLATED_WRITE}, or {@code null} for read-only
-     * @param resumeId   optional CLI resume ID when continuing an earlier turn
+     * @param options    worktree, inspect worktree, resume ID, and prompt prefix options
      * @return immutable child execution plan without orchestration MCP access
      */
-    public AgentExecutionPlan create(OrchestrationLease lease,
+    public AgentExecutionPlan create(DelegationLaunchContext context,
                                      AgentDelegation delegation,
-                                     DelegationWorktree worktree,
-                                     String resumeId) {
-        Objects.requireNonNull(lease, "lease");
+                                     PlanBuildOptions options) {
+        Objects.requireNonNull(context, "context");
         Objects.requireNonNull(delegation, "delegation");
-        AgentExecutionPlan parent = lease.getParentPlan();
+        PlanBuildOptions safeOptions = options == null ? PlanBuildOptions.EMPTY : options;
         SubAgentSnapshotCodec.ExecutionSnapshot snapshot =
                 snapshotCodec.readSnapshot(delegation.getSnapshotJson());
         SubAgentDraftConfig config = snapshot.configuration();
-        ResolvedCapabilityBinding capabilities = capabilityResolver.resolve(
-                snapshot.agentId(), snapshot.revision(), config.configurationHash(),
-                config, parent.getCapabilityBinding(), parent.getRequiredSkillIds(),
-                parent.getRequiredMcpServerIds());
+        ResolvedCapabilityBinding capabilities = capabilityResolver.resolveForDelegation(
+                snapshot.agentId(), snapshot.revision(), config.configurationHash(), config);
         RuntimeSelection selection = new RuntimeSelection(
                 null, config.getAgentType(), null, config.getModel(),
-                config.getReasoningEffort(), null,
-                parent.getRuntimeSelection().getRuntimeVersionPolicy());
+                config.getReasoningEffort(), null, context.runtimeVersionPolicy());
         ExecutionIdentity identity = new ExecutionIdentity(
-                delegation.getId(), parent.getExecutionIdentity().getOwnerId(),
-                parent.getExecutionIdentity().getOriginReference() + "#del:" + delegation.getId(),
-                parent.getExecutionIdentity().getConversationId(),
-                parent.getExecutionIdentity().getUserMessageId());
+                delegation.getId(), context.ownerId(),
+                context.originReference() + "#del:" + delegation.getId(),
+                context.conversationId(), context.userMessageId());
+        String effectivePrompt = safeOptions.promptPrefix() == null
+                ? delegation.getTaskPrompt()
+                : safeOptions.promptPrefix() + delegation.getTaskPrompt();
         PromptPayload prompt = new PromptPayload(
-                delegation.getTaskPrompt(),
-                CanonicalHashing.sha256(delegation.getTaskPrompt()),
-                HistoryDelivery.PROMPT_PREFIX);
-        SubAgentWorkspaceAccess graded = resolveGradedAccess(delegation.getWorkspaceMode());
+                effectivePrompt, CanonicalHashing.sha256(effectivePrompt), HistoryDelivery.PROMPT_PREFIX);
         SubAgentBinding binding = SubAgentBinding.builder()
                 .agentId(snapshot.agentId())
                 .revision(snapshot.revision())
@@ -95,12 +90,14 @@ public class DelegationExecutionPlanFactory {
                 .contextWindowTokens(config.getContextWindowTokens())
                 .developerInstructions(config.getGlobalPrompt())
                 .hooks(config.getHooks())
-                .workspaceAccess(graded)
+                .workspaceAccess(resolveGradedAccess(delegation.getWorkspaceMode()))
                 .build();
-        WorkspaceLayout layout = resolveLayout(parent.getWorkspaceLayout(), delegation.getWorkspaceMode(), worktree);
-        Duration timeout = Duration.ofSeconds(lease.getPolicy().getMaxDelegationTimeoutSeconds());
-        RuntimeLimits limits = new RuntimeLimits(timeout, parent.getRuntimeLimits().getMaxOutputBytes());
-        return new AgentExecutionPlan(identity, selection, prompt, layout, capabilities, limits, resumeId, binding);
+        WorkspaceLayout layout = resolveLayout(
+                context.workspaceLayout(), delegation.getWorkspaceMode(),
+                safeOptions.allocatedWorktree(), safeOptions.inspectWorktree());
+        RuntimeLimits limits = context.toRuntimeLimits();
+        return new AgentExecutionPlan(
+                identity, selection, prompt, layout, capabilities, limits, safeOptions.resumeId(), binding);
     }
 
     private SubAgentWorkspaceAccess resolveGradedAccess(DelegationWorkspaceMode mode) {
@@ -111,22 +108,43 @@ public class DelegationExecutionPlanFactory {
 
     private WorkspaceLayout resolveLayout(WorkspaceLayout parentLayout,
                                           DelegationWorkspaceMode mode,
-                                          DelegationWorktree worktree) {
+                                          DelegationWorktree worktree,
+                                          DelegationWorktree inspectWorktree) {
         if (mode == DelegationWorkspaceMode.READ_ONLY) {
-            return new WorkspaceLayout(
-                    parentLayout.getPrimaryRepositoryRoot(),
-                    parentLayout.getReadableRoots(),
-                    Collections.emptyList(),
-                    SandboxMode.READ_ONLY);
+            if (inspectWorktree != null) {
+                String inspectRoot = inspectWorktree.primaryWorktreePath();
+                List<String> readable = new ArrayList<>();
+                readable.add(inspectRoot);
+                readable.addAll(parentLayout.getReadableRoots());
+                return new WorkspaceLayout(inspectRoot, Collections.unmodifiableList(readable),
+                        Collections.emptyList(), SandboxMode.READ_ONLY);
+            }
+            return new WorkspaceLayout(parentLayout.getPrimaryRepositoryRoot(), parentLayout.getReadableRoots(),
+                    Collections.emptyList(), SandboxMode.READ_ONLY);
         }
         if (worktree == null) {
             throw new IllegalStateException("ISOLATED_WRITE delegation requires an allocated worktree");
         }
         String wtRoot = worktree.primaryWorktreePath();
-        return new WorkspaceLayout(
-                wtRoot,
-                Collections.singletonList(wtRoot),
-                Collections.singletonList(wtRoot),
-                SandboxMode.WORKSPACE_WRITE);
+        return new WorkspaceLayout(wtRoot, Collections.singletonList(wtRoot),
+                Collections.singletonList(wtRoot), SandboxMode.WORKSPACE_WRITE);
+    }
+
+    /**
+     * Optional execution-plan parameters for serial handoff and inspection.
+     *
+     * @param allocatedWorktree allocated write worktree
+     * @param inspectWorktree   read-only upstream worktree to mount
+     * @param resumeId          optional CLI resume ID
+     * @param promptPrefix      optional upstream context prefix
+     * @since 2026-12-20
+     */
+    public record PlanBuildOptions(
+            DelegationWorktree allocatedWorktree,
+            DelegationWorktree inspectWorktree,
+            String resumeId,
+            String promptPrefix) {
+
+        private static final PlanBuildOptions EMPTY = new PlanBuildOptions(null, null, null, null);
     }
 }

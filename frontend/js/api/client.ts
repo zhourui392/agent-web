@@ -25,10 +25,14 @@ export async function fetchJson<T = any>(url: string, options?: RequestInit): Pr
     body = text;
   }
   if (!res.ok) {
-    const message =
-      body && typeof body === 'object' && 'message' in body
-        ? String((body as any).message)
-        : `HTTP ${res.status}`;
+    let message = `HTTP ${res.status}`;
+    if (body && typeof body === 'object') {
+      const record = body as Record<string, unknown>;
+      const candidate = record.message ?? record.error;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        message = candidate.trim();
+      }
+    }
     throw new ApiError(res.status, body, message);
   }
   return body as T;
@@ -36,11 +40,15 @@ export async function fetchJson<T = any>(url: string, options?: RequestInit): Pr
 
 /** POST JSON */
 export async function postJson<T = any>(url: string, payload?: unknown, options?: RequestInit): Promise<T> {
+  const headers = new Headers(options?.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
   return fetchJson<T>(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: payload != null ? JSON.stringify(payload) : undefined,
     ...options,
+    headers,
   });
 }
 

@@ -83,13 +83,7 @@ public class ModeSwitchAppServiceImpl implements ModeSwitchAppService {
             return new ModeSwitchResult(replay.get().getToSessionId(), replay.get().getId());
         }
 
-        ChatMode targetMode = null;
-        if (targetModeId != null && !targetModeId.trim().isEmpty()) {
-            targetMode = modeRepository.find(targetModeId)
-                    .orElseThrow(() -> new com.example.agentweb.domain.mode.ModeNotFoundException(targetModeId));
-            targetMode.requireOwnedBy(currentUserProvider.currentUserId());
-        }
-        final ChatMode resolvedTargetMode = targetMode;
+        final ChatMode resolvedTargetMode = resolveTargetMode(targetModeId, source);
         final ModeSnapshot targetSnapshot = resolvedTargetMode == null
                 ? null : resolvedTargetMode.snapshot();
 
@@ -131,6 +125,22 @@ public class ModeSwitchAppServiceImpl implements ModeSwitchAppService {
                 sessionId, newSessionId, handoffId, source.getModeId(),
                 resolvedTargetMode == null ? null : resolvedTargetMode.getId());
         return new ModeSwitchResult(newSessionId, handoffId);
+    }
+
+    private ChatMode resolveTargetMode(String targetModeId, ChatSession source) {
+        if (targetModeId == null || targetModeId.trim().isEmpty()) {
+            return null;
+        }
+        ChatMode targetMode = modeRepository.find(targetModeId)
+                .orElseThrow(() -> new com.example.agentweb.domain.mode.ModeNotFoundException(targetModeId));
+        targetMode.requireOwnedBy(currentUserProvider.currentUserId());
+        if (targetMode.getOrchestrationPolicy() != null
+                && targetMode.getOrchestrationPolicy().isEnabled()
+                && source.getAgentType() != com.example.agentweb.domain.shared.AgentType.CODEX) {
+            throw new IllegalArgumentException(
+                    "Orchestration mode currently supports Codex runtime only");
+        }
+        return targetMode;
     }
 
     /** 切换痕迹以系统消息落进新会话对话流，刷新/恢复后仍可见。 */

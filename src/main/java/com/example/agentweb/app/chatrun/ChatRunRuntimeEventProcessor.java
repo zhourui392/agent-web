@@ -10,6 +10,8 @@ import com.example.agentweb.app.runtime.port.RuntimeTermination;
 import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -23,6 +25,7 @@ import java.util.Objects;
  */
 final class ChatRunRuntimeEventProcessor {
 
+    private static final Logger LOG = LoggerFactory.getLogger(ChatRunRuntimeEventProcessor.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ChatRunId runId;
@@ -47,6 +50,16 @@ final class ChatRunRuntimeEventProcessor {
     void process(RuntimeHandle handle, RuntimeEvent event) {
         Objects.requireNonNull(handle, "handle");
         Objects.requireNonNull(event, "event");
+        try {
+            dispatch(handle, event);
+        } catch (RuntimeException ex) {
+            LOG.error("chat-run-runtime-event-process-failed runId={} type={} seq={}",
+                    runId.getValue(), event.getType(), event.getSequence(), ex);
+            throw ex;
+        }
+    }
+
+    private void dispatch(RuntimeHandle handle, RuntimeEvent event) {
         switch (event.getType()) {
             case STARTED:
                 lifecycleService.start(runId);

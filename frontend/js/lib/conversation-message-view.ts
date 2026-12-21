@@ -9,6 +9,7 @@
  */
 
 import type { DelegationCardState } from './delegation-state.js';
+import type { OrchestrationPlanView } from './orchestration-plan-state.js';
 
 /** 消息角色 */
 export type ConversationMessageRole = 'USER' | 'ASSISTANT' | 'SYSTEM' | 'ERROR';
@@ -30,7 +31,7 @@ export interface ConversationSegmentView {
   toolName?: string;
   status?: 'RUNNING' | 'SUCCEEDED' | 'FAILED';
   // tool
-  commandClass?: 'SHELL' | 'TEST' | 'BUILD' | 'OTHER';
+  commandClass?: 'SHELL' | 'TEST' | 'LINT' | 'BUILD' | 'OTHER';
   repositoryKey?: string;
   exitCode?: number;
   durationMs?: number;
@@ -87,6 +88,8 @@ export interface ConversationMessageView {
   streaming: boolean;
   /** 动态主 Agent 委派卡片列表（无编排任务时为空/省略） */
   delegations?: ReadonlyArray<DelegationCardState>;
+  /** 动态主 Agent 任务拆解计划（无计划时为空/省略） */
+  orchestrationPlan?: OrchestrationPlanView | null;
 }
 
 // ---- messageKey 生成辅助 ----

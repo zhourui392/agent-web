@@ -27,6 +27,8 @@ public final class RuntimeCommandFactory {
     private static final char NEWLINE = '\n';
     private static final char CARRIAGE_RETURN = '\r';
     private static final char NULL_CHARACTER = '\0';
+    private static final int MAX_INSTRUCTIONS_LENGTH = 32_768;
+    private static final int MAX_QUOTED_LENGTH = 4_096;
 
     private final String codexCommand;
     private final boolean sandboxBypass;
@@ -82,7 +84,7 @@ public final class RuntimeCommandFactory {
         addAdditionalRoots(command, workspace, sandboxMode);
         addSkillOverrides(command, plan, workspace, capabilities.getSkills());
         addMcpOverrides(command, capabilities.getMcpServers());
-        addOrchestrationMcpOverrides(command, plan);
+        addWorkflowMcpOverrides(command, plan);
         addModelAndReasoning(command, plan);
         addSubAgentOverrides(command, plan);
         command.add("-");
@@ -162,7 +164,7 @@ public final class RuntimeCommandFactory {
         }
         if (!plan.getSubAgentBinding().getDeveloperInstructions().isBlank()) {
             addOverride(command, "developer_instructions="
-                    + quoted(plan.getSubAgentBinding().getDeveloperInstructions()));
+                    + quotedInstructions(plan.getSubAgentBinding().getDeveloperInstructions()));
         }
     }
 
@@ -253,10 +255,10 @@ public final class RuntimeCommandFactory {
         }
     }
 
-    private void addOrchestrationMcpOverrides(
+    private void addWorkflowMcpOverrides(
             List<String> command, AgentExecutionPlan plan) {
-        com.example.agentweb.app.runtime.port.OrchestrationMcpBinding binding =
-                plan.getOrchestrationMcpBinding();
+        com.example.agentweb.app.runtime.port.WorkflowMcpBinding binding =
+                plan.getWorkflowMcpBinding();
         if (binding == null || plan.getSubAgentBinding() != null) {
             return;
         }
@@ -265,7 +267,7 @@ public final class RuntimeCommandFactory {
         addOverride(command, prefix + "url=" + quoted(binding.getEndpoint()));
         addOverride(command, prefix + "bearer_token_env_var="
                 + quoted(binding.getTokenEnvVar()));
-        addOverride(command, prefix + "required=true");
+        addOverride(command, prefix + "required=false");
         addOverride(command, prefix + "startup_timeout_sec="
                 + binding.getStartupTimeoutSeconds());
         addOverride(command, prefix + "tool_timeout_sec="
@@ -326,8 +328,33 @@ public final class RuntimeCommandFactory {
         return result.append(']').toString();
     }
 
+    private String quotedInstructions(String value) {
+        if (value == null || value.length() > MAX_INSTRUCTIONS_LENGTH) {
+            throw new IllegalStateException("Runtime TOML developer instructions are invalid");
+        }
+        StringBuilder result = new StringBuilder("\"");
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character == '\\' || character == '\"') {
+                result.append('\\').append(character);
+            } else if (character == '\n') {
+                result.append("\\n");
+            } else if (character == '\r') {
+                result.append("\\r");
+            } else if (character == '\t') {
+                result.append("\\t");
+            } else if (Character.isISOControl(character)) {
+                throw new IllegalStateException(
+                        "Runtime TOML developer instructions contain a control character");
+            } else {
+                result.append(character);
+            }
+        }
+        return result.append('\"').toString();
+    }
+
     private String quoted(String value) {
-        if (value == null || value.length() > 4096) {
+        if (value == null || value.length() > MAX_QUOTED_LENGTH) {
             throw new IllegalStateException("Runtime TOML value is invalid");
         }
         StringBuilder result = new StringBuilder("\"");

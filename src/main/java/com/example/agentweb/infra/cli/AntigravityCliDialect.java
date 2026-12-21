@@ -40,10 +40,25 @@ public class AntigravityCliDialect implements CliDialect {
     private static final String EFFORT_FLAG = "--effort";
     private static final String DANGEROUSLY_SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions";
     private static final String MODE_FLAG = "--mode";
-    private static final String PLAN_MODE_VALUE = "plan";
+    private static final String ACCEPT_EDITS_MODE_VALUE = "accept-edits";
     private static final String SANDBOX_FLAG = "--sandbox";
     private static final String SETTINGS_FLAG = "--settings";
-    private static final String GEMINI_PROVIDER_SETTINGS = "{\"modelProvider\":\"gemini\"}";
+    private static final String MODEL_PROVIDER_FIELD = "modelProvider";
+    private static final String GEMINI_PROVIDER_VALUE = "gemini";
+    private static final List<String> READ_ONLY_PERMISSIONS = List.of(
+            "read_file(*)", "view_file(*)", "list_dir(*)", "grep_search(*)", "find_by_name(*)",
+            "command(ls*)", "command(cat*)", "command(head*)", "command(tail*)",
+            "command(find*)", "command(grep*)", "command(rg*)", "command(wc*)",
+            "command(pwd*)", "command(git status*)", "command(git diff*)",
+            "command(git log*)", "command(git show*)", "command(git rev-parse*)",
+            "command(git merge-base*)", "command(git branch*)", "command(git ls-files*)");
+    private static final List<String> WRITE_PERMISSIONS = List.of(
+            "read_file(*)", "view_file(*)", "list_dir(*)", "grep_search(*)", "find_by_name(*)",
+            "write_file(*)", "edit_file(*)", "write_to_file(*)",
+            "replace_file_content(*)", "multi_replace_file_content(*)", "sed_file(*)",
+            "command(*)");
+    private static final List<String> WRITE_DENIED_PERMISSIONS = List.of(
+            "command(git push*)", "command(*git push*)");
     private static final String ADD_DIR_FLAG = "--add-dir";
 
     private static final String EVENT_FIELD = "event";
@@ -183,20 +198,27 @@ public class AntigravityCliDialect implements CliDialect {
         cmd.add(DISABLE_SLASH_COMMANDS_FLAG);
 
         appendKeyValueIfPresent(cmd, CONVERSATION_FLAG, ctx.getResumeId());
-        appendKeyValueIfPresent(cmd, MODEL_FLAG, resolveModel(cfg, ctx));
-        appendKeyValueIfPresent(cmd, EFFORT_FLAG, ctx.getReasoningEffort());
+        String resolvedModel = resolveModel(cfg, ctx);
+        appendKeyValueIfPresent(cmd, MODEL_FLAG, resolvedModel);
+        if (isNonBlank(resolvedModel)) {
+            appendKeyValueIfPresent(cmd, EFFORT_FLAG, ctx.getReasoningEffort());
+        }
 
-        if (cfg.isSandboxBypass() || ctx.isSandboxBypassOverride()) {
+        boolean bypass = cfg.isSandboxBypass() || ctx.isSandboxBypassOverride();
+        if (bypass) {
             cmd.add(DANGEROUSLY_SKIP_PERMISSIONS_FLAG);
         } else if (ctx.getSandboxMode() == SandboxMode.READ_ONLY) {
+            cmd.add(SANDBOX_FLAG);
+        } else if (ctx.getSandboxMode() == SandboxMode.WORKSPACE_WRITE) {
             cmd.add(MODE_FLAG);
-            cmd.add(PLAN_MODE_VALUE);
+            cmd.add(ACCEPT_EDITS_MODE_VALUE);
             cmd.add(SANDBOX_FLAG);
         }
 
-        if (ctx.isExplicitApiKey()) {
+        String settingsJson = buildSettingsJson(ctx, bypass);
+        if (settingsJson != null) {
             cmd.add(SETTINGS_FLAG);
-            cmd.add(GEMINI_PROVIDER_SETTINGS);
+            cmd.add(settingsJson);
         }
 
         for (String dir : ctx.getAdditionalDirs()) {
@@ -206,6 +228,55 @@ public class AntigravityCliDialect implements CliDialect {
             cmd.addAll(cfg.getExtraArgs());
         }
         return cmd;
+    }
+
+    private String buildSettingsJson(BuildContext ctx, boolean bypass) {
+        ObjectNode root = OBJECT_MAPPER.createObjectNode();
+        if (ctx.isExplicitApiKey()) {
+            root.put(MODEL_PROVIDER_FIELD, GEMINI_PROVIDER_VALUE);
+        }
+        List<String> allows = resolveHeadlessPermissions(ctx.getSandboxMode(), bypass, ctx.isWorkflowMcpEnabled());
+        List<String> denies = resolveDeniedPermissions(ctx.getSandboxMode(), bypass);
+        if (!allows.isEmpty() || !denies.isEmpty()) {
+            ObjectNode permissions = root.putObject("permissions");
+            appendPermissionArray(permissions, "allow", allows);
+            appendPermissionArray(permissions, "deny", denies);
+        }
+        return root.isEmpty() ? null : root.toString();
+    }
+
+    private void appendPermissionArray(ObjectNode permissions, String field, List<String> rules) {
+        if (rules.isEmpty()) {
+            return;
+        }
+        var array = permissions.putArray(field);
+        for (String rule : rules) {
+            array.add(rule);
+        }
+    }
+
+    private List<String> resolveDeniedPermissions(SandboxMode sandboxMode, boolean bypass) {
+        if (bypass || sandboxMode != SandboxMode.WORKSPACE_WRITE) {
+            return List.of();
+        }
+        return WRITE_DENIED_PERMISSIONS;
+    }
+
+    private List<String> resolveHeadlessPermissions(SandboxMode sandboxMode, boolean bypass, boolean workflowMcpEnabled) {
+        if (bypass) {
+            return List.of();
+        }
+        List<String> base = switch (sandboxMode == null ? SandboxMode.READ_ONLY : sandboxMode) {
+            case READ_ONLY -> READ_ONLY_PERMISSIONS;
+            case WORKSPACE_WRITE -> WRITE_PERMISSIONS;
+            default -> List.of();
+        };
+        if (!workflowMcpEnabled) {
+            return base;
+        }
+        List<String> withMcp = new ArrayList<>(base);
+        withMcp.add("mcp_agent_workflow_*");
+        return List.copyOf(withMcp);
     }
 
     private String resolveModel(AgentCliProperties.Client cfg, BuildContext ctx) {

@@ -1,5 +1,6 @@
 package com.example.agentweb.interfaces.subagent;
 
+import com.example.agentweb.domain.subagent.SubAgentInUseException;
 import com.example.agentweb.domain.subagent.SubAgentRevisionNotFoundException;
 import com.example.agentweb.domain.subagent.SubAgentUnavailableException;
 import com.example.agentweb.domain.subagent.SubAgentVersionConflictException;
@@ -32,6 +33,17 @@ public class SubAgentExceptionHandler {
             SubAgentVersionConflictException failure) {
         return response(HttpStatus.CONFLICT, "SUB_AGENT_VERSION_CONFLICT",
                 "子 agent 配置已被其他管理员修改");
+    }
+
+    /**
+     * 将活动任务或模式引用阻止删除的异常映射为 409 冲突响应。
+     *
+     * @param failure 引用占用异常
+     * @return 409 错误响应
+     */
+    @ExceptionHandler(SubAgentInUseException.class)
+    public ResponseEntity<Map<String, Object>> inUse(SubAgentInUseException failure) {
+        return response(HttpStatus.CONFLICT, "SUB_AGENT_IN_USE", failure.getMessage());
     }
 
     private ResponseEntity<Map<String, Object>> response(

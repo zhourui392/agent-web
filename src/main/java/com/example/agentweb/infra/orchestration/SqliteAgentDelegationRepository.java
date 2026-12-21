@@ -29,9 +29,12 @@ import java.util.Optional;
 public class SqliteAgentDelegationRepository implements AgentDelegationRepository {
 
     private static final String COLUMNS =
-            "id, parent_run_id, agent_id, revision, sequence_no, client_request_id, "
-                    + "resumed_from_id, task_prompt, workspace_mode, status, snapshot_json, "
+            "id, parent_run_id, plan_id, stage_phase, unit_id, attempt_no, lane_id, verdict_json, "
+                    + "agent_id, revision, sequence_no, client_request_id, "
+                    + "resumed_from_id, plan_step_id, base_delegation_id, inspect_delegation_id, "
+                    + "scope_policy_json, task_prompt, workspace_mode, status, snapshot_json, "
                     + "runtime_handle_json, resume_id, output_text, worktree_json, "
+                    + "scope_violations_json, execution_audit_json, metadata_json, "
                     + "integration_status, cleanup_status, failure_code, public_error, "
                     + "version, created_at, started_at, finished_at";
 
@@ -48,12 +51,16 @@ public class SqliteAgentDelegationRepository implements AgentDelegationRepositor
 
     @Override
     public void save(AgentDelegation d) {
-        jdbc.update("INSERT INTO agent_delegation (" + COLUMNS + ") "
-                        + "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                d.getId(), d.getParentRunId(), d.getAgentId(), d.getRevision(), d.getSequenceNo(),
-                d.getClientRequestId(), d.getResumedFromId(), d.getTaskPrompt(),
-                d.getWorkspaceMode().name(), d.getStatus().name(), d.getSnapshotJson(),
+        jdbc.update("INSERT INTO agent_delegation (" + COLUMNS + ") VALUES ("
+                        + "?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                d.getId(), d.getParentRunId(), d.getPlanId(), d.getStagePhase(),
+                d.getUnitId(), d.getAttemptNo(), d.getLaneId(), d.getVerdictJson(),
+                d.getAgentId(), d.getRevision(), d.getSequenceNo(),
+                d.getClientRequestId(), d.getResumedFromId(), d.getPlanStepId(),
+                d.getBaseDelegationId(), d.getInspectDelegationId(), d.getScopePolicyJson(),
+                d.getTaskPrompt(), d.getWorkspaceMode().name(), d.getStatus().name(), d.getSnapshotJson(),
                 d.getRuntimeHandleJson(), d.getResumeId(), d.getOutputText(), d.getWorktreeJson(),
+                d.getScopeViolationsJson(), d.getExecutionAuditJson(), d.getMetadataJson(),
                 d.getIntegrationStatus().name(), d.getCleanupStatus().name(),
                 d.getFailureCode(), d.getPublicError(), d.getVersion(),
                 d.getCreatedAt().toEpochMilli(), millis(d.getStartedAt()), millis(d.getFinishedAt()));
@@ -82,6 +89,29 @@ public class SqliteAgentDelegationRepository implements AgentDelegationRepositor
     }
 
     @Override
+    public List<AgentDelegation> findByPlanId(String planId) {
+        return jdbc.query(
+                "SELECT " + COLUMNS + " FROM agent_delegation WHERE plan_id=? ORDER BY sequence_no",
+                this::mapDelegation, planId);
+    }
+
+    @Override
+    public Optional<AgentDelegation> findByPlanClientRequestId(String planId, String clientRequestId) {
+        List<AgentDelegation> rows = jdbc.query(
+                "SELECT " + COLUMNS + " FROM agent_delegation WHERE plan_id=? AND client_request_id=?",
+                this::mapDelegation, planId, clientRequestId);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    @Override
+    public int nextSequenceNoForPlan(String planId) {
+        Integer max = jdbc.queryForObject(
+                "SELECT COALESCE(MAX(sequence_no), 0) FROM agent_delegation WHERE plan_id=?",
+                Integer.class, planId);
+        return (max == null ? 0 : max) + 1;
+    }
+
+    @Override
     public List<AgentDelegation> findAllNonTerminal() {
         return jdbc.query(
                 "SELECT " + COLUMNS + " FROM agent_delegation "
@@ -95,13 +125,16 @@ public class SqliteAgentDelegationRepository implements AgentDelegationRepositor
         long expectedVersion = d.getLoadedVersion();
         int rows = jdbc.update(
                 "UPDATE agent_delegation SET status=?, runtime_handle_json=?, resume_id=?, "
-                        + "output_text=?, worktree_json=?, integration_status=?, cleanup_status=?, "
+                        + "output_text=?, worktree_json=?, scope_violations_json=?, execution_audit_json=?, "
+                        + "metadata_json=?, verdict_json=?, integration_status=?, cleanup_status=?, "
                         + "failure_code=?, public_error=?, version=?, started_at=?, finished_at=? "
                         + "WHERE id=? AND version=?",
                 d.getStatus().name(), d.getRuntimeHandleJson(), d.getResumeId(),
-                d.getOutputText(), d.getWorktreeJson(), d.getIntegrationStatus().name(),
-                d.getCleanupStatus().name(), d.getFailureCode(), d.getPublicError(),
-                d.getVersion(), millis(d.getStartedAt()), millis(d.getFinishedAt()),
+                d.getOutputText(), d.getWorktreeJson(), d.getScopeViolationsJson(),
+                d.getExecutionAuditJson(), d.getMetadataJson(), d.getVerdictJson(),
+                d.getIntegrationStatus().name(), d.getCleanupStatus().name(),
+                d.getFailureCode(), d.getPublicError(), d.getVersion(),
+                millis(d.getStartedAt()), millis(d.getFinishedAt()),
                 d.getId(), expectedVersion);
         if (rows != 1) {
             throw new IllegalStateException("Stale agent_delegation version: " + d.getId());
@@ -134,11 +167,21 @@ public class SqliteAgentDelegationRepository implements AgentDelegationRepositor
         return AgentDelegation.restore(AgentDelegation.DelegationState.builder()
                 .id(rs.getString("id"))
                 .parentRunId(rs.getString("parent_run_id"))
+                .planId(rs.getString("plan_id"))
+                .stagePhase(rs.getString("stage_phase"))
+                .unitId(rs.getString("unit_id"))
+                .attemptNo(rs.getInt("attempt_no"))
+                .laneId(rs.getString("lane_id"))
+                .verdictJson(rs.getString("verdict_json"))
                 .agentId(rs.getString("agent_id"))
                 .revision(rs.getInt("revision"))
                 .sequenceNo(rs.getInt("sequence_no"))
                 .clientRequestId(rs.getString("client_request_id"))
                 .resumedFromId(rs.getString("resumed_from_id"))
+                .planStepId(rs.getString("plan_step_id"))
+                .baseDelegationId(rs.getString("base_delegation_id"))
+                .inspectDelegationId(rs.getString("inspect_delegation_id"))
+                .scopePolicyJson(rs.getString("scope_policy_json"))
                 .taskPrompt(rs.getString("task_prompt"))
                 .workspaceMode(DelegationWorkspaceMode.valueOf(rs.getString("workspace_mode")))
                 .status(DelegationStatus.valueOf(rs.getString("status")))
@@ -147,6 +190,9 @@ public class SqliteAgentDelegationRepository implements AgentDelegationRepositor
                 .resumeId(rs.getString("resume_id"))
                 .outputText(rs.getString("output_text"))
                 .worktreeJson(rs.getString("worktree_json"))
+                .scopeViolationsJson(rs.getString("scope_violations_json"))
+                .executionAuditJson(rs.getString("execution_audit_json"))
+                .metadataJson(rs.getString("metadata_json"))
                 .integrationStatus(DelegationIntegrationStatus.valueOf(rs.getString("integration_status")))
                 .cleanupStatus(DelegationCleanupStatus.valueOf(rs.getString("cleanup_status")))
                 .failureCode(rs.getString("failure_code"))

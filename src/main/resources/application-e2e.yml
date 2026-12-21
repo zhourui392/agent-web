@@ -68,7 +68,7 @@ agent:
       enabled: false         # 关闭保存前查重(避免 stub CLI 参与判重,保持 e2e 确定性)
 spring:
   datasource:
-    url: jdbc:sqlite:data/agent-web-e2e.db   # 独立 db,跑前可删
+    url: jdbc:sqlite:data/agent-web-e2e.db?busy_timeout=5000&transaction_mode=IMMEDIATE   # 独立 db,跑前可删
 
 logging:
   level:

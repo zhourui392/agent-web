@@ -144,7 +144,26 @@
             <section class="config-section">
               <div class="section-header">
                 <strong>Skills</strong>
-                <el-button text type="primary" @click="form.skills.push(emptyCapability())">添加</el-button>
+                <div class="picker-actions">
+                  <el-select
+                    v-model="pickedSkillKey"
+                    filterable
+                    clearable
+                    size="small"
+                    placeholder="从目录选择 Skill"
+                    data-test="sub-agent-skill-picker"
+                    style="width: 220px"
+                    @change="onPickSkill"
+                  >
+                    <el-option
+                      v-for="item in catalogSkills"
+                      :key="`${item.identifier}@${item.version}`"
+                      :label="`${item.identifier} (${item.version})`"
+                      :value="`${item.identifier}@${item.version}`"
+                    />
+                  </el-select>
+                  <el-button text type="primary" @click="form.skills.push(emptyCapability())">添加</el-button>
+                </div>
               </div>
               <div v-for="(skill, index) in form.skills" :key="`skill-${index}`" class="reference-row">
                 <el-input v-model="skill.identifier" placeholder="Skill ID" />
@@ -157,7 +176,26 @@
             <section class="config-section">
               <div class="section-header">
                 <strong>MCP Servers</strong>
-                <el-button text type="primary" @click="form.mcpServers.push(emptyCapability())">添加</el-button>
+                <div class="picker-actions">
+                  <el-select
+                    v-model="pickedMcpKey"
+                    filterable
+                    clearable
+                    size="small"
+                    placeholder="从目录选择 MCP"
+                    data-test="sub-agent-mcp-picker"
+                    style="width: 220px"
+                    @change="onPickMcp"
+                  >
+                    <el-option
+                      v-for="item in catalogMcpServers"
+                      :key="`${item.identifier}@${item.version}`"
+                      :label="`${item.identifier} (${item.version})`"
+                      :value="`${item.identifier}@${item.version}`"
+                    />
+                  </el-select>
+                  <el-button text type="primary" @click="form.mcpServers.push(emptyCapability())">添加</el-button>
+                </div>
               </div>
               <div v-for="(server, index) in form.mcpServers" :key="`mcp-${index}`" class="reference-row">
                 <el-input v-model="server.identifier" placeholder="MCP Server ID" />
@@ -240,6 +278,16 @@
             >
               {{ selectedRecord.enabled ? '停用' : '启用' }}
             </el-button>
+            <el-button
+              v-if="!createMode && selectedRecord"
+              :loading="deleting"
+              type="danger"
+              plain
+              data-test="sub-agent-delete-btn"
+              @click="deleteCurrent"
+            >
+              删除
+            </el-button>
           </div>
 
           <section v-if="selectedRecord?.revisions.length" class="history-section">
@@ -261,7 +309,7 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import AdminShell from '../AdminShell.vue';
 import {
   createSubAgentAdminApi,
@@ -272,6 +320,10 @@ import {
   type SubAgentRuntimeType,
   type SubAgentWorkspaceAccess,
 } from '../api/sub-agents.js';
+import {
+  listCapabilityCatalog,
+  type ModeCapabilityCatalogItem,
+} from '../../api/mode.js';
 import { workspaceAccessLabel } from '../../lib/delegation-state.js';
 
 interface AdminUser {
@@ -283,6 +335,9 @@ interface AdminUser {
 const api = createSubAgentAdminApi();
 const records = ref<SubAgentAdminView[]>([]);
 const users = ref<AdminUser[]>([]);
+const catalogItems = ref<ModeCapabilityCatalogItem[]>([]);
+const pickedSkillKey = ref('');
+const pickedMcpKey = ref('');
 const selectedId = ref('');
 const createMode = ref(true);
 const loading = ref(false);
@@ -290,6 +345,7 @@ const saving = ref(false);
 const validating = ref(false);
 const publishing = ref(false);
 const toggling = ref(false);
+const deleting = ref(false);
 const granting = ref(false);
 const validationMessage = ref('');
 const allowedUserIds = ref<string[]>([]);
@@ -313,19 +369,43 @@ const isCodex = computed(() => form.agentType === 'CODEX');
 const runtimeDisplayName = computed(() => (isCodex.value ? 'Codex' : 'Antigravity'));
 const reasoningLevels = computed(() => (isCodex.value ? codexReasoningLevels : antigravityReasoningLevels));
 const selectedRecord = computed(() => records.value.find(value => value.id === selectedId.value) ?? null);
+const catalogSkills = computed(() => catalogItems.value.filter(item => item.kind === 'SKILL'));
+const catalogMcpServers = computed(() => catalogItems.value.filter(item => item.kind === 'MCP_SERVER'));
+
+function appendFromPicker(target: SubAgentCapabilityInput[], key: string): void {
+  if (!key) return;
+  const sep = key.lastIndexOf('@');
+  if (sep <= 0) return;
+  const identifier = key.slice(0, sep);
+  const version = key.slice(sep + 1);
+  if (target.some(item => item.identifier === identifier)) return;
+  target.push({ identifier, version, required: true });
+}
+
+function onPickSkill(key: string): void {
+  appendFromPicker(form.skills, key);
+  pickedSkillKey.value = '';
+}
+
+function onPickMcp(key: string): void {
+  appendFromPicker(form.mcpServers, key);
+  pickedMcpKey.value = '';
+}
 
 async function load(): Promise<void> {
   loading.value = true;
   try {
-    const [definitions, adminUsers] = await Promise.all([
+    const [definitions, adminUsers, catalog] = await Promise.all([
       api.list(),
       fetch('/api/admin-users').then(response => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json() as Promise<AdminUser[]>;
       }),
+      listCapabilityCatalog().catch(() => [] as ModeCapabilityCatalogItem[]),
     ]);
     records.value = definitions;
     users.value = Array.isArray(adminUsers) ? adminUsers : [];
+    catalogItems.value = Array.isArray(catalog) ? catalog : [];
     const current = records.value.find(value => value.id === selectedId.value);
     if (current) selectRecord(current);
     else if (records.value[0]) selectRecord(records.value[0]);
@@ -428,6 +508,33 @@ async function toggleEnabled(): Promise<void> {
     ElMessage.error(messageOf(error, '更新启停状态失败'));
   } finally {
     toggling.value = false;
+  }
+}
+
+async function deleteCurrent(): Promise<void> {
+  const current = selectedRecord.value;
+  if (!current) return;
+  try {
+    await ElMessageBox.confirm(
+      `确定删除子 Agent「@${current.mentionName}」（${current.displayName}）？`
+      + '删除后不可恢复，历史会话快照不受影响。',
+      '删除确认',
+      { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消' },
+    );
+  } catch {
+    return;
+  }
+  deleting.value = true;
+  try {
+    await api.remove(current.id, current.version);
+    ElMessage.success('子 Agent 已删除');
+    records.value = await api.list();
+    if (records.value[0]) selectRecord(records.value[0]);
+    else startCreate();
+  } catch (error) {
+    ElMessage.error(messageOf(error, '删除子 Agent 失败'));
+  } finally {
+    deleting.value = false;
   }
 }
 

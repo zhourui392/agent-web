@@ -36,16 +36,15 @@ describe('Admin modes page', () => {
     expect(page).toContain('listAllModes');
     expect(page).toContain('listCapabilityCatalog');
     expect(page).toContain('ElMessageBox.confirm');
-    expect(page).toContain('forkMode');
     expect(page).toContain('/admin/capabilities.html');
     expect(page).not.toContain('v-html');
   });
 
-  it('keeps mode switching in active CLI agent conversations and the mode catalog in admin', async () => {
+  it('allows mode preselection on new CLI conversations and keeps the mode catalog in admin', async () => {
     const app = await source('frontend/js/App.vue');
 
-    expect(app).toContain('activeSessionId && activeRuntimeAvailable && supportsModeSwitch(agentType)');
-    expect(app).not.toContain(':mode-id="effectiveModeId"');
+    expect(app).toContain('activeRuntimeAvailable && supportsModeSwitch(agentType)');
+    expect(app).toContain(':mode-id="effectiveModeId"');
     expect(app).toContain("window.location.href = '/admin/modes.html'");
     expect(app).not.toContain("'/modes.html'");
     await expect(
@@ -54,5 +53,23 @@ describe('Admin modes page', () => {
     await expect(
       source('frontend/js/pages/Modes.vue'),
     ).rejects.toThrow();
+  });
+
+  it('keeps chat mode editing lean without legacy templates, blueprints, or in-chat orchestration', async () => {
+    const [modesPage, subAgentsPage] = await Promise.all([
+      source('frontend/js/admin/pages/Modes.vue'),
+      source('frontend/js/admin/pages/SubAgents.vue'),
+    ]);
+
+    expect(modesPage).not.toContain('data-test="install-aiflow-preset-btn"');
+    expect(modesPage).not.toContain('data-test="workflow-blueprints-tab"');
+    expect(modesPage).not.toContain('data-test="create-blueprint-btn"');
+    expect(modesPage).not.toContain('data-test="mode-orchestration-blueprint"');
+    expect(modesPage).not.toContain('data-test="mode-orchestration-enabled"');
+    expect(modesPage).not.toContain('forkMode');
+    expect(modesPage).toContain('data-test="mode-default-prompt"');
+    expect(modesPage).not.toContain('历史默认提示词');
+    expect(subAgentsPage).toContain('data-test="sub-agent-skill-picker"');
+    expect(subAgentsPage).toContain('data-test="sub-agent-mcp-picker"');
   });
 });

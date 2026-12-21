@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 基于 {@link Path#toRealPath(LinkOption...)} 的工作空间路径边界。
@@ -71,6 +72,22 @@ public class RealPathWorkspacePolicy implements WorkspacePathPolicy {
         } catch (IllegalArgumentException ignored) {
             return false;
         }
+    }
+
+    @Override
+    public Optional<String> defaultWorkspaceRoot() {
+        List<Path> roots = absoluteRoots(workspaceSettingsQueryService.get().effectiveWorkspaceRoots());
+        for (Path root : roots) {
+            try {
+                Path real = root.toRealPath();
+                if (Files.isDirectory(real)) {
+                    return Optional.of(real.toString());
+                }
+            } catch (IOException ignored) {
+                // Skip configured roots that do not exist or are inaccessible.
+            }
+        }
+        return Optional.empty();
     }
 
     private Path requireExisting(String rawPath, List<Path> allowedRoots) {

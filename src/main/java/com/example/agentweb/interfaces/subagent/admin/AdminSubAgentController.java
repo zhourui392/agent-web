@@ -9,7 +9,9 @@ import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
 import com.example.agentweb.domain.subagent.SubAgentHookDefinition;
 import com.example.agentweb.domain.subagent.SubAgentRevision;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
@@ -181,6 +184,21 @@ public class AdminSubAgentController {
         LoginUser administrator = requireAdministrator();
         return response(appService.replaceGrants(
                 id, expectedVersion, request.getUserIds(), administrator.getUserId()));
+    }
+
+    /**
+     * 按乐观锁版本删除不再被活动任务或编排模式引用的子 agent 定义。
+     *
+     * @param id              角色 ID
+     * @param expectedVersion 乐观锁版本
+     */
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(
+            @PathVariable("id") String id,
+            @RequestHeader("If-Match") long expectedVersion) {
+        LoginUser administrator = requireAdministrator();
+        appService.delete(id, expectedVersion, administrator.getUserId());
     }
 
     private LoginUser requireAdministrator() {

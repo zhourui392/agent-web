@@ -47,9 +47,9 @@
           </el-radio-button>
         </el-radio-group>
 
-        <!-- 模式切换器 -->
+        <!-- 模式切换器（无可用模式时自动隐藏） -->
         <mode-switcher
-          v-if="activeSessionId && activeRuntimeAvailable && supportsModeSwitch(agentType)"
+          v-if="activeRuntimeAvailable && supportsModeSwitch(agentType) && hasAvailableModes"
           :groups="modeGroups"
           :model-value="effectiveModeId"
           :current-label="currentModeLabel"
@@ -162,25 +162,29 @@
 
         <!-- 顶栏右侧工具按钮组 -->
         <div class="topbar-actions">
-          <!-- 主题切换 -->
-          <el-tooltip :content="isDark ? '切换为浅色模式' : '切换为深色模式'" placement="bottom">
-            <button
-              type="button"
-              class="theme-toggle-btn"
-              :aria-label="isDark ? '切换为浅色模式' : '切换为深色模式'"
-              @click="toggleTheme"
-            >
-              <el-icon size="16">
-                <sunny v-if="isDark" />
-                <moon v-else />
-              </el-icon>
-            </button>
-          </el-tooltip>
+          <!-- 并行任务（后端特性可用时显示；不可用/503/404 静默降级） -->
+          <el-button
+            v-if="workflowsAvailable"
+            class="topbar-action-btn topbar-workflows-btn"
+            aria-label="并行任务"
+            title="并行任务收件箱"
+            data-test="topbar-workflows-link"
+            @click="goToWorkflows"
+          >
+            <el-icon><operation /></el-icon>
+            <span class="workflows-btn-label">并行任务</span>
+            <el-badge
+              v-if="workflowsBadgeCount > 0"
+              :value="workflowsBadgeCount"
+              :max="99"
+              data-test="topbar-workflows-badge"
+            />
+          </el-button>
 
           <!-- 使用说明 -->
           <el-popover trigger="click" :width="440" placement="bottom-end">
             <template #reference>
-              <el-button class="topbar-action-btn" aria-label="使用说明">
+              <el-button class="topbar-action-btn" aria-label="使用说明" title="使用说明">
                 <el-icon><question-filled /></el-icon>
                 <span class="hidden-mobile">使用说明</span>
               </el-button>
@@ -218,6 +222,7 @@
             v-if="canUseScheduledTask"
             class="topbar-action-btn"
             aria-label="定时任务"
+            title="定时任务"
             @click="taskManagerVisible = true"
           >
             <el-icon><timer /></el-icon>
@@ -230,13 +235,14 @@
             v-if="isAdmin"
             class="topbar-action-btn"
             aria-label="管理后台"
+            title="管理后台"
             @click="goToAdmin"
           >
             <el-icon><monitor /></el-icon>
             <span class="hidden-mobile">管理后台</span>
           </el-button>
 
-          <!-- 当前用户菜单（含 Git 设置入口） -->
+          <!-- 当前用户菜单（含 Git 设置与主题切换入口） -->
           <el-dropdown trigger="click" placement="bottom-end" @command="onUserMenuCommand">
             <span class="user-menu-trigger" :title="username || '当前用户'">
               <span class="user-avatar">{{ userInitial }}</span>
@@ -269,6 +275,7 @@
             v-if="authEnabled"
             class="topbar-action-btn"
             aria-label="登出"
+            title="登出"
             @click="doLogout"
           >
             <el-icon><switch-button /></el-icon>
@@ -330,17 +337,24 @@
               <div class="history-item-body">
                 <div class="history-title">
                   <span class="history-title-text" :title="h.title || '新对话'">{{ h.title || '新对话' }}</span>
-                  <el-tag v-if="h.modeDisplayName" size="small" effect="plain">{{ h.modeDisplayName }}</el-tag>
-                  <el-tag v-if="h.running" size="small" type="warning" effect="plain">运行中</el-tag>
+                  <el-tag v-if="h.running" class="history-running-tag" size="small" type="warning" effect="plain">运行中</el-tag>
                 </div>
                 <div class="history-meta">
                   <span v-if="h.agentType" :class="'agent-tag agent-tag-' + h.agentType.toLowerCase()">{{ historyAgentLabel(h) }}</span>
-                  <span>{{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}</span>
+                  <span
+                    class="history-meta-text"
+                    :title="`${(h.workingDir || '').split('/').pop()} · ${h.messageCount} 条 · ${formatTime(h.createdAt)}`"
+                  >
+                    {{ (h.workingDir || '').split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}
+                  </span>
+                </div>
+                <div v-if="h.modeDisplayName" class="history-mode-row">
+                  <span class="history-mode-tag" :title="h.modeDisplayName">{{ h.modeDisplayName }}</span>
                 </div>
               </div>
               <div class="history-item-actions">
                 <el-button size="small" text title="抽屉预览" @click.stop="viewHistory(h.sessionId)">
-                  <el-icon><view /></el-icon>
+                  <el-icon><component :is="'View'" /></el-icon>
                 </el-button>
                 <el-button size="small" text type="primary" title="继续对话" @click.stop="resumeHistory(h)">
                   <el-icon><video-play /></el-icon>
@@ -424,18 +438,25 @@
               >
                 <div class="history-item-body">
                   <div class="history-title">
-                    <span class="history-title-text">{{ h.title || '新对话' }}</span>
-                    <el-tag v-if="h.modeDisplayName" size="small" effect="plain">{{ h.modeDisplayName }}</el-tag>
-                    <el-tag v-if="h.running" size="small" type="warning" effect="plain">运行中</el-tag>
+                    <span class="history-title-text" :title="h.title || '新对话'">{{ h.title || '新对话' }}</span>
+                    <el-tag v-if="h.running" class="history-running-tag" size="small" type="warning" effect="plain">运行中</el-tag>
                   </div>
                   <div class="history-meta">
                     <span v-if="h.agentType" :class="'agent-tag agent-tag-' + h.agentType.toLowerCase()">{{ historyAgentLabel(h) }}</span>
-                    <span>{{ h.workingDir.split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}</span>
+                    <span
+                      class="history-meta-text"
+                      :title="`${(h.workingDir || '').split('/').pop()} · ${h.messageCount} 条 · ${formatTime(h.createdAt)}`"
+                    >
+                      {{ (h.workingDir || '').split('/').pop() }} · {{ h.messageCount }} 条 · {{ formatTime(h.createdAt) }}
+                    </span>
+                  </div>
+                  <div v-if="h.modeDisplayName" class="history-mode-row">
+                    <span class="history-mode-tag" :title="h.modeDisplayName">{{ h.modeDisplayName }}</span>
                   </div>
                 </div>
                 <div class="history-item-actions">
                   <el-button size="small" text title="抽屉预览" @click.stop="viewHistory(h.sessionId); sidebarVisible = false;">
-                    <el-icon><view /></el-icon>
+                    <el-icon><component :is="'View'" /></el-icon>
                   </el-button>
                   <el-button size="small" text type="primary" title="继续对话" @click.stop="resumeHistory(h); sidebarVisible = false;">
                     <el-icon><video-play /></el-icon>
@@ -476,11 +497,13 @@
           :initial-session-id="activeSessionId"
           :initial-resume-id="activeResumeId"
           :rag-enabled="chatRagEnabled"
+          :mode-id="effectiveModeId"
           :session-title="activeSessionTitle"
           :agent-label="activeAgentDisplayLabel"
           :current-branch="currentBranch"
           @session-created="onSessionCreated"
           @refresh-history="onRefreshHistory"
+          @workflow-created="loadWorkflowsBadge"
         ></chat-panel>
       </el-main>
     </el-container>
@@ -821,8 +844,9 @@ import { useHistory } from './composables/useHistory.js';
 import { useScheduledTask } from './composables/useScheduledTask.js';
 import ModeSwitcher from './components/ModeSwitcher.vue';
 import {
-  listMyModes, listModeTemplates, forkMode, switchSessionMode,
+  listMyModes, forkMode, switchSessionMode,
 } from './api/mode.js';
+import { probeWorkflowInboxBadge } from './api/workflow.js';
 import {
   buildModeOptionGroups, modeLabel, newIdempotencyKey,
   isTemplateOption, templateDefinitionIdentifier, templateRevisionId,
@@ -837,6 +861,7 @@ export default {
     } = useAuth();
     const { isDark, toggleTheme } = useTheme();
     const goToAdmin = () => { window.location.href = '/admin/dashboard.html'; };
+    const goToWorkflows = () => { window.location.href = '/workflows.html'; };
     const goToGitSettings = () => { window.location.href = '/git-settings.html'; };
     const userInitial = computed(() => {
       const name = (username.value || 'U').trim();
@@ -931,6 +956,14 @@ export default {
 
     // --- chat-rag 召回开关探测 (召回历史浏览已迁至管理后台 /admin/refinery.html) ---
     const chatRagEnabled = ref(false);
+    // --- 并行任务收件箱探测（503/404 静默降级隐藏入口） ---
+    const workflowsAvailable = ref(false);
+    const workflowsBadgeCount = ref(0);
+    const loadWorkflowsBadge = async () => {
+      const result = await probeWorkflowInboxBadge();
+      workflowsAvailable.value = result.available;
+      workflowsBadgeCount.value = result.count;
+    };
 
     const sidebarVisible = ref(false);
     const sidebarCollapsed = ref(localStorage.getItem('agentweb.sidebarCollapsed') === 'true');
@@ -1054,6 +1087,9 @@ export default {
     const onAgentTypeChange = (val) => {
       // 会话开始后下拉是 disabled 的, 这里只处理新建态的切换
       localStorage.setItem('agent_type', val);
+      if (!supportsModeSwitch(val)) {
+        effectiveModeId.value = '';
+      }
       ElMessage.info({
         message: '已切换到 ' + agentLabel(agentCatalog.value, val,
           selectedEnvironment.value, false),
@@ -1065,17 +1101,16 @@ export default {
 
     const modeGroups = computed(() =>
       buildModeOptionGroups(myModes.value, modeTemplates.value));
+    const hasAvailableModes = computed(() =>
+      myModes.value.length > 0 || Boolean(effectiveModeId.value));
     const currentModeLabel = computed(() =>
       modeLabel(modeGroups.value, effectiveModeId.value));
 
-    // 拉取我的模式与模板库;接口不可用时降级为仅默认模式,不阻塞主流程。
+    // 拉取我的模式（不再拉取旧版模板库）;接口不可用时降级为隐藏模式切换,不阻塞主流程。
     const loadModes = async () => {
       try {
-        const [mine, templates] = await Promise.all([
-          listMyModes(), listModeTemplates(),
-        ]);
-        myModes.value = mine;
-        modeTemplates.value = templates;
+        myModes.value = await listMyModes();
+        modeTemplates.value = [];
       } catch (e) {
         console.warn('load modes failed', e);
       }
@@ -1084,7 +1119,7 @@ export default {
     // 切换模式:模板项先 fork 为我的模式;有活跃会话时走单步同步切换,
     // 后端生成新会话与交接文档,宿主回填 active* 触发组件重载。
     const onModeChange = async (value) => {
-      if (!activeSessionId.value || !activeRuntimeAvailable.value || !supportsModeSwitch(agentType.value)) return;
+      if (!activeRuntimeAvailable.value || !supportsModeSwitch(agentType.value)) return;
       if (modeSwitching.value || value === effectiveModeId.value) return;
       modeSwitching.value = true;
       try {
@@ -1103,7 +1138,8 @@ export default {
         }
         effectiveModeId.value = targetModeId;
         ElMessage.info({
-          message: '已切换到 ' + modeLabel(modeGroups.value, targetModeId),
+          message: (activeSessionId.value ? '已切换到 ' : '已选择模式：')
+            + modeLabel(modeGroups.value, targetModeId),
           duration: 2000,
         });
       } catch (e) {
@@ -1129,6 +1165,7 @@ export default {
     // 组件流结束 / 回退后:重拉历史列表,同步标题与消息数
     const onRefreshHistory = () => {
       loadHistory(true);
+      loadWorkflowsBadge();
     };
 
     // ========== 生命周期 ==========
@@ -1137,6 +1174,7 @@ export default {
       await loadModes();
       await loadHistory(true);
       await loadTasks();
+      await loadWorkflowsBadge();
     });
 
 
@@ -1160,7 +1198,7 @@ export default {
     );
 
     return {
-      modeGroups, currentModeLabel, effectiveModeId, modeSwitching,
+      modeGroups, hasAvailableModes, currentModeLabel, effectiveModeId, modeSwitching,
       onModeChange, onModeManage,
       roots,
       selectedRoot,
@@ -1257,6 +1295,9 @@ export default {
       workspaceDialogVisible,
       taskManagerVisible,
       chatRagEnabled,
+      workflowsAvailable,
+      workflowsBadgeCount,
+      goToWorkflows,
       sidebarVisible,
       isMobile,
       groupedHistory,

@@ -101,7 +101,9 @@ class CliDialectProcessRunnerTest {
         String stdinContent = Files.readString(capturedStdin, StandardCharsets.UTF_8);
         assertTrue(stdinContent.contains("\"event\":\"user\""));
         String argsContent = Files.readString(capturedArgs, StandardCharsets.UTF_8);
-        assertTrue(argsContent.contains("{\"modelProvider\":\"gemini\"}"));
+        assertTrue(argsContent.contains("\"modelProvider\":\"gemini\""));
+        assertTrue(argsContent.contains("\"permissions\":{\"allow\":["));
+        assertTrue(argsContent.contains("\"read_file(*)\""));
         assertEquals(List.of("hi", "\n", "done"), events.agentChunks());
         assertTrue(events.semanticTypes().contains("tool_started"));
         assertTrue(events.semanticTypes().contains("tool_finished"));

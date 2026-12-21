@@ -16,6 +16,8 @@ import com.example.agentweb.app.runtime.port.RuntimeSelection;
 import com.example.agentweb.app.runtime.port.RuntimeProfileSelector;
 import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
+import com.example.agentweb.app.runtime.port.WorkflowChatMcpPort;
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.app.runtime.port.WorkspaceLayout;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.chatrun.ChatRun;
@@ -50,7 +52,7 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
     private final com.example.agentweb.domain.mode.ChatModeCapabilityResolver modeCapabilityResolver;
     private final com.example.agentweb.app.mode.HandoffFilePort handoffFilePort;
     private final String runtimeCompatibility;
-    private com.example.agentweb.app.runtime.port.MasterOrchestrationMcpPort masterOrchestrationMcpPort;
+    private WorkflowChatMcpPort workflowChatMcpPort;
 
     public ChatExecutionPlanProvider(
             ChatRunQueryService queryService,
@@ -104,14 +106,12 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
     }
 
     /**
-     * Optional port issuing ephemeral MCP leases for master-agent orchestration runs.
+     * 注入可选的并行任务对话 MCP 端口。
      *
-     * @param port master orchestration MCP port, may be {@code null}
+     * @param workflowChatMcpPort 并行任务 MCP 端口
      */
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setMasterOrchestrationMcpPort(
-            com.example.agentweb.app.runtime.port.MasterOrchestrationMcpPort port) {
-        this.masterOrchestrationMcpPort = port;
+    public void setWorkflowChatMcpPort(WorkflowChatMcpPort workflowChatMcpPort) {
+        this.workflowChatMcpPort = workflowChatMcpPort;
     }
 
     @Override
@@ -151,6 +151,17 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                     capabilityAnnouncement(modeSnapshot));
         }
 
+        WorkflowMcpBinding workflowBinding = null;
+        if (supportsWorkflowMcp(context.getAgentType())) {
+            workflowBinding = workflowChatMcpPort.issueBinding(
+                    requiredRun.getId().getValue(), context.getSessionId(),
+                    context.getUserId(), context.getWorkingDir());
+            if (workflowBinding != null) {
+                extras = extras.withWorkflowToolGuidance(
+                        workflowChatMcpPort.promptGuidance(context.getWorkingDir()));
+            }
+        }
+
         AgentExecutionPlan plan = new AgentExecutionPlan(
                 new ExecutionIdentity(
                         requiredRun.getId().getValue(), context.getUserId(),
@@ -159,38 +170,13 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                 applyModeOverrides(runtimeSelection(requiredRun, context), modeSnapshot),
                 preparePayload(context, extras), workspaceLayout(context.getWorkingDir()),
                 binding, runtimeLimits, context.getResumeId());
-        return attachOrchestrationMcpIfEnabled(requiredRun, context, modeSnapshot, plan);
+        return workflowBinding == null ? plan : plan.withWorkflowMcpBinding(workflowBinding);
     }
 
-    private AgentExecutionPlan attachOrchestrationMcpIfEnabled(
-            ChatRun run,
-            ChatRunExecutionContext context,
-            ModeSnapshot modeSnapshot,
-            AgentExecutionPlan plan) {
-        if (modeSnapshot == null
-                || modeSnapshot.getOrchestrationPolicy() == null
-                || !modeSnapshot.getOrchestrationPolicy().isEnabled()) {
-            return plan;
-        }
-        if (context.getAgentType() != AgentType.CODEX) {
-            throw new IllegalStateException("Orchestration mode currently supports Codex only");
-        }
-        if (masterOrchestrationMcpPort == null) {
-            return plan;
-        }
-        com.example.agentweb.app.runtime.port.MasterOrchestrationMcpPort.MasterOrchestrationContext mcpCtx =
-                com.example.agentweb.app.runtime.port.MasterOrchestrationMcpPort.MasterOrchestrationContext
-                        .builder()
-                        .parentRunId(run.getId().getValue())
-                        .userId(context.getUserId())
-                        .sessionId(context.getSessionId())
-                        .workingDir(context.getWorkingDir())
-                        .policy(modeSnapshot.getOrchestrationPolicy())
-                        .basePlan(plan)
-                        .build();
-        return masterOrchestrationMcpPort.bindForMasterRun(mcpCtx)
-                .map(plan::withOrchestrationMcpBinding)
-                .orElse(plan);
+    private boolean supportsWorkflowMcp(AgentType agentType) {
+        return workflowChatMcpPort != null
+                && workflowChatMcpPort.isEnabled()
+                && (agentType == AgentType.CODEX || agentType == AgentType.ANTIGRAVITY);
     }
 
     private RuntimeSelection applyModeOverrides(RuntimeSelection selection, ModeSnapshot modeSnapshot) {
@@ -252,23 +238,7 @@ public final class ChatExecutionPlanProvider implements ExecutionPlanProvider {
                     .map(com.example.agentweb.domain.mode.ModeCapabilities.McpServerRef::getIdentifier)
                     .collect(Collectors.joining(", "))).append('\n');
         }
-        appendOrchestrationAnnouncement(announcement, snapshot);
         return announcement.toString();
-    }
-
-    private void appendOrchestrationAnnouncement(StringBuilder target, ModeSnapshot snapshot) {
-        com.example.agentweb.domain.mode.OrchestrationPolicy policy =
-                snapshot.getOrchestrationPolicy();
-        if (policy == null || !policy.isEnabled()) {
-            return;
-        }
-        target.append("多 Agent 编排已开启，你作为主 Agent 可通过 MCP server `agent_orchestrator` ")
-                .append("调用工具：list_role_agents、spawn_role_agent、wait_delegations、")
-                .append("get_delegation_detail、stop_delegation、integrate_delegation、")
-                .append("cleanup_delegation_worktree。\n")
-                .append("并发上限: ").append(policy.getMaxConcurrentDelegations())
-                .append("，累计上限: ").append(policy.getMaxTotalDelegations())
-                .append("，集成策略: ").append(policy.getIntegrationMode().name()).append("。\n");
     }
 
     private void requireSupportedContext(

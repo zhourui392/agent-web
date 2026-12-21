@@ -71,6 +71,16 @@ class ModeSnapshotTest {
         assertEquals(frozen.snapshotHash(), restored.snapshotHash());
         assertNotEquals(baseline.snapshotHash(), frozen.snapshotHash());
 
+        mode.applyOrchestrationPolicy(OrchestrationPolicy.builder()
+                .enabled(true)
+                .roleScopeMode(OrchestrationPolicy.RoleScopeMode.ALLOW_LIST)
+                .allowedAgentIds(Set.of("agent-a"))
+                .maxConcurrentDelegations(2)
+                .maxTotalDelegations(6)
+                .planExecutionMode(OrchestrationPolicy.PlanExecutionMode.CONFIRM_BEFORE_RUN)
+                .build());
+        assertNotEquals(frozen.snapshotHash(), mode.snapshot().snapshotHash());
+
         mode.applyOrchestrationPolicy(OrchestrationPolicy.builder().enabled(false).build());
         assertTrue(frozen.getOrchestrationPolicy().isEnabled());
         assertEquals(Set.of("agent-a"), frozen.getOrchestrationPolicy().getAllowedAgentIds());

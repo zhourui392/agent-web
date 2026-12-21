@@ -220,19 +220,65 @@ final class AntigravityRuntimeEventDecoder {
         String status = resultNode != null && resultNode.isObject()
                 ? textual(resultNode.get("status")) : null;
         if ("SUCCESS".equalsIgnoreCase(status)) {
-            String response = resultNode == null ? null : textual(resultNode.get("response"));
-            String fallback = !alreadyStreamed && response != null && !response.trim().isEmpty()
-                    ? redactAndBoundText(response, capabilities) : null;
-            if (fallback != null && fallback.trim().isEmpty()) {
-                fallback = null;
-            }
-            return DecodedEvent.of(new RuntimeEvent(
-                    executionId, sequence, RuntimeEventType.OUTPUT, AGY_EVENT_RESULT, fallback),
-                    AGY_EVENT_RESULT, false);
+            return decodeSuccessResult(executionId, sequence, resultNode, capabilities, alreadyStreamed);
         }
         return DecodedEvent.of(new RuntimeEvent(
                 executionId, sequence, RuntimeEventType.DIAGNOSTIC, AGY_EVENT_RESULT),
                 AGY_EVENT_RESULT, true);
+    }
+
+    private DecodedEvent decodeSuccessResult(String executionId,
+                                             long sequence,
+                                             JsonNode resultNode,
+                                             RuntimeCapabilityMaterialization capabilities,
+                                             boolean alreadyStreamed) {
+        String response = resultNode == null ? null : textual(resultNode.get("response"));
+        String fallback = (!alreadyStreamed && response != null && !response.trim().isEmpty())
+                ? redactAndBoundText(response, capabilities) : null;
+        if (fallback != null && fallback.trim().isEmpty()) {
+            fallback = null;
+        }
+        if (!alreadyStreamed && fallback == null) {
+            String deniedSummary = extractDeniedActionsSummary(resultNode);
+            if (deniedSummary != null) {
+                return DecodedEvent.of(new RuntimeEvent(
+                        executionId, sequence, RuntimeEventType.DIAGNOSTIC, deniedSummary),
+                        AGY_EVENT_RESULT, true);
+            }
+        }
+        return DecodedEvent.of(new RuntimeEvent(
+                executionId, sequence, RuntimeEventType.OUTPUT, AGY_EVENT_RESULT, fallback),
+                AGY_EVENT_RESULT, false);
+    }
+
+    private String extractDeniedActionsSummary(JsonNode resultNode) {
+        JsonNode denied = (resultNode != null && resultNode.isObject())
+                ? resultNode.get("denied_actions") : null;
+        if (denied == null || !denied.isArray() || denied.isEmpty()) {
+            return null;
+        }
+        List<String> names = new ArrayList<>();
+        for (JsonNode item : denied) {
+            String name = readDeniedActionName(item);
+            if (name != null) {
+                names.add(name);
+            }
+        }
+        return names.isEmpty()
+                ? "Antigravity headless permission denied"
+                : "Antigravity headless permission denied: " + String.join(", ", names);
+    }
+
+    private String readDeniedActionName(JsonNode item) {
+        if (item == null || !item.isObject()) {
+            return null;
+        }
+        String display = textual(item.get("display_name"));
+        if (display != null && !display.isBlank()) {
+            return display.trim();
+        }
+        String action = textual(item.get("action"));
+        return (action != null && !action.isBlank()) ? action.trim() : null;
     }
 
     private void addProgress(List<RuntimeSemanticEvent> events,
@@ -246,6 +292,9 @@ final class AntigravityRuntimeEventDecoder {
         } else if (commandClass == RuntimeCommandClass.BUILD) {
             events.add(RuntimeSemanticEvent.testProgress(
                     repositoryKey, "runtime-build-command", status, summary));
+        } else if (commandClass == RuntimeCommandClass.LINT) {
+            events.add(RuntimeSemanticEvent.testProgress(
+                    repositoryKey, "runtime-lint-command", status, summary));
         }
     }
 

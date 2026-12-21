@@ -125,6 +125,24 @@ public final class SubAgentDefinition {
         touch(now);
     }
 
+    /**
+     * 校验当前版本、活动执行数量和模式引用，确认子 agent 允许被删除。
+     *
+     * @param expectedVersion      乐观锁期望版本
+     * @param activeExecutionCount 进行中的子调用与委派总数
+     * @param referencingModeNames 白名单引用该角色的编排模式显示名列表
+     */
+    public void requireDeletable(long expectedVersion, int activeExecutionCount,
+                                 List<String> referencingModeNames) {
+        requireVersion(expectedVersion);
+        if (activeExecutionCount > 0) {
+            throw SubAgentInUseException.activeExecutions(id, activeExecutionCount);
+        }
+        if (referencingModeNames != null && !referencingModeNames.isEmpty()) {
+            throw SubAgentInUseException.referencedByModes(id, referencingModeNames);
+        }
+    }
+
     public boolean isAvailableTo(String userId) {
         return enabled && publishedRevision != null
                 && userId != null && allowedUserIds.contains(userId);

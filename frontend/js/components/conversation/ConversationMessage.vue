@@ -55,18 +55,32 @@
         <slot name="header" :view="view" />
         <RecallCard v-if="view.recall" :recall="view.recall" />
         <template v-for="(seg, si) in view.segments" :key="messageKey + '-' + si">
-          <div v-if="seg.type === 'text'" class="text-segment-wrap">
-            <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(seg.content)">
-              <el-icon><copy-document /></el-icon>
-              <span>复制</span>
-            </button>
-            <div
-              class="text-segment md-body"
-              v-html="renderMarkdown(seg.content)"
-              @click="handleMarkdownAction"
-              @keydown="handleMarkdownAction"
-            ></div>
-          </div>
+          <template v-if="seg.type === 'text'">
+            <template v-for="part in splitDraftParts(seg.content, messageKey + '-' + si)" :key="part.key">
+              <div v-if="part.type === 'text'" class="text-segment-wrap">
+                <button class="copy-btn" type="button" title="复制 Markdown" @click="copySegment(part.content)">
+                  <el-icon><copy-document /></el-icon>
+                  <span>复制</span>
+                </button>
+                <div
+                  class="text-segment md-body"
+                  v-html="renderMarkdown(part.content)"
+                  @click="handleMarkdownAction"
+                  @keydown="handleMarkdownAction"
+                ></div>
+              </div>
+              <WorkflowDraftCard
+                v-else
+                :draft="part.draft"
+                :default-workspace-root="defaultWorkspaceRoot"
+                :created-plan="createdWorkflowFor(part.draft.clientRequestId)"
+                :submitting="isDraftBusy(part.draft.clientRequestId)"
+                :streaming="Boolean(view.streaming)"
+                :error-message="draftErrorFor(part.draft.clientRequestId)"
+                @confirm="payload => $emit('confirm-workflow-draft', payload)"
+              />
+            </template>
+          </template>
           <ToolBlock
             v-else-if="seg.type === 'tool' || seg.type === 'mcp_tool_call'"
             :segment="toToolSegment(seg)"
@@ -123,6 +137,21 @@
             />
           </article>
         </template>
+        <OrchestrationPlanCard
+          v-if="view.orchestrationPlan"
+          :plan="view.orchestrationPlan"
+          :delegations="view.delegations || []"
+          :busy-action="busyPlanActionFor(view.orchestrationPlan.parentRunId)"
+          :busy-step-key="busyPlanStepKey"
+          :is-run-active="Boolean(isRunActive)"
+          @approve-plan="payload => $emit('approve-plan', payload)"
+          @reject-plan="payload => $emit('reject-plan', payload)"
+          @approve-plan-step="payload => $emit('approve-plan-step', payload)"
+          @reject-plan-step="payload => $emit('reject-plan-step', payload)"
+          @retry-plan-step="payload => $emit('retry-plan-step', payload)"
+          @resume-plan="payload => $emit('resume-plan', payload)"
+          @preview-artifact="payload => $emit('preview-artifact', payload)"
+        />
         <DelegationCardList
           v-if="view.delegations && view.delegations.length"
           :delegations="view.delegations"
@@ -130,6 +159,8 @@
           @stop-delegation="payload => $emit('stop-delegation', payload)"
           @integrate-delegation="payload => $emit('integrate-delegation', payload)"
           @cleanup-delegation="payload => $emit('cleanup-delegation', payload)"
+          @inspect-delegation-diff="payload => $emit('inspect-delegation-diff', payload)"
+          @preview-artifact="payload => $emit('preview-artifact', payload)"
         />
         <!-- 相关文件折叠区（合并 file_change 段 + documentReferences） -->
         <div v-if="fileReferences.length" class="conversation-file-references">
@@ -192,12 +223,26 @@ import { handleMarkdownAction } from '../../lib/markdown-actions.js';
 import RecallCard from '../RecallCard.vue';
 import ToolBlock from '../ToolBlock.vue';
 import DelegationCardList from './DelegationCardList.vue';
+import OrchestrationPlanCard from './OrchestrationPlanCard.vue';
+import WorkflowDraftCard from './WorkflowDraftCard.vue';
+import {
+  splitTextWithWorkflowDrafts,
+  type WorkflowDraftCardData,
+} from '../../lib/workflow-draft-card.js';
+import type { WorkflowState } from '../../lib/workflow-inbox-state.js';
 import type { ConversationMessageView, ConversationSegmentView } from '../../lib/conversation-message-view.js';
 
 const props = defineProps<{
   view: ConversationMessageView;
   fileChangeDataTest?: string;
   busyDelegationActions?: Record<string, boolean>;
+  busyPlanActions?: Record<string, 'approve' | 'reject' | 'resume' | ''>;
+  busyPlanStepKey?: string;
+  isRunActive?: boolean;
+  defaultWorkspaceRoot?: string;
+  createdWorkflowsByClientRequestId?: Record<string, { id: string; workflowState: WorkflowState }>;
+  busyWorkflowDraftIds?: Record<string, boolean>;
+  workflowDraftErrors?: Record<string, string>;
 }>();
 
 defineEmits<{
@@ -206,7 +251,36 @@ defineEmits<{
   (e: 'stop-delegation', payload: { runId: string; delegationId: string }): void;
   (e: 'integrate-delegation', payload: { runId: string; delegationId: string }): void;
   (e: 'cleanup-delegation', payload: { runId: string; delegationId: string; discard: boolean }): void;
+  (e: 'approve-plan', payload: { runId: string; comment: string }): void;
+  (e: 'reject-plan', payload: { runId: string; comment: string }): void;
+  (e: 'approve-plan-step', payload: { runId: string; stepId: string; comment: string }): void;
+  (e: 'reject-plan-step', payload: { runId: string; stepId: string; comment: string }): void;
+  (e: 'retry-plan-step', payload: { runId: string; stepId: string }): void;
+  (e: 'resume-plan', payload: { runId: string }): void;
+  (e: 'inspect-delegation-diff', payload: { runId: string; delegationId: string }): void;
+  (e: 'preview-artifact', payload: { runId: string; path: string; delegationId?: string }): void;
+  (e: 'confirm-workflow-draft', draft: WorkflowDraftCardData): void;
 }>();
+
+function splitDraftParts(content: string, keyPrefix: string) {
+  return splitTextWithWorkflowDrafts(content, keyPrefix);
+}
+
+function createdWorkflowFor(clientRequestId: string) {
+  return props.createdWorkflowsByClientRequestId?.[clientRequestId] ?? null;
+}
+
+function isDraftBusy(clientRequestId: string): boolean {
+  return Boolean(props.busyWorkflowDraftIds?.[clientRequestId]);
+}
+
+function draftErrorFor(clientRequestId: string): string {
+  return props.workflowDraftErrors?.[clientRequestId] || '';
+}
+
+function busyPlanActionFor(runId: string): 'approve' | 'reject' | 'resume' | '' {
+  return props.busyPlanActions?.[runId] || '';
+}
 
 const messageKey = props.view.messageKey;
 const toolStates: Record<string, boolean> = reactive({});

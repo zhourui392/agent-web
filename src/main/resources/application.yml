@@ -221,7 +221,15 @@ agent:
       - /api/admin-users
       - /api/admin-settings
       - /api/admin/sub-agents
+      - /api/admin/lane-services
       - /api/refinery
+
+  # 后端状态机编排灰度开关与原生 Lane 工作树根目录。
+  orchestration:
+    state-machine-enabled: ${AGENT_ORCHESTRATION_STATE_MACHINE_ENABLED:false}
+    max-concurrent-builds: ${AGENT_ORCHESTRATION_MAX_CONCURRENT_BUILDS:2}
+  lane:
+    worktree-root: ${AGENT_LANE_WORKTREE_ROOT:data/runtime/lanes}
 
   # 聊天模式的可信能力目录。
   capability:
@@ -338,7 +346,7 @@ spring:
     # agent-paths.yml 承载文件与 worktree 的授权边界，必须存在；本地敏感配置仍为可选。
     import: "classpath:agent-paths.yml,optional:file:./data/secrets.properties"
   datasource:
-    url: jdbc:sqlite:${AGENT_DB_PATH:data/agent-web.db}?busy_timeout=5000
+    url: jdbc:sqlite:${AGENT_DB_PATH:data/agent-web.db}?busy_timeout=5000&transaction_mode=IMMEDIATE
     driver-class-name: org.sqlite.JDBC
     hikari:
       # foreign_keys 是连接级开关，每个 Hikari 连接建立时都强制开启。

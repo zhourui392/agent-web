@@ -9,6 +9,7 @@ import com.example.agentweb.app.runtime.port.RuntimeObservation;
 import com.example.agentweb.app.runtime.port.RuntimeState;
 import com.example.agentweb.app.runtime.port.RuntimeTerminationReason;
 import com.example.agentweb.app.runtime.port.SandboxMode;
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.config.cli.AgentCliProperties;
 import com.example.agentweb.domain.subagent.SubAgentWorkspaceAccess;
 import com.example.agentweb.infra.cli.AntigravityExecutableResolver;
@@ -97,15 +98,18 @@ public class CliDialectProcessRunner {
         Objects.requireNonNull(dialect, "dialect");
         Objects.requireNonNull(client, "client");
         LaunchState state = new LaunchState();
+        WorkflowMcpBinding workflowBinding = plan.getSubAgentBinding() == null
+                ? plan.getWorkflowMcpBinding() : null;
         try {
             state.workspace = workspaceMaterializer.materialize(plan);
             state.capabilities = capabilityMaterializer.materialize(plan, state.workspace);
             AntigravityCapabilityStager.StagedCapabilities staged =
-                    capabilityStager.stage(state.workspace, state.capabilities);
+                    capabilityStager.stage(state.workspace, state.capabilities, workflowBinding);
             String instructions = plan.getSubAgentBinding() == null ? null : plan.getSubAgentBinding().getDeveloperInstructions();
             String prompt = staged.prependTo(plan.getPromptPayload().getFinalPrompt(), instructions);
             List<String> command = AntigravityExecutableResolver.resolveCommand(
-                    buildCommand(new CommandSpec(plan, dialect, client, apiKey, prompt), state, staged));
+                    buildCommand(new CommandSpec(plan, dialect, client, apiKey, prompt), state, staged,
+                            workflowBinding != null));
             ProcessBuilder builder = new ProcessBuilder(command);
             builder.directory(state.workspace.getPrimaryRepositoryRoot().toFile());
             builder.redirectErrorStream(true);
@@ -130,6 +134,10 @@ public class CliDialectProcessRunner {
         } catch (Exception ex) {
             cleanupFailedLaunch(state, dialect);
             throw new IllegalStateException("Agent process could not be started", ex);
+        } finally {
+            if (workflowBinding != null) {
+                workflowBinding.clearToken();
+            }
         }
     }
 
@@ -172,7 +180,8 @@ public class CliDialectProcessRunner {
     }
 
     private List<String> buildCommand(CommandSpec spec, LaunchState state,
-                                      AntigravityCapabilityStager.StagedCapabilities staged) {
+                                      AntigravityCapabilityStager.StagedCapabilities staged,
+                                      boolean workflowMcpEnabled) {
         SandboxMode sandboxMode = spec.plan.getWorkspaceLayout().getSandboxMode();
         List<String> dirs = additionalDirs(state.workspace, sandboxMode);
         if (staged.getAdditionalDir() != null) {
@@ -185,6 +194,7 @@ public class CliDialectProcessRunner {
                 .endpoint(spec.plan.getRuntimeSelection().getEndpoint())
                 .reasoningEffort(spec.plan.getRuntimeSelection().getReasoningEffort())
                 .explicitApiKey(spec.apiKey != null && !spec.apiKey.isBlank())
+                .workflowMcpEnabled(workflowMcpEnabled)
                 .sandboxBypassOverride(spec.plan.getSubAgentBinding() != null
                         && spec.plan.getSubAgentBinding().getWorkspaceAccess() == SubAgentWorkspaceAccess.INHERIT_YOLO)
                 .build());

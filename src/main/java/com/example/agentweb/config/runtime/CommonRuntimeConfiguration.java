@@ -210,7 +210,9 @@ public class CommonRuntimeConfiguration {
             AgentRuntimeProfileCatalog profileCatalog,
             ChatRunRuntimeSelectionStore selectionStore,
             com.example.agentweb.domain.mode.ChatModeCapabilityResolver modeCapabilityResolver,
-            com.example.agentweb.app.mode.HandoffFilePort handoffFilePort) {
+            com.example.agentweb.app.mode.HandoffFilePort handoffFilePort,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.agentweb.app.runtime.port.WorkflowChatMcpPort> workflowChatMcpPort) {
         ResolvedCapabilityBinding binding =
                 ResolvedCapabilityBinding.resolve(
                         "common-runtime-policy@1", "chat-default", "1",
@@ -221,10 +223,12 @@ public class CommonRuntimeConfiguration {
         RuntimeLimits limits = new RuntimeLimits(
                 Duration.ofSeconds(properties.getChatTimeoutSeconds()),
                 properties.getChatMaxOutputBytes());
-        return new ChatExecutionPlanProvider(
+        ChatExecutionPlanProvider provider = new ChatExecutionPlanProvider(
                 queryService, promptBuilder, binding, limits, profileCatalog, selectionStore,
                 modeCapabilityResolver, handoffFilePort,
                 properties.getCompatibilityMatrixVersion());
+        provider.setWorkflowChatMcpPort(workflowChatMcpPort.getIfAvailable());
+        return provider;
     }
 
     @Bean
@@ -249,10 +253,14 @@ public class CommonRuntimeConfiguration {
             ChatRunLifecycleService lifecycleService,
             ChatRunRuntimeTerminationReconciler terminationReconciler,
             Clock clock,
-            @Qualifier("agentExecutor") Executor executor) {
-        return new ChatRunRuntimeLauncher(
+            @Qualifier("agentExecutor") Executor executor,
+            org.springframework.beans.factory.ObjectProvider<
+                    com.example.agentweb.app.runtime.port.WorkflowChatMcpPort> workflowChatMcpPort) {
+        ChatRunRuntimeLauncher launcher = new ChatRunRuntimeLauncher(
                 runRepository, registry, executionGateway, handleStore,
                 lifecycleService, terminationReconciler, clock, executor);
+        launcher.setWorkflowChatMcpPort(workflowChatMcpPort.getIfAvailable());
+        return launcher;
     }
 
     @Bean

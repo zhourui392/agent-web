@@ -7,6 +7,7 @@
 
 export type OrchestrationRoleScopeMode = 'ALL_GRANTED' | 'ALLOW_LIST';
 export type OrchestrationIntegrationMode = 'AUTO_INTEGRATE_NO_PUSH' | 'MANUAL_REVIEW';
+export type OrchestrationPlanExecutionMode = 'AUTO_EXECUTE' | 'CONFIRM_BEFORE_RUN';
 
 export interface OrchestrationPolicyDto {
   enabled: boolean;
@@ -16,6 +17,11 @@ export interface OrchestrationPolicyDto {
   maxTotalDelegations: number;
   maxDelegationTimeoutSeconds: number;
   integrationMode: OrchestrationIntegrationMode;
+  planExecutionMode?: OrchestrationPlanExecutionMode;
+  autoDispatchReadOnlySteps?: boolean;
+  requireVerificationBeforeIntegrate?: boolean;
+  defaultBlueprintId?: string | null;
+  defaultStepMaxAttempts?: number;
 }
 
 export interface OrchestrationPolicyFormState {
@@ -26,6 +32,11 @@ export interface OrchestrationPolicyFormState {
   maxTotalDelegations: number;
   maxDelegationTimeoutSeconds: number;
   integrationMode: OrchestrationIntegrationMode;
+  planExecutionMode: OrchestrationPlanExecutionMode;
+  autoDispatchReadOnlySteps: boolean;
+  requireVerificationBeforeIntegrate: boolean;
+  defaultBlueprintId: string;
+  defaultStepMaxAttempts: number;
 }
 
 export type OrchestrationPolicyBuildResult =
@@ -36,11 +47,14 @@ const MIN_CONCURRENT = 1;
 const MAX_CONCURRENT = 6;
 const DEFAULT_CONCURRENT = 3;
 const MIN_TOTAL = 1;
-const MAX_TOTAL = 30;
+const MAX_TOTAL = 60;
 const DEFAULT_TOTAL = 12;
 const MIN_TIMEOUT_SECONDS = 30;
 const MAX_TIMEOUT_SECONDS = 7200;
 const DEFAULT_TIMEOUT_SECONDS = 900;
+const MIN_STEP_ATTEMPTS = 1;
+const MAX_STEP_ATTEMPTS = 3;
+const BLUEPRINT_ID_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
 
 export function defaultOrchestrationPolicyForm(): OrchestrationPolicyFormState {
   return {
@@ -51,6 +65,11 @@ export function defaultOrchestrationPolicyForm(): OrchestrationPolicyFormState {
     maxTotalDelegations: DEFAULT_TOTAL,
     maxDelegationTimeoutSeconds: DEFAULT_TIMEOUT_SECONDS,
     integrationMode: 'AUTO_INTEGRATE_NO_PUSH',
+    planExecutionMode: 'AUTO_EXECUTE',
+    autoDispatchReadOnlySteps: false,
+    requireVerificationBeforeIntegrate: false,
+    defaultBlueprintId: '',
+    defaultStepMaxAttempts: MIN_STEP_ATTEMPTS,
   };
 }
 
@@ -71,6 +90,13 @@ export function fromApiOrchestrationPolicy(
     integrationMode: policy.integrationMode === 'MANUAL_REVIEW'
       ? 'MANUAL_REVIEW'
       : 'AUTO_INTEGRATE_NO_PUSH',
+    planExecutionMode: policy.planExecutionMode === 'CONFIRM_BEFORE_RUN'
+      ? 'CONFIRM_BEFORE_RUN'
+      : 'AUTO_EXECUTE',
+    autoDispatchReadOnlySteps: Boolean(policy.autoDispatchReadOnlySteps),
+    requireVerificationBeforeIntegrate: Boolean(policy.requireVerificationBeforeIntegrate),
+    defaultBlueprintId: typeof policy.defaultBlueprintId === 'string' ? policy.defaultBlueprintId : '',
+    defaultStepMaxAttempts: finiteOrDefault(policy.defaultStepMaxAttempts, MIN_STEP_ATTEMPTS),
   };
 }
 
@@ -105,8 +131,25 @@ export function buildOrchestrationPolicyPayload(
       error: `单次委派超时须在 ${MIN_TIMEOUT_SECONDS}～${MAX_TIMEOUT_SECONDS} 秒之间`,
     };
   }
+  const defaultStepMaxAttempts = Math.trunc(Number(form.defaultStepMaxAttempts ?? MIN_STEP_ATTEMPTS));
+  if (!Number.isFinite(defaultStepMaxAttempts)
+    || defaultStepMaxAttempts < MIN_STEP_ATTEMPTS
+    || defaultStepMaxAttempts > MAX_STEP_ATTEMPTS) {
+    return {
+      ok: false,
+      error: `步骤自动重试上限须在 ${MIN_STEP_ATTEMPTS}～${MAX_STEP_ATTEMPTS} 之间`,
+    };
+  }
+  const trimmedBlueprintId = typeof form.defaultBlueprintId === 'string'
+    ? form.defaultBlueprintId.trim()
+    : '';
+  if (trimmedBlueprintId && !BLUEPRINT_ID_PATTERN.test(trimmedBlueprintId)) {
+    return { ok: false, error: '默认蓝图 ID 格式不正确（仅允许字母、数字、._-，最长 64 位）' };
+  }
   const integrationMode: OrchestrationIntegrationMode =
     form.integrationMode === 'MANUAL_REVIEW' ? 'MANUAL_REVIEW' : 'AUTO_INTEGRATE_NO_PUSH';
+  const planExecutionMode: OrchestrationPlanExecutionMode =
+    form.planExecutionMode === 'CONFIRM_BEFORE_RUN' ? 'CONFIRM_BEFORE_RUN' : 'AUTO_EXECUTE';
   return {
     ok: true,
     payload: {
@@ -117,6 +160,11 @@ export function buildOrchestrationPolicyPayload(
       maxTotalDelegations: maxTotal,
       maxDelegationTimeoutSeconds: timeoutSeconds,
       integrationMode,
+      planExecutionMode,
+      autoDispatchReadOnlySteps: Boolean(form.autoDispatchReadOnlySteps),
+      requireVerificationBeforeIntegrate: Boolean(form.requireVerificationBeforeIntegrate),
+      defaultBlueprintId: trimmedBlueprintId || null,
+      defaultStepMaxAttempts,
     },
   };
 }
@@ -125,7 +173,15 @@ export function formatOrchestrationSummary(
   policy: OrchestrationPolicyDto | null | undefined,
 ): string {
   if (!policy || !policy.enabled) return '未开启';
-  return policy.integrationMode === 'MANUAL_REVIEW' ? '人工审阅' : '自动合入(不推送)';
+  const parts = [policy.integrationMode === 'MANUAL_REVIEW' ? '人工审阅' : '自动合入(不推送)'];
+  if (policy.planExecutionMode === 'CONFIRM_BEFORE_RUN') parts.push('需确认计划');
+  if (policy.autoDispatchReadOnlySteps) parts.push('自动派发只读步');
+  if (policy.requireVerificationBeforeIntegrate) parts.push('合入前需验证');
+  if (policy.defaultBlueprintId) parts.push(`蓝图:${policy.defaultBlueprintId}`);
+  if ((policy.defaultStepMaxAttempts || 1) > 1) {
+    parts.push(`自动重试≤${policy.defaultStepMaxAttempts}次`);
+  }
+  return parts.join(' · ');
 }
 
 function normalizeAgentIds(ids: ReadonlyArray<string> | null | undefined): string[] {

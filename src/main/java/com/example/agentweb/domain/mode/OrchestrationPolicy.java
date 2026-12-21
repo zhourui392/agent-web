@@ -1,6 +1,7 @@
 package com.example.agentweb.domain.mode;
 
 import com.example.agentweb.domain.shared.DomainText;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonPOJOBuilder;
 import lombok.EqualsAndHashCode;
@@ -9,6 +10,7 @@ import lombok.Getter;
 import java.util.Collections;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 /**
  * 挂在 {@link ChatMode} 上并随 {@link ModeSnapshot} 冻结的主 Agent 动态编排策略。
@@ -30,7 +32,7 @@ public final class OrchestrationPolicy {
     /** 默认单次父 Run 最大累计委派数。 */
     public static final int DEFAULT_MAX_TOTAL_DELEGATIONS = 12;
     /** 允许的最大累计委派数上限。 */
-    public static final int MAX_TOTAL_LIMIT = 30;
+    public static final int MAX_TOTAL_LIMIT = 60;
     /** 默认单次委派超时时间（秒）。 */
     public static final int DEFAULT_MAX_TIMEOUT_SECONDS = 900;
     /** 最小允许的单次委派超时时间（秒）。 */
@@ -41,6 +43,13 @@ public final class OrchestrationPolicy {
     public static final int MAX_ALLOWED_AGENT_IDS = 50;
     /** 单个角色 ID 最大长度。 */
     public static final int MAX_AGENT_ID_LENGTH = 160;
+    /** 默认单步骤最大尝试次数。 */
+    public static final int DEFAULT_STEP_MAX_ATTEMPTS = 1;
+    /** 允许的单步骤最大自动尝试次数上限。 */
+    public static final int MAX_STEP_ATTEMPTS_LIMIT = 3;
+    /** 默认工作流蓝图 ID 最大长度。 */
+    public static final int MAX_BLUEPRINT_ID_LENGTH = 64;
+    private static final Pattern BLUEPRINT_ID_PATTERN = Pattern.compile("[a-zA-Z0-9._-]{1,64}");
 
     private final boolean enabled;
     private final RoleScopeMode roleScopeMode;
@@ -49,6 +58,11 @@ public final class OrchestrationPolicy {
     private final int maxTotalDelegations;
     private final int maxDelegationTimeoutSeconds;
     private final IntegrationMode integrationMode;
+    private final PlanExecutionMode planExecutionMode;
+    private final boolean autoDispatchReadOnlySteps;
+    private final boolean requireVerificationBeforeIntegrate;
+    private final String defaultBlueprintId;
+    private final int defaultStepMaxAttempts;
 
     private OrchestrationPolicy(Builder builder) {
         this.enabled = builder.enabled;
@@ -70,6 +84,14 @@ public final class OrchestrationPolicy {
                 "maxDelegationTimeoutSeconds");
         this.integrationMode = builder.integrationMode == null
                 ? IntegrationMode.AUTO_INTEGRATE_NO_PUSH : builder.integrationMode;
+        this.planExecutionMode = builder.planExecutionMode == null
+                ? PlanExecutionMode.AUTO_EXECUTE : builder.planExecutionMode;
+        this.autoDispatchReadOnlySteps = builder.autoDispatchReadOnlySteps;
+        this.requireVerificationBeforeIntegrate = builder.requireVerificationBeforeIntegrate;
+        this.defaultBlueprintId = normalizeBlueprintId(builder.defaultBlueprintId);
+        this.defaultStepMaxAttempts = requireRange(
+                builder.defaultStepMaxAttempts, 1, MAX_STEP_ATTEMPTS_LIMIT,
+                "defaultStepMaxAttempts");
         if (this.enabled && this.roleScopeMode == RoleScopeMode.ALLOW_LIST
                 && this.allowedAgentIds.isEmpty()) {
             throw new IllegalArgumentException(
@@ -115,6 +137,21 @@ public final class OrchestrationPolicy {
                 .append(maxTotalDelegations).append('\n')
                 .append(maxDelegationTimeoutSeconds).append('\n')
                 .append(integrationMode.name()).append('\n');
+        if (planExecutionMode != PlanExecutionMode.AUTO_EXECUTE) {
+            canonical.append(planExecutionMode.name()).append('\n');
+        }
+        if (autoDispatchReadOnlySteps) {
+            canonical.append("autoDispatchReadOnlySteps=true\n");
+        }
+        if (requireVerificationBeforeIntegrate) {
+            canonical.append("requireVerificationBeforeIntegrate=true\n");
+        }
+        if (defaultBlueprintId != null) {
+            canonical.append("defaultBlueprintId=").append(defaultBlueprintId).append('\n');
+        }
+        if (defaultStepMaxAttempts > DEFAULT_STEP_MAX_ATTEMPTS) {
+            canonical.append("defaultStepMaxAttempts=").append(defaultStepMaxAttempts).append('\n');
+        }
         for (String id : allowedAgentIds) {
             canonical.append(id).append('\n');
         }
@@ -133,6 +170,18 @@ public final class OrchestrationPolicy {
             sorted.add(DomainText.require(raw, "orchestration allowed agent id", MAX_AGENT_ID_LENGTH));
         }
         return Collections.unmodifiableSet(sorted);
+    }
+
+    private static String normalizeBlueprintId(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.length() > MAX_BLUEPRINT_ID_LENGTH
+                || !BLUEPRINT_ID_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Invalid defaultBlueprintId: " + raw);
+        }
+        return trimmed;
     }
 
     private static int requireRange(int value, int min, int max, String name) {
@@ -166,11 +215,23 @@ public final class OrchestrationPolicy {
     }
 
     /**
+     * 主 Agent 发布拆解计划后的执行门控策略。
+     *
+     * @author alex
+     * @since 2026-12-20
+     */
+    public enum PlanExecutionMode {
+        AUTO_EXECUTE,
+        CONFIRM_BEFORE_RUN
+    }
+
+    /**
      * {@link OrchestrationPolicy} 构建器（同时供 Jackson 反序列化使用）。
      *
      * @author zhourui
      * @since 2026-12-19
      */
+    @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonPOJOBuilder(withPrefix = "")
     public static final class Builder {
 
@@ -181,6 +242,11 @@ public final class OrchestrationPolicy {
         private int maxTotalDelegations = DEFAULT_MAX_TOTAL_DELEGATIONS;
         private int maxDelegationTimeoutSeconds = DEFAULT_MAX_TIMEOUT_SECONDS;
         private IntegrationMode integrationMode = IntegrationMode.AUTO_INTEGRATE_NO_PUSH;
+        private PlanExecutionMode planExecutionMode = PlanExecutionMode.AUTO_EXECUTE;
+        private boolean autoDispatchReadOnlySteps;
+        private boolean requireVerificationBeforeIntegrate;
+        private String defaultBlueprintId;
+        private int defaultStepMaxAttempts = DEFAULT_STEP_MAX_ATTEMPTS;
 
         /**
          * 设置是否启用主 Agent 编排。
@@ -249,6 +315,58 @@ public final class OrchestrationPolicy {
          */
         public Builder integrationMode(IntegrationMode value) {
             this.integrationMode = value;
+            return this;
+        }
+
+        /**
+         * 设置拆解计划执行门控策略。
+         * @param value 计划执行模式
+         * @return 当前构建器
+         */
+        public Builder planExecutionMode(PlanExecutionMode value) {
+            this.planExecutionMode = value;
+            return this;
+        }
+
+        /**
+         * 设置是否在步骤就绪时自动派发只读角色任务。
+         * @param value 是否开启只读自动推进
+         * @return 当前构建器
+         */
+        public Builder autoDispatchReadOnlySteps(boolean value) {
+            this.autoDispatchReadOnlySteps = value;
+            return this;
+        }
+
+        /**
+         * 设置是否在自动合入写委派前强制要求验证命令通过。
+         * @param value 是否强制合入前验证
+         * @return 当前构建器
+         */
+        public Builder requireVerificationBeforeIntegrate(boolean value) {
+            this.requireVerificationBeforeIntegrate = value;
+            return this;
+        }
+
+        /**
+         * 设置模式关联的默认工作流蓝图 ID。
+         *
+         * @param value 工作流蓝图 ID，空值表示不绑定默认蓝图
+         * @return 当前构建器
+         */
+        public Builder defaultBlueprintId(String value) {
+            this.defaultBlueprintId = value;
+            return this;
+        }
+
+        /**
+         * 设置模式默认的步骤最大尝试次数（含首次执行）。
+         *
+         * @param value 最大尝试次数，范围 1..3
+         * @return 当前构建器
+         */
+        public Builder defaultStepMaxAttempts(int value) {
+            this.defaultStepMaxAttempts = value;
             return this;
         }
 

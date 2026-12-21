@@ -70,6 +70,11 @@ public final class ModeDtos {
         private Integer maxTotalDelegations;
         private Integer maxDelegationTimeoutSeconds;
         private String integrationMode;
+        private String planExecutionMode;
+        private Boolean autoDispatchReadOnlySteps;
+        private Boolean requireVerificationBeforeIntegrate;
+        private String defaultBlueprintId;
+        private Integer defaultStepMaxAttempts;
 
         /**
          * 转换为应用层编排策略入参。
@@ -77,10 +82,20 @@ public final class ModeDtos {
          * @return 编排策略入参对象
          */
         public SaveModeCommand.OrchestrationPolicyInput toInput() {
-            return new SaveModeCommand.OrchestrationPolicyInput(
-                    enabled, roleScopeMode, allowedAgentIds,
-                    maxConcurrentDelegations, maxTotalDelegations,
-                    maxDelegationTimeoutSeconds, integrationMode);
+            return SaveModeCommand.OrchestrationPolicyInput.builder()
+                    .enabled(enabled)
+                    .roleScopeMode(roleScopeMode)
+                    .allowedAgentIds(allowedAgentIds)
+                    .maxConcurrentDelegations(maxConcurrentDelegations)
+                    .maxTotalDelegations(maxTotalDelegations)
+                    .maxDelegationTimeoutSeconds(maxDelegationTimeoutSeconds)
+                    .integrationMode(integrationMode)
+                    .planExecutionMode(planExecutionMode)
+                    .autoDispatchReadOnlySteps(autoDispatchReadOnlySteps)
+                    .requireVerificationBeforeIntegrate(requireVerificationBeforeIntegrate)
+                    .defaultBlueprintId(defaultBlueprintId)
+                    .defaultStepMaxAttempts(defaultStepMaxAttempts)
+                    .build();
         }
     }
 

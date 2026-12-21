@@ -234,6 +234,22 @@ class RuntimeEventDecoderTest {
     }
 
     @Test
+    void antigravity_shouldFailTurnWhenHeadlessDeniedActionsLeaveOutputEmpty() {
+        com.example.agentweb.infra.cli.AntigravityCliDialect dialect =
+                new com.example.agentweb.infra.cli.AntigravityCliDialect();
+
+        RuntimeEventDecoder.DecodedEvent denied = decoder.decode(
+                "exec-agy-denied", 1L,
+                "{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"response\":\"\","
+                        + "\"denied_actions\":[{\"action\":\"command\",\"display_name\":\"Bash\"}]}}",
+                null, null, dialect);
+
+        assertEquals(RuntimeEventType.DIAGNOSTIC, denied.getEvent().getType());
+        assertTrue(denied.isTurnFailed());
+        assertTrue(denied.getEvent().getSafePayload().contains("Bash"));
+    }
+
+    @Test
     void antigravity_shouldEmitSeparateToolLifecycleEventsAndRedactSecrets() {
         com.example.agentweb.infra.cli.AntigravityCliDialect dialect =
                 new com.example.agentweb.infra.cli.AntigravityCliDialect();

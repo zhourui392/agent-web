@@ -24,21 +24,25 @@ public class SubAgentAdminAppService {
 
     private final SubAgentRepository repository;
     private final SubAgentCapabilityPublisher capabilityPublisher;
+    private final SubAgentReferenceQueryService referenceQueryService;
     private final Clock clock;
 
     /**
      * 构造子 agent 管理应用服务。
      *
-     * @param repository 定义仓储
-     * @param capabilityPublisher 能力归档器
-     * @param clock 时钟
+     * @param repository            定义仓储
+     * @param capabilityPublisher   能力归档器
+     * @param referenceQueryService 删除前引用查询服务
+     * @param clock                 时钟
      */
     public SubAgentAdminAppService(
             SubAgentRepository repository,
             SubAgentCapabilityPublisher capabilityPublisher,
+            SubAgentReferenceQueryService referenceQueryService,
             Clock clock) {
         this.repository = repository;
         this.capabilityPublisher = capabilityPublisher;
+        this.referenceQueryService = referenceQueryService;
         this.clock = clock;
     }
 
@@ -175,6 +179,23 @@ public class SubAgentAdminAppService {
         repository.save(definition);
         repository.replaceGrants(id, definition.getAllowedUserIds(), administratorId, now);
         return definition;
+    }
+
+    /**
+     * 按乐观锁版本删除不再被活动任务或编排模式引用的子 agent 定义。
+     *
+     * @param id              角色 ID
+     * @param expectedVersion 乐观锁期望版本
+     * @param administratorId 操作管理员 ID
+     */
+    @Transactional
+    public void delete(String id, long expectedVersion, String administratorId) {
+        SubAgentDefinition definition = require(id);
+        SubAgentReferenceQueryService.SubAgentDeleteReferences refs =
+                referenceQueryService.findDeleteReferences(id);
+        definition.requireDeletable(
+                expectedVersion, refs.totalActiveExecutions(), refs.referencingModeNames());
+        repository.delete(id, expectedVersion);
     }
 
     private SubAgentDefinition require(String id) {

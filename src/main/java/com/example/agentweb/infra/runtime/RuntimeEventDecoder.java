@@ -292,6 +292,9 @@ public final class RuntimeEventDecoder {
         } else if (commandClass == RuntimeCommandClass.BUILD) {
             events.add(RuntimeSemanticEvent.testProgress(
                     repositoryKey, "runtime-build-command", status, summary));
+        } else if (commandClass == RuntimeCommandClass.LINT) {
+            events.add(RuntimeSemanticEvent.testProgress(
+                    repositoryKey, "runtime-lint-command", status, summary));
         }
     }
 

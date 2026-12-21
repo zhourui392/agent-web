@@ -9,6 +9,7 @@ import com.example.agentweb.domain.orchestration.DelegationMergeStrategy;
 import com.example.agentweb.domain.orchestration.DelegationStatus;
 import com.example.agentweb.domain.orchestration.DelegationWorkspaceMode;
 import com.example.agentweb.infra.database.SqliteInitializer;
+import com.example.agentweb.infra.database.SqliteOrchestrationMigration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,6 +47,7 @@ class SqliteAgentDelegationRepositoryTest {
         SingleConnectionDataSource dataSource = new SingleConnectionDataSource(dbUrl, true);
         jdbc = new JdbcTemplate(dataSource);
         new SqliteInitializer(jdbc).init();
+        new SqliteOrchestrationMigration(jdbc).migrate();
         seedParentFixtures();
         repository = new SqliteAgentDelegationRepository(jdbc);
     }
@@ -53,7 +55,22 @@ class SqliteAgentDelegationRepositoryTest {
     @Test
     void allowsSameRoleMultipleDelegationsAndSupportsClientRequestIdLookup() {
         AgentDelegation first = createDelegation("del-1", 1, "req-1");
-        AgentDelegation second = createDelegation("del-2", 2, "req-2");
+        AgentDelegation second = AgentDelegation.create(AgentDelegation.DelegationState.builder()
+                .id("del-2")
+                .parentRunId("run-1")
+                .agentId("agent-1")
+                .revision(1)
+                .sequenceNo(2)
+                .clientRequestId("req-2")
+                .planStepId("step-2")
+                .baseDelegationId("del-1")
+                .inspectDelegationId("del-0")
+                .metadataJson("{\"hookSource\":\"custom\",\"score\":42}")
+                .taskPrompt("Task 2")
+                .workspaceMode(DelegationWorkspaceMode.ISOLATED_WRITE)
+                .snapshotJson("{\"agentId\":\"agent-1\",\"revision\":1}")
+                .createdAt(NOW)
+                .build());
 
         repository.save(first);
         repository.save(second);
@@ -62,6 +79,10 @@ class SqliteAgentDelegationRepositoryTest {
         assertEquals(2, list.size());
         assertEquals("del-1", list.get(0).getId());
         assertEquals("del-2", list.get(1).getId());
+        assertEquals("step-2", list.get(1).getPlanStepId());
+        assertEquals("del-1", list.get(1).getBaseDelegationId());
+        assertEquals("del-0", list.get(1).getInspectDelegationId());
+        assertEquals("{\"hookSource\":\"custom\",\"score\":42}", list.get(1).getMetadataJson());
         assertEquals("del-1", repository.findByClientRequestId("run-1", "req-1").orElseThrow().getId());
         assertEquals(2, repository.findAllNonTerminal().size());
     }
@@ -100,6 +121,46 @@ class SqliteAgentDelegationRepositoryTest {
         assertEquals(1, logs.size());
         assertEquals(DelegationMergeOutcome.INTEGRATED, logs.get(0).getOutcome());
         assertTrue(logs.get(0).getAfterCommit().startsWith("2222"));
+    }
+
+    @Test
+    void persistsStateMachineDelegationWithNullParentRunIdAndChecksConstraint() {
+        long ms = NOW.toEpochMilli();
+        jdbc.update("INSERT INTO agent_orchestration_plan "
+                        + "(id, parent_run_id, owner_user_id, execution_engine, workflow_state, "
+                        + "revision, approval_mode, approval_status, steps_json, created_at, updated_at) "
+                        + "VALUES ('sm-plan', NULL, 'user-1', 'STATE_MACHINE', 'EXECUTING_UNITS', "
+                        + "1, 'AUTO_EXECUTE', 'NOT_REQUIRED', '[]', ?, ?)", ms, ms);
+        int seq = repository.nextSequenceNoForPlan("sm-plan");
+        assertEquals(1, seq);
+
+        AgentDelegation del = AgentDelegation.create(AgentDelegation.DelegationState.builder()
+                .id("del-sm").planId("sm-plan").stagePhase("EXECUTING_UNITS")
+                .unitId("u-1").attemptNo(2).laneId("lane-1")
+                .agentId("agent-1").revision(1).sequenceNo(seq)
+                .clientRequestId("sm-req-1").taskPrompt("Implement u-1")
+                .workspaceMode(DelegationWorkspaceMode.ISOLATED_WRITE)
+                .snapshotJson("{}").createdAt(NOW).build());
+        repository.save(del);
+        del.recordVerdictJson("{\"verdict\":\"PASS\"}");
+        repository.update(del);
+
+        assertEquals(2, repository.nextSequenceNoForPlan("sm-plan"));
+        AgentDelegation loaded = repository.findByPlanClientRequestId("sm-plan", "sm-req-1").orElseThrow();
+        assertEquals("u-1", loaded.getUnitId());
+        assertEquals(2, loaded.getAttemptNo());
+        assertEquals("lane-1", loaded.getLaneId());
+        assertEquals("{\"verdict\":\"PASS\"}", loaded.getVerdictJson());
+        assertEquals(1, repository.findByPlanId("sm-plan").size());
+
+        assertThrows(Exception.class, () -> AgentDelegation.create(AgentDelegation.DelegationState.builder()
+                .id("del-orphan").agentId("agent-1").revision(1).sequenceNo(1)
+                .taskPrompt("No parent").workspaceMode(DelegationWorkspaceMode.READ_ONLY)
+                .snapshotJson("{}").createdAt(NOW).build()));
+        assertThrows(Exception.class, () -> jdbc.update("INSERT INTO agent_delegation "
+                + "(id, parent_run_id, plan_id, agent_id, revision, sequence_no, task_prompt, "
+                + "workspace_mode, status, snapshot_json, created_at) "
+                + "VALUES ('del-chk', NULL, NULL, 'agent-1', 1, 1, 'bad', 'READ_ONLY', 'PENDING', '{}', ?)", ms));
     }
 
     private AgentDelegation createDelegation(String id, int seq, String reqId) {

@@ -49,6 +49,33 @@ public class SubAgentCapabilityBindingResolver {
                                              ResolvedCapabilityBinding parentBinding,
                                              java.util.Set<String> requiredSkillIds,
                                              java.util.Set<String> requiredMcpServerIds) {
+        ResolvedCapabilityBinding agentBinding = buildAgentBinding(
+                agentId, revision, configurationHash, config);
+        return constrainByParent(agentBinding, parentBinding,
+                requiredSkillIds == null ? Collections.emptySet() : requiredSkillIds,
+                requiredMcpServerIds == null
+                        ? Collections.emptySet() : requiredMcpServerIds);
+    }
+
+    /**
+     * Resolves a dynamic delegation role's own published capability binding without
+     * intersecting against the master session's bound skills or MCP servers.
+     *
+     * @param agentId           role agent ID
+     * @param revision          published revision number
+     * @param configurationHash frozen configuration hash
+     * @param config            frozen role configuration
+     * @return immutable capability binding containing the role's archived skills and MCPs
+     */
+    public ResolvedCapabilityBinding resolveForDelegation(String agentId, int revision,
+                                                          String configurationHash,
+                                                          SubAgentDraftConfig config) {
+        return buildAgentBinding(agentId, revision, configurationHash, config);
+    }
+
+    private ResolvedCapabilityBinding buildAgentBinding(String agentId, int revision,
+                                                        String configurationHash,
+                                                        SubAgentDraftConfig config) {
         Map<String, SkillPackage> skills = resolveSkills(config);
         List<ResolvedSkillBinding> skillBindings = new ArrayList<ResolvedSkillBinding>();
         for (SkillPackage skill : skills.values()) {
@@ -76,15 +103,11 @@ public class SubAgentCapabilityBindingResolver {
         }
         String runtimePrefix = config.getAgentType() == AgentType.ANTIGRAVITY
                 ? "antigravity-cli/" : "codex-cli/";
-        ResolvedCapabilityBinding agentBinding = ResolvedCapabilityBinding.resolve(
+        return ResolvedCapabilityBinding.resolve(
                 POLICY_VERSION, "sub-agent/" + agentId, String.valueOf(revision),
                 configurationHash, Collections.emptyList(), skillBindings,
                 mcpBindings, Collections.<RejectedCapability>emptyList(),
                 runtimePrefix + runtimeCompatibility);
-        return constrainByParent(agentBinding, parentBinding,
-                requiredSkillIds == null ? Collections.emptySet() : requiredSkillIds,
-                requiredMcpServerIds == null
-                        ? Collections.emptySet() : requiredMcpServerIds);
     }
 
     private ResolvedCapabilityBinding constrainByParent(

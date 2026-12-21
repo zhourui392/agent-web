@@ -2,13 +2,17 @@ package com.example.agentweb.app.runtime;
 
 import com.example.agentweb.app.chatrun.ChatRunExecutionContext;
 import com.example.agentweb.app.chatrun.ChatRunPromptBuilder;
+import com.example.agentweb.app.chatrun.ChatRunPromptExtras;
 import com.example.agentweb.app.chatrun.ChatRunQueryService;
 import com.example.agentweb.app.chatrun.PreparedChatRunPrompt;
+import com.example.agentweb.app.agentrun.port.HistoryDeliveryMode;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.HistoryDelivery;
 import com.example.agentweb.app.runtime.port.RuntimeLimits;
 import com.example.agentweb.app.runtime.port.RuntimeVersionPolicy;
 import com.example.agentweb.app.runtime.port.SandboxMode;
+import com.example.agentweb.app.runtime.port.WorkflowChatMcpPort;
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.domain.capability.ResolvedCapabilityBinding;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
@@ -26,9 +30,13 @@ import java.util.Collections;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -204,6 +212,42 @@ class ChatExecutionPlanProviderTest {
                 () -> provider.prepare(run));
 
         verifyNoInteractions(queryService, promptBuilder);
+    }
+
+    @Test
+    void injectsWorkflowMcpBindingAndGuidanceForCodexAndAntigravityWhenEnabled() {
+        WorkflowChatMcpPort wfPort = mock(WorkflowChatMcpPort.class);
+        WorkflowMcpBinding wfBinding = new WorkflowMcpBinding(WorkflowMcpBinding.Spec.builder()
+                .endpoint("http://127.0.0.1:18092/internal/mcp/workflow")
+                .token("tok-1")
+                .build());
+        when(wfPort.isEnabled()).thenReturn(true);
+        when(wfPort.issueBinding("chat-run-1", "session-1", "user-1", "/workspace/agent-web"))
+                .thenReturn(wfBinding);
+        when(wfPort.promptGuidance("/workspace/agent-web")).thenReturn("workflow guidance");
+        provider.setWorkflowChatMcpPort(wfPort);
+
+        ChatRun run = chatRun(false);
+        ChatRunExecutionContext agyCtx = context(AgentType.ANTIGRAVITY, null, false);
+        when(queryService.findExecutionContext("chat-run-1")).thenReturn(Optional.of(agyCtx));
+        when(promptBuilder.prepareDetailed(eq(agyCtx), eq("question"),
+                eq(HistoryDeliveryMode.PROMPT_PREFIX), any(ChatRunPromptExtras.class)))
+                .thenAnswer(inv -> {
+                    ChatRunPromptExtras extras = inv.getArgument(3);
+                    assertEquals("workflow guidance", extras.getWorkflowToolGuidance());
+                    return new PreparedChatRunPrompt("guided prompt", null);
+                });
+
+        AgentExecutionPlan plan = provider.prepare(run);
+        assertNotNull(plan.getWorkflowMcpBinding());
+        assertEquals("agent_workflow", plan.getWorkflowMcpBinding().getServerId());
+        assertEquals("guided prompt", plan.getPromptPayload().getFinalPrompt());
+
+        when(wfPort.isEnabled()).thenReturn(false);
+        when(promptBuilder.prepareDetailed(agyCtx, "question"))
+                .thenReturn(new PreparedChatRunPrompt("plain prompt", null));
+        AgentExecutionPlan disabledPlan = provider.prepare(run);
+        assertNull(disabledPlan.getWorkflowMcpBinding());
     }
 
     private ChatRun chatRun(boolean recallEnabled) {

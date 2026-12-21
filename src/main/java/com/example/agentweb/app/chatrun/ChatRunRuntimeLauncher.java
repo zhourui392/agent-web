@@ -5,6 +5,7 @@ import com.example.agentweb.app.runtime.port.AgentExecutionGateway;
 import com.example.agentweb.app.runtime.port.AgentExecutionPlan;
 import com.example.agentweb.app.runtime.port.ChatRunRuntimeHandleStore;
 import com.example.agentweb.app.runtime.port.RuntimeHandle;
+import com.example.agentweb.app.runtime.port.WorkflowChatMcpPort;
 import com.example.agentweb.domain.chatrun.ChatRun;
 import com.example.agentweb.domain.chatrun.ChatRunId;
 import com.example.agentweb.domain.chatrun.ChatRunNotFoundException;
@@ -35,6 +36,7 @@ public final class ChatRunRuntimeLauncher implements ChatRunLauncher {
     private final ChatRunRuntimeTerminationReconciler terminationReconciler;
     private final Clock clock;
     private final Executor executor;
+    private WorkflowChatMcpPort workflowChatMcpPort;
 
     public ChatRunRuntimeLauncher(ChatRunRepository runRepository,
                                   ExecutionPlanProviderRegistry planProviderRegistry,
@@ -57,6 +59,15 @@ public final class ChatRunRuntimeLauncher implements ChatRunLauncher {
                 terminationReconciler, "terminationReconciler");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.executor = Objects.requireNonNull(executor, "executor");
+    }
+
+    /**
+     * 注入可选的并行任务对话 MCP 端口以在启动或绑定失败时及时吊销租约。
+     *
+     * @param workflowChatMcpPort 并行任务 MCP 端口
+     */
+    public void setWorkflowChatMcpPort(WorkflowChatMcpPort workflowChatMcpPort) {
+        this.workflowChatMcpPort = workflowChatMcpPort;
     }
 
     @Override
@@ -91,6 +102,7 @@ public final class ChatRunRuntimeLauncher implements ChatRunLauncher {
             return;
         }
         if (run.isTerminal()) {
+            revokeWorkflowMcp(requiredRunId);
             return;
         }
 
@@ -105,16 +117,23 @@ public final class ChatRunRuntimeLauncher implements ChatRunLauncher {
                     executionGateway.start(plan, sink), "runtime handle");
         } catch (RuntimeException failure) {
             sink.reject();
+            revokeWorkflowMcp(requiredRunId);
             logFailure("runtime-start-failed", requiredRunId, failure);
             safeFail(requiredRunId, "RUNTIME_START_FAILED",
                     "Runtime 启动失败，请稍后重试");
             return;
         }
 
+        bindAndActivate(requiredRunId, handle, sink);
+    }
+
+    private void bindAndActivate(ChatRunId requiredRunId, RuntimeHandle handle,
+                                 DeferredFencedRuntimeEventSink sink) {
         try {
             handleStore.bind(requiredRunId, handle, clock.instant());
         } catch (RuntimeException failure) {
             sink.reject();
+            revokeWorkflowMcp(requiredRunId);
             logFailure("runtime-handle-bind-failed", requiredRunId, failure);
             safeRequestStop(requiredRunId, handle);
             safeFail(requiredRunId, "RUNTIME_HANDLE_BIND_FAILED",
@@ -134,6 +153,12 @@ public final class ChatRunRuntimeLauncher implements ChatRunLauncher {
             safeRequestStop(requiredRunId, handle);
             safeFail(requiredRunId, "RUNTIME_EVENT_PERSIST_FAILED",
                     "Runtime 事件保存失败，任务已停止");
+        }
+    }
+
+    private void revokeWorkflowMcp(ChatRunId runId) {
+        if (workflowChatMcpPort != null && runId != null) {
+            workflowChatMcpPort.revokeRun(runId.getValue());
         }
     }
 

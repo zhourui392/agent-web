@@ -8,6 +8,10 @@ import com.example.agentweb.domain.auth.UserRole;
 import com.example.agentweb.domain.shared.AgentType;
 import com.example.agentweb.domain.subagent.SubAgentDefinition;
 import com.example.agentweb.domain.subagent.SubAgentDraftConfig;
+import com.example.agentweb.domain.subagent.SubAgentInUseException;
+import com.example.agentweb.domain.subagent.SubAgentUnavailableException;
+import com.example.agentweb.domain.subagent.SubAgentVersionConflictException;
+import com.example.agentweb.interfaces.subagent.SubAgentExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
@@ -15,15 +19,18 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -145,6 +152,50 @@ class AdminSubAgentControllerTest {
         AdminSubAgentController controller = new AdminSubAgentController(appService, userContext);
 
         assertThrows(IllegalStateException.class, () -> controller.create(new SubAgentAdminRequest()));
+    }
+
+    @Test
+    void deleteReturnsNoContentAndMapsDomainConflicts() throws Exception {
+        SubAgentAdminAppService appService = mock(SubAgentAdminAppService.class);
+        UserContext userContext = mock(UserContext.class);
+        when(userContext.currentUser()).thenReturn(Optional.of(adminUser()));
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new AdminSubAgentController(appService, userContext))
+                .setControllerAdvice(new SubAgentExceptionHandler())
+                .build();
+
+        mvc.perform(delete("/api/admin/sub-agents/agent-1").header("If-Match", "3"))
+                .andExpect(status().isNoContent());
+        verify(appService).delete("agent-1", 3L, "admin-1");
+
+        doThrow(new SubAgentUnavailableException("missing"))
+                .when(appService).delete("missing", 0L, "admin-1");
+        mvc.perform(delete("/api/admin/sub-agents/missing").header("If-Match", "0"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SUB_AGENT_UNAVAILABLE"));
+
+        doThrow(new SubAgentVersionConflictException("stale"))
+                .when(appService).delete("stale", 1L, "admin-1");
+        mvc.perform(delete("/api/admin/sub-agents/stale").header("If-Match", "1"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SUB_AGENT_VERSION_CONFLICT"));
+
+        doThrow(SubAgentInUseException.referencedByModes("used", List.of("走查模式")))
+                .when(appService).delete("used", 2L, "admin-1");
+        mvc.perform(delete("/api/admin/sub-agents/used").header("If-Match", "2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("SUB_AGENT_IN_USE"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("走查模式")));
+    }
+
+    @Test
+    void deleteRejectsNonAdminUser() {
+        SubAgentAdminAppService appService = mock(SubAgentAdminAppService.class);
+        UserContext userContext = mock(UserContext.class);
+        LoginUser regularUser = new LoginUser("user-1", "alice", "alice@example.com", UserRole.USER);
+        when(userContext.currentUser()).thenReturn(Optional.of(regularUser));
+        AdminSubAgentController controller = new AdminSubAgentController(appService, userContext);
+
+        assertThrows(IllegalStateException.class, () -> controller.delete("agent-1", 1L));
     }
 
     private LoginUser adminUser() {

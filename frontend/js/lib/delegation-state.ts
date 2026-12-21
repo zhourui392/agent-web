@@ -6,6 +6,8 @@
  * @since 2026-12-19
  */
 
+import type { OrchestrationPlanView } from './orchestration-plan-state.js';
+
 export type DelegationWorkspaceMode = 'READ_ONLY' | 'ISOLATED_WRITE';
 
 export type DelegationStatus =
@@ -59,6 +61,15 @@ export interface DelegationWorktree {
   cleanupStatus: DelegationCleanupStatus;
 }
 
+export interface DelegationAuditEntry {
+  toolName: string;
+  commandClass: string;
+  summary: string;
+  status: string;
+  exitCode?: number | null;
+  durationMs?: number | null;
+}
+
 export interface DelegationView {
   delegationId: string;
   agentId: string;
@@ -67,6 +78,9 @@ export interface DelegationView {
   revision: number;
   sequenceNo: number;
   resumedFromId: string | null;
+  planStepId?: string | null;
+  baseDelegationId?: string | null;
+  inspectDelegationId?: string | null;
   workspaceMode: DelegationWorkspaceMode;
   status: DelegationStatus;
   output: string;
@@ -75,6 +89,9 @@ export interface DelegationView {
   cleanupStatus: DelegationCleanupStatus;
   failureCode: string | null;
   publicError: string | null;
+  scopeViolations?: string[];
+  executionAudit?: DelegationAuditEntry[];
+  extensions?: Record<string, unknown>;
   createdAt?: string | null;
   startedAt?: string | null;
   finishedAt?: string | null;
@@ -85,6 +102,7 @@ export interface SessionRunDelegationsView {
   userMessageId: number;
   assistantMessageId: number | null;
   delegations: DelegationView[];
+  plan?: OrchestrationPlanView | null;
 }
 
 export interface DelegationWorktreeActionView {
@@ -167,6 +185,15 @@ export function applyDelegationEvent(
       publicError: payload.publicError !== undefined
         ? nullableString(payload.publicError)
         : base.publicError,
+      scopeViolations: payload.scopeViolations !== undefined
+        ? asStringArray(payload.scopeViolations)
+        : base.scopeViolations,
+      executionAudit: payload.executionAudit !== undefined
+        ? asAuditEntries(payload.executionAudit)
+        : base.executionAudit,
+      extensions: payload.extensions !== undefined
+        ? asRecord(payload.extensions)
+        : base.extensions,
     };
   } else if (eventType === 'delegation_integrated') {
     const integrationStatus = asIntegrationStatus(payload.integrationStatus, base.integrationStatus);
@@ -206,6 +233,9 @@ export function mergeDelegationSnapshots(
       ...snapshot,
       runId,
       output: snapshot.output ?? prev?.output ?? '',
+      scopeViolations: snapshot.scopeViolations ?? prev?.scopeViolations ?? [],
+      executionAudit: snapshot.executionAudit ?? prev?.executionAudit ?? [],
+      extensions: snapshot.extensions ?? prev?.extensions ?? {},
       conflictFiles: prev?.conflictFiles ?? [],
       actionMessage: prev?.actionMessage ?? '',
     });
@@ -278,7 +308,7 @@ export function delegationCardActions(card: DelegationCardState): DelegationCard
     || card.integrationStatus === 'CONFLICT';
   return {
     canStop,
-    canIntegrate: terminal && hasActiveWrite && needsDecision,
+    canIntegrate: card.status === 'SUCCEEDED' && hasActiveWrite && needsDecision,
     canDiscard: terminal && hasActiveWrite && needsDecision,
     canCleanup: terminal && hasActiveWrite && card.integrationStatus === 'INTEGRATED',
   };
@@ -345,6 +375,15 @@ function createBaseCard(
     resumedFromId: payload.resumedFromId !== undefined
       ? nullableString(payload.resumedFromId)
       : (existing?.resumedFromId ?? null),
+    planStepId: payload.planStepId !== undefined
+      ? nullableString(payload.planStepId)
+      : (existing?.planStepId ?? null),
+    baseDelegationId: payload.baseDelegationId !== undefined
+      ? nullableString(payload.baseDelegationId)
+      : (existing?.baseDelegationId ?? null),
+    inspectDelegationId: payload.inspectDelegationId !== undefined
+      ? nullableString(payload.inspectDelegationId)
+      : (existing?.inspectDelegationId ?? null),
     workspaceMode: payload.workspaceMode === 'ISOLATED_WRITE'
       ? 'ISOLATED_WRITE'
       : (payload.workspaceMode === 'READ_ONLY' ? 'READ_ONLY' : (existing?.workspaceMode ?? 'READ_ONLY')),
@@ -355,6 +394,9 @@ function createBaseCard(
     cleanupStatus: asCleanupStatus(payload.cleanupStatus, existing?.cleanupStatus ?? 'NONE'),
     failureCode: existing?.failureCode ?? null,
     publicError: existing?.publicError ?? null,
+    scopeViolations: existing?.scopeViolations ?? [],
+    executionAudit: existing?.executionAudit ?? [],
+    extensions: existing?.extensions ?? {},
     createdAt: existing?.createdAt ?? null,
     startedAt: existing?.startedAt ?? null,
     finishedAt: existing?.finishedAt ?? null,
@@ -461,4 +503,29 @@ function asCleanupStatus(
 function asWorktree(value: unknown): DelegationWorktree | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as DelegationWorktree;
+}
+
+function asStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is string => typeof item === 'string');
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  return { ...(value as Record<string, unknown>) };
+}
+
+function asAuditEntries(value: unknown): DelegationAuditEntry[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === 'object' && !Array.isArray(item)))
+    .map((item) => ({
+      toolName: asString(item.toolName) || 'tool',
+      commandClass: asString(item.commandClass) || 'OTHER',
+      summary: asString(item.summary),
+      status: asString(item.status) || 'SUCCEEDED',
+      exitCode: typeof item.exitCode === 'number' ? item.exitCode : null,
+      durationMs: typeof item.durationMs === 'number' ? item.durationMs : null,
+    }));
 }

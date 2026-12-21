@@ -1,5 +1,6 @@
 package com.example.agentweb.infra.runtime;
 
+import com.example.agentweb.app.runtime.port.WorkflowMcpBinding;
 import com.example.agentweb.domain.capability.McpTransport;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -48,15 +49,34 @@ public final class AntigravityCapabilityStager {
     public StagedCapabilities stage(
             RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
             RuntimeCapabilityMaterialization capabilities) throws IOException {
-        if (workspace == null || capabilities == null || isEmpty(capabilities)) {
+        return stage(workspace, capabilities, null);
+    }
+
+    /**
+     * 将 Skill、MCP 与可选对话级并行任务 MCP 临时绑定暂存到执行隔离目录。
+     *
+     * @param workspace          当前执行的隔离工作区
+     * @param capabilities       已重验的能力物化结果
+     * @param workflowMcpBinding 可选并行任务 loopback MCP 绑定
+     * @return 暂存结果（无能力且无内置绑定时返回空结果）
+     * @throws IOException 目录创建或文件写入失败时抛出
+     */
+    public StagedCapabilities stage(
+            RuntimeWorkspaceMaterializer.MaterializedWorkspace workspace,
+            RuntimeCapabilityMaterialization capabilities,
+            WorkflowMcpBinding workflowMcpBinding) throws IOException {
+        boolean emptyCaps = capabilities == null || isEmpty(capabilities);
+        if (workspace == null || (emptyCaps && workflowMcpBinding == null)) {
             return StagedCapabilities.empty();
         }
         Path stageRoot = workspace.getExecutionRoot().resolve(STAGE_DIR);
         Path agentsDir = stageRoot.resolve(AGENTS_DIR);
         createSecureDirectory(stageRoot);
         createSecureDirectory(agentsDir);
-        String prefix = stageSkills(agentsDir, capabilities.getSkills());
-        stageMcpConfig(agentsDir, capabilities.getMcpServers());
+        String prefix = emptyCaps ? "" : stageSkills(agentsDir, capabilities.getSkills());
+        List<RuntimeCapabilityMaterialization.MaterializedMcpServer> servers =
+                emptyCaps ? List.of() : capabilities.getMcpServers();
+        stageMcpConfig(agentsDir, servers, workflowMcpBinding);
         return new StagedCapabilities(stageRoot.toString(), prefix);
     }
 
@@ -89,8 +109,9 @@ public final class AntigravityCapabilityStager {
 
     private void stageMcpConfig(
             Path agentsDir,
-            List<RuntimeCapabilityMaterialization.MaterializedMcpServer> servers) throws IOException {
-        if (servers.isEmpty()) {
+            List<RuntimeCapabilityMaterialization.MaterializedMcpServer> servers,
+            WorkflowMcpBinding workflowMcpBinding) throws IOException {
+        if (servers.isEmpty() && workflowMcpBinding == null) {
             return;
         }
         ObjectNode root = MAPPER.createObjectNode();
@@ -98,10 +119,22 @@ public final class AntigravityCapabilityStager {
         for (RuntimeCapabilityMaterialization.MaterializedMcpServer server : servers) {
             mcpServers.set(server.getId(), toServerNode(server));
         }
+        if (workflowMcpBinding != null) {
+            mcpServers.set(workflowMcpBinding.getServerId(), toWorkflowNode(workflowMcpBinding));
+        }
         root.set("mcpServers", mcpServers);
         Path configFile = agentsDir.resolve(MCP_CONFIG_FILE);
         Files.writeString(configFile, MAPPER.writeValueAsString(root), StandardCharsets.UTF_8);
         applyPermissions(configFile, FILE_PERMS);
+    }
+
+    private ObjectNode toWorkflowNode(WorkflowMcpBinding binding) {
+        ObjectNode node = MAPPER.createObjectNode();
+        node.put("url", binding.getEndpoint());
+        node.put("serverUrl", binding.getEndpoint());
+        ObjectNode headers = node.putObject("headers");
+        headers.put("Authorization", "Bearer " + binding.copyToken());
+        return node;
     }
 
     private ObjectNode toServerNode(RuntimeCapabilityMaterialization.MaterializedMcpServer server) {

@@ -177,6 +177,35 @@ class SubAgentDefinitionTest {
                 .contextWindowTokens(CONTEXT_WINDOW).build());
     }
 
+    @Test
+    void requireDeletableAllowsUnusedDraftAndPublishedDefinitions() {
+        SubAgentDefinition draft = SubAgentDefinition.create("agent-draft", config("draft", "s"), NOW);
+        draft.requireDeletable(0L, 0, List.of());
+
+        SubAgentDefinition published = SubAgentDefinition.create("agent-pub", config("pub", "s"), NOW);
+        published.publish(0L, config("pub", "s"), "admin-1", NOW.plusSeconds(1));
+        published.requireDeletable(published.getVersion(), 0, List.of());
+    }
+
+    @Test
+    void requireDeletableRejectsStaleVersionActiveExecutionsAndModeReferences() {
+        SubAgentDefinition definition = SubAgentDefinition.create("agent-del", config("del", "s"), NOW);
+        definition.publish(0L, config("del", "s"), "admin-1", NOW.plusSeconds(1));
+        long currentVersion = definition.getVersion();
+
+        assertThrows(SubAgentVersionConflictException.class,
+                () -> definition.requireDeletable(currentVersion - 1, 0, List.of()));
+
+        SubAgentInUseException activeFailure = assertThrows(SubAgentInUseException.class,
+                () -> definition.requireDeletable(currentVersion, 2, List.of()));
+        assertTrue(activeFailure.getMessage().contains("2"));
+
+        SubAgentInUseException modeFailure = assertThrows(SubAgentInUseException.class,
+                () -> definition.requireDeletable(currentVersion, 0, List.of("模式A", "模式B")));
+        assertTrue(modeFailure.getMessage().contains("模式A"));
+        assertTrue(modeFailure.getMessage().contains("模式B"));
+    }
+
     private SubAgentDraftConfig config(String mentionName, String credential) {
         return SubAgentDraftConfig.builder()
                 .mentionName(mentionName)

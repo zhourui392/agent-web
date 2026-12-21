@@ -243,6 +243,9 @@ describe('delegation-state reducer', () => {
     expect(delegationCardActions(writeUnmerged)).toEqual({
       canStop: false, canIntegrate: true, canDiscard: true, canCleanup: false,
     });
+    expect(delegationCardActions({ ...writeUnmerged, status: 'FAILED' })).toEqual({
+      canStop: false, canIntegrate: false, canDiscard: true, canCleanup: false,
+    });
     expect(delegationCardActions({ ...writeUnmerged, integrationStatus: 'CONFLICT' })).toEqual({
       canStop: false, canIntegrate: true, canDiscard: true, canCleanup: false,
     });
@@ -275,8 +278,11 @@ describe('orchestration-policy helpers', () => {
       ...disabled, enabled: true, maxConcurrentDelegations: 7,
     }).ok).toBe(false);
     expect(buildOrchestrationPolicyPayload({
-      ...disabled, enabled: true, maxTotalDelegations: 31,
+      ...disabled, enabled: true, maxTotalDelegations: 61,
     }).ok).toBe(false);
+    expect(buildOrchestrationPolicyPayload({
+      ...disabled, enabled: true, maxTotalDelegations: 60,
+    }).ok).toBe(true);
     expect(buildOrchestrationPolicyPayload({
       ...disabled, enabled: true, maxDelegationTimeoutSeconds: 10,
     }).ok).toBe(false);
@@ -289,6 +295,11 @@ describe('orchestration-policy helpers', () => {
       maxTotalDelegations: 12,
       maxDelegationTimeoutSeconds: 900,
       integrationMode: 'MANUAL_REVIEW',
+      planExecutionMode: 'CONFIRM_BEFORE_RUN',
+      autoDispatchReadOnlySteps: true,
+      requireVerificationBeforeIntegrate: true,
+      defaultBlueprintId: 'aiflow-feature',
+      defaultStepMaxAttempts: 2,
     });
     expect(validAllowList).toEqual({
       ok: true,
@@ -300,11 +311,22 @@ describe('orchestration-policy helpers', () => {
         maxTotalDelegations: 12,
         maxDelegationTimeoutSeconds: 900,
         integrationMode: 'MANUAL_REVIEW',
+        planExecutionMode: 'CONFIRM_BEFORE_RUN',
+        autoDispatchReadOnlySteps: true,
+        requireVerificationBeforeIntegrate: true,
+        defaultBlueprintId: 'aiflow-feature',
+        defaultStepMaxAttempts: 2,
       },
     });
     if (validAllowList.ok && validAllowList.payload) {
-      expect(formatOrchestrationSummary(validAllowList.payload)).toBe('人工审阅');
+      expect(formatOrchestrationSummary(validAllowList.payload))
+        .toBe('人工审阅 · 需确认计划 · 自动派发只读步 · 合入前需验证 · 蓝图:aiflow-feature · 自动重试≤2次');
       expect(fromApiOrchestrationPolicy(validAllowList.payload).allowedAgentIds).toEqual(['a1', 'a2']);
+      expect(fromApiOrchestrationPolicy(validAllowList.payload).planExecutionMode).toBe('CONFIRM_BEFORE_RUN');
+      expect(fromApiOrchestrationPolicy(validAllowList.payload).autoDispatchReadOnlySteps).toBe(true);
+      expect(fromApiOrchestrationPolicy(validAllowList.payload).requireVerificationBeforeIntegrate).toBe(true);
+      expect(fromApiOrchestrationPolicy(validAllowList.payload).defaultBlueprintId).toBe('aiflow-feature');
+      expect(fromApiOrchestrationPolicy(validAllowList.payload).defaultStepMaxAttempts).toBe(2);
     }
 
     const allGranted = buildOrchestrationPolicyPayload({
@@ -314,5 +336,57 @@ describe('orchestration-policy helpers', () => {
       allowedAgentIds: ['should-be-cleared'],
     });
     expect(allGranted.ok && allGranted.payload?.allowedAgentIds).toEqual([]);
+    expect(allGranted.ok && allGranted.payload?.planExecutionMode).toBe('AUTO_EXECUTE');
+    expect(allGranted.ok && formatOrchestrationSummary(allGranted.payload)).toBe('自动合入(不推送)');
+  });
+
+  it('preserves planStepId, baseDelegationId, and inspectDelegationId across SSE events', () => {
+    const cards = applyDelegationEvent([], 'run-1', 'delegation_created', JSON.stringify({
+      delegationId: 'del-9',
+      agentId: 'agent-w',
+      mentionName: 'writer',
+      displayName: 'Writer',
+      revision: 1,
+      sequenceNo: 2,
+      planStepId: 's-2',
+      baseDelegationId: 'del-8',
+      inspectDelegationId: 'del-7',
+      workspaceMode: 'ISOLATED_WRITE',
+      status: 'PENDING',
+      integrationStatus: 'NONE',
+      cleanupStatus: 'NONE',
+    }));
+    expect(cards[0].planStepId).toBe('s-2');
+    expect(cards[0].baseDelegationId).toBe('del-8');
+    expect(cards[0].inspectDelegationId).toBe('del-7');
+  });
+
+  it('captures scopeViolations and executionAudit from delegation_result and snapshots', () => {
+    const updated = applyDelegationEvent([], 'run-1', 'delegation_result', JSON.stringify({
+      delegationId: 'del-10',
+      agentId: 'agent-w',
+      mentionName: 'aiflow-coder-codex',
+      displayName: 'Coder',
+      revision: 1,
+      sequenceNo: 1,
+      workspaceMode: 'ISOLATED_WRITE',
+      status: 'SUCCEEDED',
+      output: 'done',
+      scopeViolations: ['config/locked.json'],
+      executionAudit: [
+        { toolName: 'shell', commandClass: 'TEST', summary: 'node --test', status: 'SUCCEEDED', exitCode: 0, durationMs: 42 },
+      ],
+      extensions: { scopeEnforced: true, auditCounts: { testCommands: 1, lintCommands: 0 } },
+    }));
+    expect(updated[0].scopeViolations).toEqual(['config/locked.json']);
+    expect(updated[0].executionAudit).toHaveLength(1);
+    expect(updated[0].executionAudit?.[0].commandClass).toBe('TEST');
+    expect(updated[0].executionAudit?.[0].exitCode).toBe(0);
+    expect(updated[0].extensions?.scopeEnforced).toBe(true);
+
+    const merged = mergeDelegationSnapshots([], 'run-1', [updated[0] as DelegationView]);
+    expect(merged[0].scopeViolations).toEqual(['config/locked.json']);
+    expect(merged[0].executionAudit?.[0].summary).toBe('node --test');
+    expect(merged[0].extensions?.scopeEnforced).toBe(true);
   });
 });

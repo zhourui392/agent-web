@@ -227,6 +227,24 @@ public final class AgentProcessKernel implements AutoCloseable {
         environment.put("CODEX_HOME", codexHome.toString());
     }
 
+    private void applyWorkflowMcpToken(AgentExecutionPlan plan, Map<String, String> environment) {
+        if (plan.getWorkflowMcpBinding() == null || plan.getSubAgentBinding() != null || environment == null) {
+            return;
+        }
+        environment.put(plan.getWorkflowMcpBinding().getTokenEnvVar(),
+                plan.getWorkflowMcpBinding().copyToken());
+    }
+
+    private void clearWorkflowMcpToken(AgentExecutionPlan plan, Map<String, String> environment) {
+        if (plan.getWorkflowMcpBinding() == null) {
+            return;
+        }
+        if (environment != null) {
+            environment.remove(plan.getWorkflowMcpBinding().getTokenEnvVar());
+        }
+        plan.getWorkflowMcpBinding().clearToken();
+    }
+
     /**
      * CLI Runtime 入口：由 CliAgentRuntime 选择方言和 Profile 后调用。
      * 旧的公共入口继续使用 RuntimeCommandFactory 以保持迁移期兼容。
@@ -295,8 +313,10 @@ public final class AgentProcessKernel implements AutoCloseable {
                 }
             }
             capabilities.applySecretEnvironment(processEnvironment);
+            applyWorkflowMcpToken(plan, processEnvironment);
             process = builder.start();
             capabilities.clearSecretEnvironment(processEnvironment);
+            clearWorkflowMcpToken(plan, processEnvironment);
             if (dialect != null) {
                 if (dialect.credentialEnvironmentVariable() != null) {
                     processEnvironment.remove(dialect.credentialEnvironmentVariable());
@@ -324,6 +344,7 @@ public final class AgentProcessKernel implements AutoCloseable {
             if (capabilities != null) {
                 capabilities.clearSecretEnvironment(processEnvironment);
             }
+            clearWorkflowMcpToken(plan, processEnvironment);
             clearProfileEnvironment(processEnvironment, dialect);
             terminateProcessTree(process);
             if (handle != null) {

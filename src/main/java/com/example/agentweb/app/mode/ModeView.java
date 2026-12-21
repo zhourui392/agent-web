@@ -48,6 +48,11 @@ public record ModeView(
      * @param maxTotalDelegations 最大累计委派数
      * @param maxDelegationTimeoutSeconds 单委派超时时间（秒）
      * @param integrationMode 代码集成策略
+     * @param planExecutionMode 拆解计划执行门控策略
+     * @param autoDispatchReadOnlySteps 是否在步骤就绪时自动派发只读角色任务
+     * @param requireVerificationBeforeIntegrate 是否在自动合入前强制要求验证命令通过
+     * @param defaultBlueprintId 可选的默认工作流蓝图 ID
+     * @param defaultStepMaxAttempts 默认步骤最大尝试次数
      * @author zhourui
      * @since 2026-12-19
      */
@@ -58,7 +63,12 @@ public record ModeView(
             int maxConcurrentDelegations,
             int maxTotalDelegations,
             int maxDelegationTimeoutSeconds,
-            String integrationMode) {
+            String integrationMode,
+            String planExecutionMode,
+            boolean autoDispatchReadOnlySteps,
+            boolean requireVerificationBeforeIntegrate,
+            String defaultBlueprintId,
+            int defaultStepMaxAttempts) {
 
         /**
          * 由领域值对象转换为只读视图。
@@ -77,7 +87,12 @@ public record ModeView(
                     policy.getMaxConcurrentDelegations(),
                     policy.getMaxTotalDelegations(),
                     policy.getMaxDelegationTimeoutSeconds(),
-                    policy.getIntegrationMode().name());
+                    policy.getIntegrationMode().name(),
+                    policy.getPlanExecutionMode().name(),
+                    policy.isAutoDispatchReadOnlySteps(),
+                    policy.isRequireVerificationBeforeIntegrate(),
+                    policy.getDefaultBlueprintId(),
+                    policy.getDefaultStepMaxAttempts());
         }
     }
 

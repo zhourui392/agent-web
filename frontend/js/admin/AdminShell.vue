@@ -64,31 +64,35 @@
               <el-icon><chat-dot-round /></el-icon>
               <span>对话记录</span>
             </el-menu-item>
-            <el-menu-item index="chat">
-              <el-icon><chat-line-round /></el-icon>
-              <span>对话</span>
-            </el-menu-item>
 
             <div class="admin-nav-group-label">能力与编排</div>
-            <el-menu-item index="modes">
-              <el-icon><magic-stick /></el-icon>
-              <span>模式管理</span>
-            </el-menu-item>
-            <el-menu-item index="capabilities">
-              <el-icon><collection /></el-icon>
-              <span>能力配置</span>
+            <el-menu-item index="lane-services">
+              <el-icon><operation /></el-icon>
+              <span>Lane 服务</span>
             </el-menu-item>
             <el-menu-item index="sub-agents">
               <el-icon><cpu /></el-icon>
               <span>子 Agent</span>
             </el-menu-item>
+            <el-menu-item index="capabilities">
+              <el-icon><collection /></el-icon>
+              <span>能力配置</span>
+            </el-menu-item>
+            <el-menu-item index="modes">
+              <el-icon><magic-stick /></el-icon>
+              <span>对话模式</span>
+            </el-menu-item>
 
             <div class="admin-nav-group-label">可观测与知识</div>
+            <el-menu-item index="orchestration-metrics">
+              <el-icon><trend-charts /></el-icon>
+              <span>编排观测</span>
+            </el-menu-item>
             <el-menu-item index="tool-invocation-analytics">
               <el-icon><histogram /></el-icon>
               <span>工具分析</span>
             </el-menu-item>
-            <el-menu-item index="recall">
+            <el-menu-item v-if="ragEnabled" index="recall">
               <el-icon><search /></el-icon>
               <span>召回观测</span>
             </el-menu-item>

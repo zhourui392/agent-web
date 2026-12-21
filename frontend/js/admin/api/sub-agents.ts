@@ -88,6 +88,9 @@ export function createSubAgentAdminApi(fetchFn: typeof fetch = globalThis.fetch.
         ...(init.headers ?? {}),
       },
     });
+    if (response.ok && response.status === 204) {
+      return undefined as T;
+    }
     const body = await response.json().catch(() => null) as unknown;
     if (!response.ok) {
       const message = isRecord(body)
@@ -137,6 +140,12 @@ export function createSubAgentAdminApi(fetchFn: typeof fetch = globalThis.fetch.
         method: 'PUT',
         headers: { 'If-Match': String(version) },
         body: JSON.stringify({ userIds }),
+      });
+    },
+    remove(id: string, version: number): Promise<void> {
+      return request<void>(`${BASE_URL}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { 'If-Match': String(version) },
       });
     },
   };

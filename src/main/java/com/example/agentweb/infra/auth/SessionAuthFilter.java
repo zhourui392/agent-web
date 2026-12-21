@@ -46,10 +46,10 @@ public class SessionAuthFilter implements Filter {
             chain.doFilter(request, response);
             return;
         }
-        if (com.example.agentweb.infra.orchestration.InternalOrchestrationMcpFilter.INTERNAL_MCP_PATH
+        if (com.example.agentweb.infra.orchestration.InternalWorkflowMcpFilter.INTERNAL_MCP_PATH
                 .equals(path)) {
             if (httpRequest.getAttribute(
-                    com.example.agentweb.infra.orchestration.InternalOrchestrationMcpFilter.ATTR_LEASE) != null) {
+                    com.example.agentweb.infra.orchestration.InternalWorkflowMcpFilter.ATTR_LEASE) != null) {
                 chain.doFilter(request, response);
                 return;
             }

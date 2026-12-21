@@ -88,6 +88,12 @@ public class ChatRunPromptBuilder {
                     .append(extras.getModeCapabilityAnnouncement().trim())
                     .append("\n</selected_capabilities>\n\n");
         }
+        if (extras.getWorkflowToolGuidance() != null
+                && !extras.getWorkflowToolGuidance().isBlank()) {
+            result.append("<parallel_workflow_tools>\n")
+                    .append(extras.getWorkflowToolGuidance().trim())
+                    .append("\n</parallel_workflow_tools>\n\n");
+        }
         return result + prompt;
     }
 

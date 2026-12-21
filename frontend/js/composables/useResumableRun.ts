@@ -18,7 +18,7 @@ import { ElMessage } from 'element-plus';
 import { createStore, selectActiveRun } from '../lib/chat-run-state.js';
 import { resolveRecallFlag } from '../lib/recall-submit.js';
 import type { SubAgentTarget } from '../lib/sub-agent-mention.js';
-import { listRunDelegations } from '../api/delegation.js';
+import { getRunOrchestrationPlan, listRunDelegations } from '../api/delegation.js';
 import {
   applyDelegationEvent,
   mergeDelegationSnapshots,
@@ -26,6 +26,10 @@ import {
   type DelegationSseEventType,
   type DelegationView,
 } from '../lib/delegation-state.js';
+import {
+  parseOrchestrationPlanEvent,
+  type OrchestrationPlanView,
+} from '../lib/orchestration-plan-state.js';
 import { open as openResumableSse } from '../lib/resumable-sse-client.js';
 import {
   parseStreamJson,
@@ -47,6 +51,7 @@ interface ChatMessage {
   recallOpen?: boolean;
   runId?: string;
   delegations?: DelegationCardState[];
+  orchestrationPlan?: OrchestrationPlanView | null;
   [key: string]: unknown;
 }
 
@@ -82,6 +87,7 @@ export function useResumableRun(p: ResumableRunParams): {
   lastAppliedEventSeq: Ref<number>;
   reconnecting: Ref<boolean>;
   restoreActiveRun: (preferredSessionId: string) => Promise<void>;
+  attachRun: (runId: string, status?: string) => Promise<void>;
   sendMessageStream: () => void;
   resetRunState: () => void;
 } {
@@ -143,6 +149,7 @@ export function useResumableRun(p: ResumableRunParams): {
       publicError: string | null;
     }>();
     let delegations: DelegationCardState[] = [];
+    let orchestrationPlan: OrchestrationPlanView | null = null;
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     function flush() {
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
@@ -155,6 +162,9 @@ export function useResumableRun(p: ResumableRunParams): {
       target.segments = [...baseSegments, ...subAgentSegments.values()];
       if (delegations.length > 0 || (target.delegations && target.delegations.length > 0)) {
         target.delegations = delegations;
+      }
+      if (orchestrationPlan) {
+        target.orchestrationPlan = orchestrationPlan;
       }
       nextTick(() => {
         if (!p.chatContainer.value) return;
@@ -240,6 +250,17 @@ export function useResumableRun(p: ResumableRunParams): {
         delegations = mergeDelegationSnapshots(delegations, runId, views);
         flush();
       },
+      planUpdated: function (data: string) {
+        const parsed = parseOrchestrationPlanEvent(data);
+        if (!parsed) return;
+        orchestrationPlan = parsed;
+        flush();
+      },
+      setPlan: function (plan: OrchestrationPlanView | null) {
+        if (!plan) return;
+        orchestrationPlan = plan;
+        flush();
+      },
       flush: flush,
     };
   }
@@ -309,6 +330,9 @@ export function useResumableRun(p: ResumableRunParams): {
       listRunDelegations(runId)
         .then((views) => renderer.mergeDelegations(views))
         .catch(() => { /* 无委派或接口不可用时静默忽略 */ });
+      getRunOrchestrationPlan(runId)
+        .then((plan) => renderer.setPlan(plan))
+        .catch(() => { /* 无计划或接口不可用时静默忽略 */ });
     }
     const url = '/api/chat/runs/' + encodeURIComponent(runId) + '/events';
     const client = openResumableSse(url, { after: Math.max(0, Number(cursor) || 0) });
@@ -372,6 +396,11 @@ export function useResumableRun(p: ResumableRunParams): {
         renderer.delegation(eventType, event.data);
       });
     }
+    client.addEventListener('orchestration_plan_updated', (event: { lastEventId?: string | number; data: string }) => {
+      rememberEventCursor(event);
+      reconnecting.value = false;
+      renderer.planUpdated(event.data);
+    });
     client.addEventListener('ping', () => { reconnecting.value = false; });
     client.addEventListener('reconnecting', () => { reconnecting.value = true; });
     client.addEventListener('terminal', (event: { lastEventId?: string | number; data: string }) => {
@@ -535,6 +564,22 @@ export function useResumableRun(p: ResumableRunParams): {
 
   const sendMessageStream = () => sendMessageResumable();
 
+  const attachRun = async (runId: string, status?: string) => {
+    if (!runId) return;
+    resetRunState();
+    activeRunId.value = runId;
+    runStatus.value = status || 'PENDING';
+    lastAppliedEventSeq.value = 0;
+    p.sending.value = true;
+    reconnecting.value = false;
+    await p.reloadMessages();
+    const msgIndex = p.messages.value.length;
+    p.messages.value.push({ id: null, role: 'agent', runId, segments: [], recall: null, recallOpen: false });
+    await saveRunMarker({ startedAt: Date.now() });
+    subscribeResumableRun(runId, 0, msgIndex, false);
+    p.emit('refresh-history');
+  };
+
   // 供 clearConversation 调用:重置 run 状态 + 关闭 SSE 连接
   const resetRunState = () => {
     if (currentES) { currentES.close(); currentES = null; }
@@ -546,6 +591,6 @@ export function useResumableRun(p: ResumableRunParams): {
 
   return {
     activeRunId, runStatus, lastAppliedEventSeq, reconnecting,
-    restoreActiveRun, sendMessageStream, resetRunState,
+    restoreActiveRun, attachRun, sendMessageStream, resetRunState,
   };
 }
